@@ -306,19 +306,40 @@ void main() {
       });
     }
 
-    test('ignores action closed without invoking reconciler', () async {
-      tester.message = generateGithubWebhookMessage(
-        action: 'closed',
-        number: prNumber,
-        slug: slug,
-        headSha: headSha,
-        merged: false,
-      );
+    test(
+      'marks in_progress state closed in Firestore without invoking reconciler on closed event',
+      () async {
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 9001,
+            checkRunStatus: 'in_progress',
+            checkRunTitle: 'Waiting on alice',
+          ),
+        );
 
-      final response = await tester.post(webhook);
-      expect(response, same(Response.emptyOk));
-      expect(fakeReconciler.prCalls, isEmpty);
-    });
+        tester.message = generateGithubWebhookMessage(
+          action: 'closed',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+          merged: false,
+        );
+
+        final response = await tester.post(webhook);
+        expect(response, same(Response.emptyOk));
+        expect(fakeReconciler.prCalls, isEmpty);
+
+        final state = await WantLgtmState.fromFirestoreOrNull(
+          firestoreService: firestore,
+          slug: slug,
+          pr: prNumber,
+        );
+        expect(state?.checkRunStatus, 'closed');
+      },
+    );
   });
 
   group('pull_request lazy reconciler resolution', () {
@@ -354,7 +375,6 @@ void main() {
     for (final action in const <String>[
       'labeled',
       'unlabeled',
-      'closed',
       'dequeued',
       'assigned',
       'unassigned',
@@ -381,7 +401,46 @@ void main() {
           expect(events, isNot(contains('createGitHubGraphQLClient')));
         },
       );
+    }
 
+    test(
+      'disabled repo reads WANT_LGTM state only inside PR lock on closed',
+      () async {
+        final events = <String>[];
+        final uninjectedWebhook = buildTrackingWebhook(
+          events: events,
+          wantLgtmFlags: WantLgtmFlags(enabled: false),
+        );
+        tester.message = generateGithubWebhookMessage(
+          action: 'closed',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+          merged: false,
+        );
+
+        final response = await tester.post(uninjectedWebhook);
+        expect(response, same(Response.emptyOk));
+        expect(
+          events,
+          containsAllInOrder(<String>[
+            'lock_acquired:pr_lock_flutter_flutter_$prNumber',
+            'wantLgtmState_read',
+            'lock_released:pr_lock_flutter_flutter_$prNumber',
+          ]),
+        );
+        expect(events, isNot(contains('createGitHubGraphQLClient')));
+      },
+    );
+
+    for (final action in const <String>[
+      'labeled',
+      'unlabeled',
+      'closed',
+      'dequeued',
+      'assigned',
+      'unassigned',
+    ]) {
       test('enabled repo skips GraphQL client creation on $action', () async {
         final events = <String>[];
         final uninjectedWebhook = buildTrackingWebhook(
