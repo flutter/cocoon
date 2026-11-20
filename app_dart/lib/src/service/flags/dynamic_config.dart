@@ -52,6 +52,7 @@ final class DynamicConfig {
     dynamicTestSuppression: false,
     geminiModel: 'gemini-3-flash-preview',
     wantLgtm: WantLgtmFlags.defaultInstance,
+    jwksKmsKeyName: null,
   );
 
   /// Upper limit of commit rows to be backfilled in API call.
@@ -110,6 +111,12 @@ final class DynamicConfig {
   @JsonKey()
   final WantLgtmFlags wantLgtm;
 
+  /// Cloud KMS CryptoKey resource name storing Ed25519 signing keys exposed by `GET /api/v1/jwks`.
+  ///
+  /// Format: `projects/{project}/locations/{location}/keyRings/{keyRing}/cryptoKeys/{cryptoKey}`.
+  @JsonKey()
+  final String? jwksKmsKeyName;
+
   DynamicConfig._({
     required this.backfillerCommitLimit,
     required this.ciEnabledRepos,
@@ -123,6 +130,7 @@ final class DynamicConfig {
     required this.dynamicTestSuppression,
     required this.geminiModel,
     required this.wantLgtm,
+    required this.jwksKmsKeyName,
   }) : ciEnabledRepoSlugs = Set<RepositorySlug>.unmodifiable(
          ciEnabledRepos.map(RepositorySlug.full),
        );
@@ -143,6 +151,7 @@ final class DynamicConfig {
     bool? dynamicTestSuppression,
     String? geminiModel,
     WantLgtmFlags? wantLgtm,
+    String? jwksKmsKeyName,
   }) {
     return DynamicConfig._(
       backfillerCommitLimit:
@@ -165,6 +174,7 @@ final class DynamicConfig {
           dynamicTestSuppression ?? defaultInstance.dynamicTestSuppression,
       geminiModel: geminiModel ?? defaultInstance.geminiModel,
       wantLgtm: wantLgtm ?? defaultInstance.wantLgtm,
+      jwksKmsKeyName: jwksKmsKeyName ?? defaultInstance.jwksKmsKeyName,
     );
   }
 
