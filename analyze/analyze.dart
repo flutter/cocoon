@@ -216,6 +216,7 @@ Future<EvalResult> _evalCommand(
 // These files legitimately require executable permissions
 const Set<String> kExecutableAllowlist = <String>{
   'app_dart/tool/build.sh',
+  'app_dart/tool/generate_jwks_key.sh',
   'cipd_packages/codesign/tool/build.sh',
   'cipd_packages/device_doctor/tool/build.sh',
   'cipd_packages/doxygen/tool/build.sh',
