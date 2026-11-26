@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="808" viewBox="0 0 920 808" role="img" aria-labelledby="title desc">
+<title id="title">Deps autoroller high-level architecture</title>
+<desc id="desc">Three bands. Top: the operator config in Firestore (pause_all, enabled_dependencies, skip_autosubmit) and the external systems (GitHub, Gitiles and CIPD, Cocoon) that hold all roll state, where humans can also merge or close roll PRs by hand. Middle, the core loop: every tick the Loop asks the read-only Planner for a plan (step 1), and then passes the planned actions to the Actor (step 2). The Planner reads the state from the external systems each tick, and the Actor makes every write, leaving side effects that the Planner sees on the next tick. Bottom, the watchers: the Loop pushes plan, progress, and errors into DepsRollTimeline, which it never reads back. Every change goes to FirestoreUpdater, which publishes status through Firestore to the Cocoon dashboard, and to WatchdogUpdater, which fails the health probe when the loop or an action stalls so that Cloud Run replaces the instance. Operators edit the config on the dashboard, and it flows through Firestore into the Loop.</desc>
+<rect x="0.5" y="0.5" width="919" height="807" rx="12" fill="#FFFFFF" stroke="#DADCE0"/>
+<rect x="28" y="14" width="864" height="182" rx="10" fill="#F1F3F4" stroke="#DADCE0"/>
+<text x="52" y="36" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="15.5" font-weight="700" fill="#202124">Operator config and external systems</tspan></text>
+<rect x="28" y="244" width="864" height="184" rx="10" fill="#E8F0FE" stroke="#AECBFA"/>
+<text x="52" y="266" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="15.5" font-weight="700" fill="#174EA6">Core loop</tspan></text>
+<rect x="28" y="476" width="864" height="190" rx="10" fill="#F3E8FD" stroke="#D7AEFB"/>
+<text x="52" y="498" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="15.5" font-weight="700" fill="#681DA8">Watchers</tspan></text>
+<polyline points="162.5,172 162.5,268" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="487.5,172 487.5,268" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="757.5,278 757.5,182" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="273,321 367,321" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="273,380 637,380" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="162.5,404 162.5,500" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="273,530 487.5,530 637,530" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="273,530 487.5,530 487.5,546" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="487.5,642 487.5,714" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="377,758 15,758 15,110 42,110" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<rect x="52" y="48" width="221" height="124" rx="9" fill="#FFFFFF" stroke="#80868B" stroke-width="1.75"/>
+<text x="66" y="78.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">Firestore config</tspan></text>
+<text x="66" y="98.22" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="400" fill="#3C4043">pause_all</tspan></text>
+<text x="66" y="117.22" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="400" fill="#3C4043">enabled_dependencies</tspan></text>
+<text x="66" y="136.22" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="400" fill="#3C4043">skip_autosubmit</tspan></text>
+<rect x="377" y="48" width="491" height="124" rx="9" fill="#FFFFFF" stroke="#80868B" stroke-width="1.75"/>
+<text x="391" y="78.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">External systems (hold all roll state)</tspan></text>
+<text x="391" y="98.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="700" fill="#202124">GitHub: </tspan><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">roll PRs and their trailers</tspan></text>
+<text x="391" y="117.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="700" fill="#202124">Gitiles and CIPD: </tspan><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">DEPS and upstream revisions</tspan></text>
+<text x="391" y="136.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="700" fill="#202124">Cocoon: </tspan><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">presubmit results and green commits</tspan></text>
+<text x="391" y="155.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="700" fill="#202124">Humans: </tspan><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">merge or close roll PRs by hand</tspan></text>
+<rect x="52" y="278" width="221" height="126" rx="9" fill="#FFFFFF" stroke="#1A73E8" stroke-width="1.75"/>
+<text x="66" y="308.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">Loop</tspan></text>
+<text x="66" y="328.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">2 minutes between ticks</tspan></text>
+<text x="66" y="347.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Skips ticks on </tspan><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="400" fill="#3C4043">pause_all</tspan></text>
+<text x="66" y="366.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Keeps no roll state</tspan></text>
+<rect x="377" y="278" width="221" height="86" rx="9" fill="#FFFFFF" stroke="#1A73E8" stroke-width="1.75"/>
+<text x="391" y="308.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">Planner (read-only)</tspan></text>
+<text x="391" y="328.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Rebuilds the full picture</tspan></text>
+<text x="391" y="347.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">and returns a plan</tspan></text>
+<rect x="647" y="278" width="221" height="126" rx="9" fill="#FFFFFF" stroke="#1A73E8" stroke-width="1.75"/>
+<text x="661" y="308.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">Actor (all writes)</tspan></text>
+<text x="661" y="328.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Opens, labels, closes PRs</tspan></text>
+<text x="661" y="347.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Reruns failed checks</tspan></text>
+<text x="661" y="366.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Rolls DEPS in a checkout</tspan></text>
+<text x="661" y="385.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">on an ephemeral disk</tspan></text>
+<rect x="52" y="510" width="221" height="132" rx="9" fill="#FFFFFF" stroke="#8430CE" stroke-width="1.75"/>
+<text x="66" y="540.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">DepsRollTimeline</tspan></text>
+<text x="66" y="560.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">In-memory progress record</tspan></text>
+<text x="66" y="579.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">The loop writes it and</tspan></text>
+<text x="66" y="598.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">never reads it back</tspan></text>
+<rect x="377" y="556" width="221" height="86" rx="9" fill="#FFFFFF" stroke="#8430CE" stroke-width="1.75"/>
+<text x="391" y="586.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">FirestoreUpdater</tspan></text>
+<text x="391" y="606.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Writes status and events</tspan></text>
+<text x="391" y="625.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">for the dashboard</tspan></text>
+<rect x="647" y="510" width="221" height="132" rx="9" fill="#FFFFFF" stroke="#8430CE" stroke-width="1.75"/>
+<text x="661" y="540.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">WatchdogUpdater</tspan></text>
+<text x="661" y="560.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">A stalled loop or action</tspan></text>
+<text x="661" y="579.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">fails the health probe,</tspan></text>
+<text x="661" y="598.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">and Cloud Run then</tspan></text>
+<text x="661" y="617.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">replaces the instance</tspan></text>
+<rect x="377" y="724" width="491" height="68" rx="9" fill="#FFFFFF" stroke="#80868B" stroke-width="1.75"/>
+<text x="391" y="754.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">Cocoon dashboard  </tspan><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="400" fill="#3C4043">/#/deps-autoroll</tspan></text>
+<text x="391" y="774.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Operators watch status and edit the config</tspan></text>
+<polygon points="162.5,278 157,267 168,267" fill="#5F6368"/>
+<polygon points="487.5,278 482,267 493,267" fill="#5F6368"/>
+<polygon points="757.5,172 752,183 763,183" fill="#5F6368"/>
+<polygon points="377,321 366,315.5 366,326.5" fill="#5F6368"/>
+<polygon points="647,380 636,374.5 636,385.5" fill="#5F6368"/>
+<polygon points="162.5,510 157,499 168,499" fill="#5F6368"/>
+<polygon points="647,530 636,524.5 636,535.5" fill="#5F6368"/>
+<polygon points="487.5,556 482,545 493,545" fill="#5F6368"/>
+<polygon points="487.5,724 482,713 493,713" fill="#5F6368"/>
+<polygon points="52,110 41,104.5 41,115.5" fill="#5F6368"/>
+<circle cx="487.5" cy="530" r="4" fill="#5F6368"/>
+<rect x="90.23" y="207" width="144.54" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="162.5" y="224.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">operator controls</tspan></text>
+<rect x="405.9" y="207" width="163.2" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="487.5" y="224.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">state, read each tick</tspan></text>
+<rect x="653.25" y="207" width="208.51" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="757.5" y="224.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">side effects, seen next tick</tspan></text>
+<rect x="283" y="308" width="70.13" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="318.06" y="325.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">1. plan</tspan></text>
+<rect x="283" y="367" width="61.23" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="313.62" y="384.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">2. act</tspan></text>
+<rect x="75.25" y="439" width="174.51" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="162.5" y="456.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">plan, progress, errors</tspan></text>
+<rect x="321.71" y="517" width="117.08" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="380.25" y="534.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">every change</tspan></text>
+<rect x="381.63" y="674" width="211.74" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="487.5" y="691.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">status, events via Firestore</tspan></text>
+<rect x="130.61" y="745" width="130.78" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="196" y="762.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">operator config</tspan></text>
+</svg>
