@@ -37,16 +37,14 @@ select builder_name,
        sum(is_flaky)/count(*) as flaky_ratio,
        min(date) as from_date,
        max(date) as to_date
-from (select *, row_number() over (partition by builder_name order by time desc) as rank from `flutter-dashboard.datasite.luci_prod_build_status`)
+from (select *, row_number() over (partition by builder_name order by time desc) as rank from `flutter-dashboard.datasite.luci_prod_build_status` where repo=@REPO and branch=@BRANCH)
 where date>=date_sub(current_date(), interval 30 day) and
       builder_name not like '%Drone' and
-      repo='flutter' and
-      branch='master' and
+      repo=@REPO and
+      branch=@BRANCH and
       pool = 'luci.flutter.prod' and
       builder_name not like '%Beta%' and
       builder_name not like '% beta %' and
-      builder_name not like '%Stable%' and
-      builder_name not like '% stable %' and
       builder_name not like '%Dev%' and
       builder_name not like '% dev %' and
       rank<=@LIMIT
@@ -64,11 +62,11 @@ select builder_name,
        sum(is_flaky)/count(*) as flaky_ratio,
        min(date) as from_date,
        max(date) as to_date
-from (select *, row_number() over (partition by builder_name order by time desc) as rank from `flutter-dashboard.datasite.luci_staging_build_status`)
+from (select *, row_number() over (partition by builder_name order by time desc) as rank from `flutter-dashboard.datasite.luci_staging_build_status` where repo=@REPO and branch=@BRANCH)
 where date>=date_sub(current_date(), interval 30 day) and
       builder_name not like '%Drone' and
-      repo='flutter' and
-      branch='master' and
+      repo=@REPO and
+      branch=@BRANCH and
       pool = 'luci.flutter.staging' and
       builder_name not like '%Beta%' and
       builder_name not like '% beta %' and
@@ -76,10 +74,18 @@ where date>=date_sub(current_date(), interval 30 day) and
 group by builder_name;
 ''';
 
-// Returns builds in the past 30 days to exclude obsolete historical data.
+// Returns prod builds in the past 30 days to exclude obsolete historical data.
 const String getRecordsQuery = r'''
+select sha, is_flaky, failure_count from `flutter-dashboard.datasite.luci_prod_build_status`
+where builder_name=@BUILDER_NAME and repo=@REPO and branch=@BRANCH and date>=date_sub(current_date(), interval 30 day)
+order by time desc
+limit @LIMIT
+''';
+
+// Returns staging builds in the past 30 days to exclude obsolete historical data.
+const String getStagingRecordsQuery = r'''
 select sha, is_flaky, failure_count from `flutter-dashboard.datasite.luci_staging_build_status`
-where builder_name=@BUILDER_NAME and date>=date_sub(current_date(), interval 30 day)
+where builder_name=@BUILDER_NAME and repo=@REPO and branch=@BRANCH and date>=date_sub(current_date(), interval 30 day)
 order by time desc
 limit @LIMIT
 ''';
@@ -116,16 +122,29 @@ class BigQueryService {
     String projectId, {
     int limit = 100,
     String bucket = 'prod',
+    String repo = 'flutter',
+    String branch = 'master',
   }) async {
     final query = QueryRequest.fromJson(<String, Object>{
       'query': bucket == 'staging'
           ? getStagingBuilderStatisticQuery
           : getBuilderStatisticQuery,
+      'parameterMode': 'NAMED',
       'queryParameters': <Map<String, Object>>[
         <String, Object>{
           'name': 'LIMIT',
           'parameterType': <String, Object>{'type': 'INT64'},
           'parameterValue': <String, Object>{'value': '$limit'},
+        },
+        <String, Object>{
+          'name': 'REPO',
+          'parameterType': <String, Object>{'type': 'STRING'},
+          'parameterValue': <String, Object>{'value': repo},
+        },
+        <String, Object>{
+          'name': 'BRANCH',
+          'parameterType': <String, Object>{'type': 'STRING'},
+          'parameterValue': <String, Object>{'value': branch},
         },
       ],
       'useLegacySql': false,
@@ -135,6 +154,9 @@ class BigQueryService {
       throw 'job does not complete';
     }
     final result = <BuilderStatistic>[];
+    if (response.rows == null) {
+      return result;
+    }
     for (final row in response.rows!) {
       final builder = row.f![0].v as String;
       var flakyBuilds = (row.f![3].v as String?)?.split(', ');
@@ -169,9 +191,12 @@ class BigQueryService {
     String projectId, {
     String? builder,
     int? limit,
+    String bucket = 'prod',
+    String repo = 'flutter',
+    String branch = 'master',
   }) async {
     final query = QueryRequest.fromJson(<String, Object>{
-      'query': getRecordsQuery,
+      'query': bucket == 'staging' ? getStagingRecordsQuery : getRecordsQuery,
       'parameterMode': 'NAMED',
       'queryParameters': <Map<String, Object>>[
         <String, Object>{
@@ -183,6 +208,16 @@ class BigQueryService {
           'name': 'LIMIT',
           'parameterType': <String, Object>{'type': 'INT64'},
           'parameterValue': <String, Object>{'value': '$limit'},
+        },
+        <String, Object>{
+          'name': 'REPO',
+          'parameterType': <String, Object>{'type': 'STRING'},
+          'parameterValue': <String, Object>{'value': repo},
+        },
+        <String, Object>{
+          'name': 'BRANCH',
+          'parameterType': <String, Object>{'type': 'STRING'},
+          'parameterValue': <String, Object>{'value': branch},
         },
       ],
       'useLegacySql': false,

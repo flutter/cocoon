@@ -6,7 +6,7 @@ import 'dart:async';
 
 import 'package:cocoon_server/logging.dart';
 import 'package:collection/collection.dart';
-import 'package:github/github.dart';
+import 'package:github/github.dart' hide Team;
 import 'package:meta/meta.dart';
 import 'package:yaml/yaml.dart';
 
@@ -40,21 +40,31 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
        _testSuppression = testSuppression;
 
   static const String kThresholdKey = 'threshold';
+  static const String kRepoKey = 'repo';
 
   final BigQueryService _bigQuery;
   final TestSuppression _testSuppression;
 
   @override
   Future<Response> get(Request request) async {
-    final slug = Config.flutterSlug;
+    final slug = parseRepoSlug(request);
     final gitHub = config.createGithubServiceWithToken(
       await config.githubOAuthToken,
     );
     final builderStatisticList = await _bigQuery.listBuilderStatistic(
       kBigQueryProjectId,
+      repo: slug.name,
+      branch: Config.defaultBranch(slug),
     );
     final ci =
-        loadYaml(await gitHub.getFileContent(slug, kCiYamlPath)) as YamlMap?;
+        loadYaml(
+              await gitHub.getFileContent(
+                slug,
+                kCiYamlPath,
+                ref: Config.defaultBranch(slug),
+              ),
+            )
+            as YamlMap?;
     final unCheckedSchedulerConfig = pb.SchedulerConfig()
       ..mergeFromProto3Json(ci);
     final ciYaml = CiYamlSet(
@@ -68,8 +78,13 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
     final targets = schedulerConfig.targets;
 
     final threshold = double.parse(request.uri.queryParameters[kThresholdKey]!);
-    final testOwnerContent = await gitHub.getFileContent(slug, kTestOwnerPath);
-    final nameToExistingIssue = await getExistingIssues(gitHub, slug);
+    final testOwnerContent = slug == Config.packagesSlug
+        ? null
+        : await gitHub.getFileContent(slug, kTestOwnerPath);
+    final nameToExistingIssue = await getExistingIssues(
+      gitHub,
+      Config.flutterSlug,
+    );
     final nameToExistingPR = await getExistingPRs(gitHub, slug);
     var filedIssueAndPRCount = 0;
     for (final statistic in builderStatisticList) {
@@ -78,6 +93,13 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
       }
 
       final type = getTypeForBuilder(statistic.name, ciYaml);
+      final ownership = slug == Config.packagesSlug
+          ? TestOwnership(null, Team.plugins)
+          : getTestOwnership(
+              targets.singleWhere((element) => element.name == statistic.name),
+              type,
+              testOwnerContent!,
+            );
       final issueAndPRFiled = await _fileIssueAndPR(
         gitHub,
         slug,
@@ -87,11 +109,7 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
           existingPullRequest: nameToExistingPR[statistic.name],
           isMarkedFlaky: _getIsMarkedFlaky(statistic.name, ci!),
           type: type,
-          ownership: getTestOwnership(
-            targets.singleWhere((element) => element.name == statistic.name),
-            type,
-            testOwnerContent,
-          ),
+          ownership: ownership,
         ),
         threshold: threshold,
       );

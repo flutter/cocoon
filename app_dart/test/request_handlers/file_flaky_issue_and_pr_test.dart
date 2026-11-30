@@ -80,7 +80,11 @@ void main() {
       // when gets the content of .ci.yaml
       when(
         // ignore: discarded_futures
-        mockRepositoriesService.getContents(captureAny, kCiYamlPath),
+        mockRepositoriesService.getContents(
+          captureAny,
+          kCiYamlPath,
+          ref: anyNamed('ref'),
+        ),
       ).thenAnswer((Invocation invocation) {
         return Future<RepositoryContents>.value(
           RepositoryContents(
@@ -251,7 +255,11 @@ void main() {
     test('File mulitple issues and suppressions', () async {
       // when gets the content of .ci.yaml
       when(
-        mockRepositoriesService.getContents(captureAny, kCiYamlPath),
+        mockRepositoriesService.getContents(
+          captureAny,
+          kCiYamlPath,
+          ref: anyNamed('ref'),
+        ),
       ).thenAnswer((Invocation invocation) {
         return Future<RepositoryContents>.value(
           RepositoryContents(
@@ -311,7 +319,11 @@ void main() {
         testSuppression: suppression,
       );
       when(
-        mockRepositoriesService.getContents(captureAny, kCiYamlPath),
+        mockRepositoriesService.getContents(
+          captureAny,
+          kCiYamlPath,
+          ref: anyNamed('ref'),
+        ),
       ).thenAnswer((Invocation invocation) {
         return Future<RepositoryContents>.value(
           RepositoryContents(
@@ -829,6 +841,215 @@ void main() {
         reason: 'falkiness greater than test specified should trigger',
       );
     });
+
+    test(
+      'Files issue in flutter/flutter with team-ecosystem and suppresses under flutter/packages when repo=flutter/packages',
+      () async {
+        const packagesCiYaml = '''
+enabled_branches:
+  - main
+
+targets:
+  - name: Linux custom_package_tests stable
+    recipe: packages/packages
+    properties:
+      channel: stable
+''';
+        final packagesRequest = FakeHttpRequest(
+          queryParametersValue: <String, dynamic>{
+            FileFlakyIssueAndPR.kThresholdKey: kThreshold,
+            FileFlakyIssueAndPR.kRepoKey: 'flutter/packages',
+          },
+        );
+        tester = ApiRequestHandlerTester(request: packagesRequest);
+
+        when(
+          mockRepositoriesService.getContents(
+            Config.packagesSlug,
+            kCiYamlPath,
+            ref: 'main',
+          ),
+        ).thenAnswer((_) async {
+          return RepositoryContents(
+            file: GitHubFile(content: gitHubEncode(packagesCiYaml)),
+          );
+        });
+        when(
+          mockBigQueryService.listBuilderStatistic(
+            kBigQueryProjectId,
+            repo: 'packages',
+            branch: 'main',
+          ),
+        ).thenAnswer((_) async {
+          return <BuilderStatistic>[
+            BuilderStatistic(
+              name: 'Linux custom_package_tests stable',
+              flakyRate: 0.05,
+              flakyBuilds: <String>['103', '102', '101'],
+              succeededBuilds: <String>['203', '202', '201'],
+              recentCommit: 'pkgsha123',
+              flakyBuildOfRecentCommit: '103',
+              flakyNumber: 5,
+              totalNumber: 100,
+            ),
+          ];
+        });
+        when(mockIssuesService.create(captureAny, captureAny)).thenAnswer((_) {
+          return Future<Issue>.value(
+            Issue(
+              htmlUrl: 'https://github.com/flutter/flutter/issues/999',
+              number: 999,
+            ),
+          );
+        });
+
+        final result =
+            await utf8.decoder
+                    .bind((await tester.get(handler)).body as Stream<List<int>>)
+                    .transform(json.decoder)
+                    .single
+                as Map<String, dynamic>;
+
+        expect(result['Status'], 'success');
+        expect(result['NumberOfCreatedIssuesAndPRs'], 1);
+
+        // Verify TESTOWNERS was NOT fetched for flutter/packages.
+        verifyNever(
+          mockRepositoriesService.getContents(
+            any,
+            kTestOwnerPath,
+            ref: anyNamed('ref'),
+          ),
+        );
+
+        // Verify existing issues were queried from flutter/flutter.
+        verify(
+          mockIssuesService.listByRepo(
+            Config.flutterSlug,
+            state: anyNamed('state'),
+            labels: anyNamed('labels'),
+          ),
+        ).called(1);
+
+        // Verify issue was created in flutter/flutter with team-ecosystem and no assignee.
+        final captured = verify(
+          mockIssuesService.create(captureAny, captureAny),
+        ).captured;
+        expect(captured[0], Config.flutterSlug);
+        final issueRequest = captured[1] as IssueRequest;
+        expect(
+          issueRequest.title,
+          'Linux custom_package_tests stable is 5.00% flaky',
+        );
+        expect(issueRequest.assignee, isNull);
+        expect(
+          issueRequest.labels,
+          equals(<String>['c: flake', 'P0', 'team-ecosystem']),
+        );
+        expect(
+          issueRequest.body,
+          contains(
+            'Commit: https://github.com/flutter/packages/commit/pkgsha123',
+          ),
+        );
+        expect(
+          issueRequest.body,
+          contains(
+            'https://flutter-dashboard.appspot.com/#/build?taskFilter=Linux%20custom_package_tests%20stable&repo=packages&branch=main',
+          ),
+        );
+
+        // Verify test is suppressed in Firestore under flutter/packages.
+        expect(
+          firestore,
+          existsInStorage(SuppressedTest.metadata, [
+            isSuppressedTest
+                .hasTestName('Linux custom_package_tests stable')
+                .hasRepository('flutter/packages')
+                .hasIsSuppressed(isTrue)
+                .hasIssueLink('https://github.com/flutter/flutter/issues/999'),
+          ]),
+        );
+      },
+    );
+
+    test(
+      'Skips filing issue when test is already suppressed under flutter/packages',
+      () async {
+        const packagesCiYaml = '''
+enabled_branches:
+  - main
+
+targets:
+  - name: Linux custom_package_tests stable
+    recipe: packages/packages
+''';
+        final packagesRequest = FakeHttpRequest(
+          queryParametersValue: <String, dynamic>{
+            FileFlakyIssueAndPR.kThresholdKey: kThreshold,
+            FileFlakyIssueAndPR.kRepoKey: 'flutter/packages',
+          },
+        );
+        tester = ApiRequestHandlerTester(request: packagesRequest);
+
+        when(
+          mockRepositoriesService.getContents(
+            Config.packagesSlug,
+            kCiYamlPath,
+            ref: 'main',
+          ),
+        ).thenAnswer((_) async {
+          return RepositoryContents(
+            file: GitHubFile(content: gitHubEncode(packagesCiYaml)),
+          );
+        });
+        when(
+          mockBigQueryService.listBuilderStatistic(
+            kBigQueryProjectId,
+            repo: 'packages',
+            branch: 'main',
+          ),
+        ).thenAnswer((_) async {
+          return <BuilderStatistic>[
+            BuilderStatistic(
+              name: 'Linux custom_package_tests stable',
+              flakyRate: 0.05,
+              flakyBuilds: <String>['103'],
+              succeededBuilds: <String>['203'],
+              recentCommit: 'pkgsha123',
+              flakyBuildOfRecentCommit: '103',
+              flakyNumber: 5,
+              totalNumber: 100,
+            ),
+          ];
+        });
+
+        final suppressedTest =
+            SuppressedTest(
+                name: 'Linux custom_package_tests stable',
+                repository: 'flutter/packages',
+                issueLink: 'https://github.com/flutter/flutter/issues/999',
+                isSuppressed: true,
+                createTimestamp: DateTime.now().toUtc(),
+              )
+              ..name = firestore.resolveDocumentName(
+                SuppressedTest.kCollectionId,
+                'existing_pkg_doc',
+              );
+        firestore.putDocument(suppressedTest);
+
+        final result =
+            await utf8.decoder
+                    .bind((await tester.get(handler)).body as Stream<List<int>>)
+                    .transform(json.decoder)
+                    .single
+                as Map<String, dynamic>;
+
+        expect(result['Status'], 'success');
+        expect(result['NumberOfCreatedIssuesAndPRs'], 0);
+        verifyNever(mockIssuesService.create(any, any));
+      },
+    );
   });
 
   test('retrieveMetaTagsFromContent can work with different newlines', () async {

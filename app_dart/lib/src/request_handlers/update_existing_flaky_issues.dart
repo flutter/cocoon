@@ -33,6 +33,7 @@ final class UpdateExistingFlakyIssue extends ApiRequestHandler {
        _ciYamlFetcher = ciYamlFetcher;
 
   static const String kThresholdKey = 'threshold';
+  static const String kRepoKey = 'repo';
   static const int kFreshPeriodForOpenFlake = 7; // days
 
   final BigQueryService _bigQuery;
@@ -40,25 +41,27 @@ final class UpdateExistingFlakyIssue extends ApiRequestHandler {
 
   @override
   Future<Response> get(Request request) async {
-    final slug = Config.flutterSlug;
+    final slug = parseRepoSlug(request);
     final gitHub = config.createGithubServiceWithToken(
       await config.githubOAuthToken,
     );
-    final ciYaml = await _ciYamlFetcher.getTipOfTreeCiYaml(
-      slug: Config.flutterSlug,
-    );
+    final ciYaml = await _ciYamlFetcher.getTipOfTreeCiYaml(slug: slug);
 
     final prodBuilderStatisticList = await _bigQuery.listBuilderStatistic(
       kBigQueryProjectId,
       bucket: 'prod',
+      repo: slug.name,
+      branch: Config.defaultBranch(slug),
     );
     final stagingBuilderStatisticList = await _bigQuery.listBuilderStatistic(
       kBigQueryProjectId,
       bucket: 'staging',
+      repo: slug.name,
+      branch: Config.defaultBranch(slug),
     );
     final nameToExistingIssue = await getExistingIssues(
       gitHub,
-      slug,
+      Config.flutterSlug,
       state: 'open',
     );
     final threshold = double.parse(request.uri.queryParameters[kThresholdKey]!);
@@ -102,9 +105,10 @@ final class UpdateExistingFlakyIssue extends ApiRequestHandler {
       existingIssue: existingIssue,
       bucket: bucket,
       bringup: bringup,
+      slug: slug,
     );
     await gitHub.createComment(
-      slug,
+      Config.flutterSlug,
       issueNumber: existingIssue.number,
       body: updateBuilder.issueUpdateComment,
     );
@@ -113,11 +117,13 @@ final class UpdateExistingFlakyIssue extends ApiRequestHandler {
       return;
     }
     await gitHub.replaceLabelsForIssue(
-      slug,
+      Config.flutterSlug,
       issueNumber: existingIssue.number,
       labels: updateBuilder.issueLabels,
     );
-    if (existingIssue.assignee == null && !updateBuilder.isBelow) {
+    if (slug != Config.packagesSlug &&
+        existingIssue.assignee == null &&
+        !updateBuilder.isBelow) {
       final testOwnerContent = await gitHub.getFileContent(
         slug,
         kTestOwnerPath,
@@ -133,7 +139,7 @@ final class UpdateExistingFlakyIssue extends ApiRequestHandler {
       ).owner;
       if (testOwner != null) {
         await gitHub.assignIssue(
-          slug,
+          Config.flutterSlug,
           issueNumber: existingIssue.number,
           assignee: testOwner,
         );

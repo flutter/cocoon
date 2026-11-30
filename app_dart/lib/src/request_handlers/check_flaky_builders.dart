@@ -40,6 +40,8 @@ final class CheckFlakyBuilders extends ApiRequestHandler {
   }) : _bigQuery = bigQuery,
        _testSuppression = testSuppression;
 
+  static const String kRepoKey = 'repo';
+
   final BigQueryService _bigQuery;
   final TestSuppression _testSuppression;
 
@@ -56,11 +58,15 @@ final class CheckFlakyBuilders extends ApiRequestHandler {
 
   @override
   Future<Response> get(Request request) async {
-    final slug = Config.flutterSlug;
+    final slug = parseRepoSlug(request);
     final gitHub = config.createGithubServiceWithToken(
       await config.githubOAuthToken,
     );
-    final ciContent = await gitHub.getFileContent(slug, kCiYamlPath);
+    final ciContent = await gitHub.getFileContent(
+      slug,
+      kCiYamlPath,
+      ref: Config.defaultBranch(slug),
+    );
     final ci = loadYaml(ciContent) as YamlMap?;
     final unCheckedSchedulerConfig = pb.SchedulerConfig()
       ..mergeFromProto3Json(ci);
@@ -86,6 +92,8 @@ final class CheckFlakyBuilders extends ApiRequestHandler {
         kBigQueryProjectId,
         builder: info.name,
         limit: config.minimumPassingTestsToDeflake,
+        repo: slug.name,
+        branch: Config.defaultBranch(slug),
       );
       log.debug(
         builderRecords
@@ -159,14 +167,14 @@ final class CheckFlakyBuilders extends ApiRequestHandler {
       }
 
       final issue = await gitHub.getIssue(
-        slug,
+        Config.flutterSlug,
         issueNumber: int.parse(match.namedGroup('id')!),
       )!;
       if (issue.state.toLowerCase() == 'closed') {
         result.add(_BuilderInfo(name: test.testName, existingIssue: issue));
       } else {
         log.debug(
-          'Skipping ${test.testName}, issue #${issue.id} ($slug) is reporting as '
+          'Skipping ${test.testName}, issue #${issue.id} (${Config.flutterSlug}) is reporting as '
           'non-closed state: ${issue.state}',
         );
       }
@@ -205,8 +213,12 @@ final class CheckFlakyBuilders extends ApiRequestHandler {
           'The test has been passing for [${config.minimumPassingTestsToDeflake} consecutive runs]'
           '(${Uri.encodeFull('$kFlakeRecordPrefix"${info.name}"')}).\n'
           'This test has been unsuppressed in Firestore and this issue is being closed.';
-      await gitHub.createComment(slug, issueNumber: issueNumber, body: comment);
-      await gitHub.closeIssue(slug, issueNumber: issueNumber);
+      await gitHub.createComment(
+        Config.flutterSlug,
+        issueNumber: issueNumber,
+        body: comment,
+      );
+      await gitHub.closeIssue(Config.flutterSlug, issueNumber: issueNumber);
     }
   }
 }
