@@ -125,9 +125,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       case 'workflow_job':
         final result = await _handleWorkflowJob(
           webhook.payload,
-          messagePublishedOn:
-              DateTime.tryParse(message.publishTime ?? '') ??
-              _now().subtract(_maxWorkflowJobRetryDuration),
+          messagePublishedOn: DateTime.tryParse(message.publishTime ?? ''),
         );
         return result.toResponse();
     }
@@ -141,10 +139,16 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
   /// are persisted to the Checks API. Retriable results return HTTP 503 so
   /// Pub/Sub redelivers with backoff, bounded by [_maxWorkflowJobRetryDuration]
   /// so permanently broken runs do not retry indefinitely.
+  ///
+  /// Once [_maxWorkflowJobRetryDuration] elapses (or `publishTime` is missing
+  /// or unparseable), logs a warning and intentionally returns
+  /// [ProcessCheckRunResult.success] (HTTP 200) to immediately ACK the Pub/Sub
+  /// push message rather than returning HTTP 404 (which triggers an extra
+  /// Pub/Sub NACK and redelivery).
   @useResult
   Future<ProcessCheckRunResult> _handleWorkflowJob(
     String rawRequest, {
-    required DateTime messagePublishedOn,
+    required DateTime? messagePublishedOn,
   }) async {
     final workflow_job.WorkflowJobEvent job;
     try {
@@ -159,11 +163,15 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     log.debug('workflow_job: $job');
     final result = await scheduler.processWorkflowJob(job);
     if (result case RetrySoonErrorResult(message: final retryMessage)) {
+      if (messagePublishedOn == null) {
+        log.warn(
+          '$retryMessage (missing or unparseable publishTime; not retrying)',
+        );
+        return const ProcessCheckRunResult.success();
+      }
       final duration = _now().difference(messagePublishedOn);
       if (duration >= _maxWorkflowJobRetryDuration) {
-        final expiredMessage =
-            '$retryMessage (exceeded retry window after $duration)';
-        log.warn(expiredMessage);
+        log.warn('$retryMessage (exceeded retry window after $duration)');
         return const ProcessCheckRunResult.success();
       }
     }

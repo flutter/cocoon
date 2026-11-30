@@ -288,7 +288,7 @@ void main() {
       isA<RetrySoonErrorResult>().having(
         (r) => r.message,
         'message',
-        contains('annotation not yet available'),
+        contains('Content-aware hash not yet available'),
       ),
     );
     verifyNever(

@@ -382,6 +382,17 @@ void main() {
       },
     );
 
+    test('throws ArgumentError when annotationRetry.maxAttempts < 1', () {
+      expect(
+        () => ContentAwareHashService(
+          config: config,
+          firestore: firestoreService,
+          annotationRetry: const RetryOptions(maxAttempts: 0),
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
+    });
+
     test(
       'waits between attempts when annotationRetry delay is positive',
       () async {
@@ -413,7 +424,7 @@ void main() {
     );
 
     test(
-      'returns retry and logs one warning after exhausting in-process retries',
+      'returns hashUnavailable and logs one warning after exhausting in-process retries',
       () async {
         when(
           github.request('GET', any),
@@ -422,7 +433,10 @@ void main() {
         final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
         final result = await cahs.processWorkflowJob(job);
 
-        expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
+        expect(result, (
+          contentHash: '',
+          status: MergeQueueHashStatus.hashUnavailable,
+        ));
         verify(github.request('GET', any)).called(3);
         expect(
           log,
@@ -440,52 +454,64 @@ void main() {
       },
     );
 
-    test('returns retry when GitHub annotations API returns non-200', () async {
-      when(
-        github.request('GET', any),
-      ).thenAnswer((_) async => Response('Service Unavailable', 503));
+    test(
+      'returns hashUnavailable when GitHub annotations API returns non-200',
+      () async {
+        when(
+          github.request('GET', any),
+        ).thenAnswer((_) async => Response('Service Unavailable', 503));
 
-      final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-      final result = await cahs.processWorkflowJob(job);
+        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+        final result = await cahs.processWorkflowJob(job);
 
-      expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
-      expect(
-        log,
-        bufferedLoggerOf(
-          contains(
-            logThat(
-              message: contains('failed to fetch annotations'),
-              severity: atLeastWarning,
+        expect(result, (
+          contentHash: '',
+          status: MergeQueueHashStatus.hashUnavailable,
+        ));
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains('failed to fetch annotations'),
+                severity: equals(Severity.warning),
+              ),
             ),
           ),
-        ),
-      );
-    });
-
-    test('returns retry when GitHub annotations request throws', () async {
-      when(
-        github.request('GET', any),
-      ).thenThrow(Exception('Transient network error'));
-
-      final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-      final result = await cahs.processWorkflowJob(job);
-
-      expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
-      expect(
-        log,
-        bufferedLoggerOf(
-          contains(
-            logThat(
-              message: contains('exception fetching annotations'),
-              severity: atLeastWarning,
-            ),
-          ),
-        ),
-      );
-    });
+        );
+      },
+    );
 
     test(
-      'returns retry and warns when annotation element has malformed field types',
+      'returns hashUnavailable when GitHub annotations request throws',
+      () async {
+        when(
+          github.request('GET', any),
+        ).thenThrow(Exception('Transient network error'));
+
+        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+        final result = await cahs.processWorkflowJob(job);
+
+        expect(result, (
+          contentHash: '',
+          status: MergeQueueHashStatus.hashUnavailable,
+        ));
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains('exception fetching annotations'),
+                severity: equals(Severity.warning),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'returns hashUnavailable and warns when annotation element has malformed field types',
       () async {
         when(github.request('GET', any)).thenAnswer(
           (_) async =>
@@ -495,14 +521,17 @@ void main() {
         final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
         final result = await cahs.processWorkflowJob(job);
 
-        expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
+        expect(result, (
+          contentHash: '',
+          status: MergeQueueHashStatus.hashUnavailable,
+        ));
         expect(
           log,
           bufferedLoggerOf(
             contains(
               logThat(
                 message: contains('error decoding annotation json'),
-                severity: atLeastWarning,
+                severity: equals(Severity.warning),
               ),
             ),
           ),

@@ -25,6 +25,7 @@ interface class ContentAwareHashService {
   /// Retries up to 3 attempts (~1s then ~1.5-2s with +/-25% jitter, ~2.25-3.25s
   /// total) to absorb GitHub's eventual-consistency delay before falling back
   /// to Pub/Sub 503 retries.
+  @visibleForTesting
   static const defaultAnnotationRetry = RetryOptions(
     delayFactor: Duration(milliseconds: 500),
     maxDelay: Duration(seconds: 2),
@@ -39,7 +40,15 @@ interface class ContentAwareHashService {
   }) : _config = config,
        _firestore = firestore,
        _now = now,
-       _annotationRetry = annotationRetry;
+       _annotationRetry = annotationRetry {
+    if (annotationRetry.maxAttempts < 1) {
+      throw ArgumentError.value(
+        annotationRetry.maxAttempts,
+        'annotationRetry.maxAttempts',
+        'must be at least 1',
+      );
+    }
+  }
 
   /// The global configuration of this AppEngine server.
   final Config _config;
@@ -115,9 +124,12 @@ interface class ContentAwareHashService {
     return (headSha: headSha, annotationsUrl: '$checkRunUrl/annotations');
   }
 
-  /// Locates the content aware hash for [workflow] or null.
+  /// Locates the content aware hash for [workflow] or returns `null`.
   ///
-  /// This should only be used for workflow events in the merge group.
+  /// Only matches completed, successful `generate-engine-content-hash` jobs on
+  /// `flutter/flutter` merge-queue branches. Performs short, jittered
+  /// in-process retries per [defaultAnnotationRetry] to absorb GitHub Checks
+  /// API eventual consistency before returning `null`.
   Future<String?> hashFromWorkflowJobEvent(WorkflowJobEvent workflow) async {
     if (_extractContentHashJob(workflow) case (
       :final headSha,
@@ -135,9 +147,7 @@ interface class ContentAwareHashService {
     required String headSha,
     required String annotationsUrl,
   }) async {
-    final maxAttempts = _annotationRetry.maxAttempts < 1
-        ? 1
-        : _annotationRetry.maxAttempts;
+    final maxAttempts = _annotationRetry.maxAttempts;
     _AnnotationFetchResult? lastOutcome;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       final outcome = await _fetchHashOnce(
@@ -253,9 +263,9 @@ interface class ContentAwareHashService {
     );
     if (hash == null) {
       // The job matched a completed, successful content-aware-hash workflow
-      // run, but its annotation was not available yet (or the GitHub API
-      // request failed). Signal the caller to retry via Pub/Sub.
-      return (status: MergeQueueHashStatus.retry, contentHash: '');
+      // run, but its hash could not be retrieved after in-process retries.
+      // Signal the caller to retry via Pub/Sub.
+      return (status: MergeQueueHashStatus.hashUnavailable, contentHash: '');
     }
 
     try {
@@ -550,7 +560,27 @@ typedef _AnnotationFetchResult = ({
   StackTrace? stackTrace,
 });
 
-enum MergeQueueHashStatus { wait, build, complete, ignoreJob, retry, error }
+/// Outcome of processing a `workflow_job` event for content-aware hashing.
+enum MergeQueueHashStatus {
+  /// Artifacts for this hash are currently being built by another commit.
+  wait,
+
+  /// This commit should build and publish artifacts for the content hash.
+  build,
+
+  /// Artifacts for this content hash are already built.
+  complete,
+
+  /// The workflow job is unrelated to `flutter/flutter` merge-queue CAH.
+  ignoreJob,
+
+  /// The job matched CAH, but the content hash could not be retrieved from
+  /// GitHub check-run annotations (missing annotation or transient API failure).
+  hashUnavailable,
+
+  /// Updating Firestore tracking state failed after retries.
+  error,
+}
 
 typedef ContentAwareHashStatus = ({
   String contentHash,

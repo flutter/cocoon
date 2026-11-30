@@ -744,7 +744,12 @@ $s
     }
   }
 
-  // Work in progress - Content Aware hash retrieval.
+  /// Processes a GitHub `workflow_job` event for content-aware hashing.
+  ///
+  /// Returns [ProcessCheckRunResult.success] when the job is ignored or when
+  /// merge-group targets are scheduled, and [ProcessCheckRunResult.retrySoon]
+  /// when hash retrieval, Firestore updates, or target scheduling fail so the
+  /// webhook handler can retry via Pub/Sub within its retry window.
   @useResult
   Future<ProcessCheckRunResult> processWorkflowJob(
     WorkflowJobEvent event,
@@ -760,7 +765,7 @@ $s
       //   - .build: trigger targets!
       //   - .wait: something is building.
       //   - .completed: hash already built, complete!
-      //   - .retry / .error: return 503 so Pub/Sub retries.
+      //   - .hashUnavailable / .error: return 503 so Pub/Sub retries.
       //   - .ignoreJob: do nothing.
       // FOR NOW: trigger builds for build/wait/completed because they are also
       //          building for SHA.
@@ -791,9 +796,9 @@ $s
           );
           return const ProcessCheckRunResult.success();
 
-        case MergeQueueHashStatus.retry:
+        case MergeQueueHashStatus.hashUnavailable:
           return ProcessCheckRunResult.retrySoon(
-            'Content-aware hash annotation not yet available for '
+            'Content-aware hash not yet available for '
             '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
           );
 

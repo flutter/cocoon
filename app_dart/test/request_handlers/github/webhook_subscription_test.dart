@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:buildbucket/buildbucket_pb.dart' as bbv2;
+import 'package:cocoon_common/cocoon_common.dart';
 import 'package:cocoon_common/core_extensions.dart';
 import 'package:cocoon_common/labels.dart';
 import 'package:cocoon_common_test/cocoon_common_test.dart';
@@ -4493,10 +4494,10 @@ void foo() {
     });
 
     test(
-      '<15m workflow_job with retry status returns 503 to signal Pub/Sub retry',
+      '<15m workflow_job with hashUnavailable status returns 503 to signal Pub/Sub retry',
       () async {
         contentAwareHash.nextStatusReturn = (
-          status: MergeQueueHashStatus.retry,
+          status: MergeQueueHashStatus.hashUnavailable,
           contentHash: '',
         );
         tester.message = generateWorkflowJobMessage(
@@ -4511,7 +4512,10 @@ void foo() {
           response.body.collectBytes(),
           completion(
             decodedAsJson(
-              containsPair('error', contains('annotation not yet available')),
+              containsPair(
+                'error',
+                contains('Content-aware hash not yet available'),
+              ),
             ),
           ),
         );
@@ -4519,10 +4523,10 @@ void foo() {
     );
 
     test(
-      '>=15m workflow_job with retry status returns 200 and warns to stop retrying',
+      '>=15m workflow_job with hashUnavailable status returns 200 and warns to stop retrying',
       () async {
         contentAwareHash.nextStatusReturn = (
-          status: MergeQueueHashStatus.retry,
+          status: MergeQueueHashStatus.hashUnavailable,
           contentHash: '',
         );
         tester.message = generateWorkflowJobMessage(
@@ -4539,7 +4543,7 @@ void foo() {
             contains(
               logThat(
                 message: contains('exceeded retry window'),
-                severity: atLeastWarning,
+                severity: equals(Severity.warning),
               ),
             ),
           ),
@@ -4548,11 +4552,11 @@ void foo() {
     );
 
     test(
-      'missing or malformed publishTime treats retry as expired and returns 200',
+      'missing or malformed publishTime does not retry and returns 200',
       () async {
         for (final publishTime in [null, 'not-a-timestamp']) {
           contentAwareHash.nextStatusReturn = (
-            status: MergeQueueHashStatus.retry,
+            status: MergeQueueHashStatus.hashUnavailable,
             contentHash: '',
           );
           final webhookMessage = pb.GithubWebhookMessage(
@@ -4578,8 +4582,10 @@ void foo() {
           bufferedLoggerOf(
             contains(
               logThat(
-                message: contains('exceeded retry window'),
-                severity: atLeastWarning,
+                message: contains(
+                  'missing or unparseable publishTime; not retrying',
+                ),
+                severity: equals(Severity.warning),
               ),
             ),
           ),
@@ -4599,7 +4605,7 @@ void foo() {
           contains(
             logThat(
               message: contains('Failed to parse workflow_job event'),
-              severity: atLeastWarning,
+              severity: equals(Severity.warning),
             ),
           ),
         ),
