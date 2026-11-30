@@ -142,17 +142,15 @@ final class PostsubmitLuciSubscription extends SubscriptionHandler {
       log.info('Updating check status for ${target.name}');
       CheckRunConclusion? override;
       String? suppressedMessage;
-      if (build.status.isTaskFailed()) {
-        final isSuppressed = await cache.isTestSuppressed(
-          testName: target.name,
-          repository: fsCommit.slug,
-          firestore: _firestore,
-        );
-        if (isSuppressed) {
-          override = CheckRunConclusion.neutral;
-          suppressedMessage =
-              '### ⚠️ Test failed but marked as suppressed on dashboard';
-        }
+      if (build.status.isTaskFailed() &&
+          await cache.isTestSuppressed(
+            testName: target.name,
+            repository: fsCommit.slug,
+            firestore: _firestore,
+          )) {
+        override = CheckRunConclusion.neutral;
+        suppressedMessage =
+            '### ⚠️ Test failed but marked as suppressed on dashboard';
       }
       await _githubChecksService.updateCheckStatus(
         build: build,
