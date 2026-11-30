@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cocoon_common/cocoon_common.dart';
@@ -13,6 +14,7 @@ import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/model/firestore/content_aware_hash_builds.dart';
 import 'package:cocoon_service/src/model/github/workflow_job.dart';
 import 'package:cocoon_service/src/service/content_aware_hash_service.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:http/http.dart';
 import 'package:mockito/mockito.dart';
 import 'package:retry/retry.dart';
@@ -85,6 +87,20 @@ void main() {
         headBranch: 'master',
       ),
       'head_sha is not valid': workflowJobTemplate(headSha: 'Z' * 40),
+      'check_run_url is empty': workflowJobTemplate(checkRunUrl: ''),
+      'check_run_url is relative path': workflowJobTemplate(
+        checkRunUrl: 'relative/path',
+      ),
+      'check_run_url uses http scheme': workflowJobTemplate(
+        checkRunUrl: 'http://api.github.com/repos/flutter/flutter/check-runs/1',
+      ),
+      'check_run_url has unexpected host': workflowJobTemplate(
+        checkRunUrl: 'https://evil.example/repos/flutter/flutter/check-runs/1',
+      ),
+      'check_run_url has query string': workflowJobTemplate(
+        checkRunUrl:
+            'https://api.github.com/repos/flutter/flutter/check-runs/1?foo=bar',
+      ),
       'sender is not fluttergithubbot': workflowJobTemplate(
         senderLogin: 'totallyfluttergithubbot',
       ),
@@ -171,6 +187,38 @@ void main() {
         ]),
       );
     });
+
+    test(
+      'resumes build without self-waiting on redelivery for same commitSha',
+      () async {
+        when(github.request('GET', any)).thenAnswer(
+          (_) async => Response(goodAnnotation(contentHash: '1' * 40), 200),
+        );
+
+        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+        expect(await cahs.processWorkflowJob(job), (
+          contentHash: '1' * 40,
+          status: MergeQueueHashStatus.build,
+        ));
+
+        final redeliveryResult = await cahs.processWorkflowJob(job);
+        expect(redeliveryResult, (
+          contentHash: '1' * 40,
+          status: MergeQueueHashStatus.build,
+        ));
+        expect(firestoreService.rollbacks, hasLength(1));
+        expect(
+          firestoreService,
+          existsInStorage(ContentAwareHashBuilds.metadata, [
+            isContentAwareHashBuilds
+                .hasCommitSha('a' * 40)
+                .hasContentHash('1' * 40)
+                .hasStatus(BuildStatus.inProgress)
+                .hasWaitingShas([]),
+          ]),
+        );
+      },
+    );
 
     test('replaces failed attempts with new ones', () async {
       when(github.request('GET', any)).thenAnswer(
@@ -304,22 +352,21 @@ void main() {
       );
     });
 
-    test(
-      'validates annotationRetry configuration and positive delay',
-      () async {
-        const defaults = ContentAwareHashService.defaultAnnotationRetry;
-        expect(defaults.maxAttempts, 3);
-        expect(defaults.delayFactor, const Duration(milliseconds: 500));
-        expect(defaults.maxDelay, const Duration(seconds: 2));
-        expect(
-          () => ContentAwareHashService(
-            config: config,
-            firestore: firestoreService,
-            annotationRetry: const RetryOptions(maxAttempts: 0),
-          ),
-          throwsA(isA<ArgumentError>()),
-        );
+    test('validates annotationRetry configuration and positive delay', () {
+      const defaults = ContentAwareHashService.defaultAnnotationRetry;
+      expect(defaults.maxAttempts, 3);
+      expect(defaults.delayFactor, const Duration(milliseconds: 500));
+      expect(defaults.maxDelay, const Duration(seconds: 2));
+      expect(
+        () => ContentAwareHashService(
+          config: config,
+          firestore: firestoreService,
+          annotationRetry: const RetryOptions(maxAttempts: 0),
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
 
+      fakeAsync((async) {
         final delayedCahs = ContentAwareHashService(
           config: config,
           firestore: firestoreService,
@@ -335,13 +382,26 @@ void main() {
               ? Response('[]', 200)
               : Response(goodAnnotation(contentHash: '1' * 40), 200),
         );
-        final result = await delayedCahs.processWorkflowJob(
-          workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob(),
+
+        ContentAwareHashStatus? result;
+        unawaited(
+          delayedCahs
+              .processWorkflowJob(
+                workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob(),
+              )
+              .then((value) => result = value),
         );
-        expect(result.status, MergeQueueHashStatus.build);
+
+        async.flushMicrotasks();
+        expect(calls, 1);
+        expect(result, isNull);
+
+        async.elapse(const Duration(milliseconds: 2));
+        expect(calls, 2);
+        expect(result?.status, MergeQueueHashStatus.build);
         verify(github.request('GET', any)).called(2);
-      },
-    );
+      });
+    });
 
     final unavailableCases =
         <({String name, void Function() stub, String warning, Matcher? error})>[

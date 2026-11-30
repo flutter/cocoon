@@ -369,6 +369,64 @@ void main() {
     );
   });
 
+  test(
+    'redelivery after triggerTargetsForMergeGroup throws resumes build with contentHash',
+    () async {
+      config.dynamicConfig = DynamicConfig.fromJson({
+        'contentAwareHashing': {'waitOnContentHash': true},
+      });
+      var createCheckRunCalls = 0;
+      when(
+        mockGithubChecksUtil.createCheckRun(
+          any,
+          any,
+          any,
+          any,
+          output: anyNamed('output'),
+        ),
+      ).thenAnswer((inv) async {
+        if (++createCheckRunCalls == 1) {
+          throw Exception('Transient GitHub API failure');
+        }
+        final slug = inv.positionalArguments[1] as RepositorySlug;
+        final sha = inv.positionalArguments[2] as String;
+        final name = inv.positionalArguments[3] as String?;
+        return createGithubCheckRun(
+          id: 1,
+          owner: slug.owner,
+          repo: slug.name,
+          sha: sha,
+          name: name,
+        );
+      });
+
+      final job = workflowJobTemplate().toWorkflowJob();
+      final firstResult = await scheduler.processWorkflowJob(job);
+      expect(firstResult, isA<RetrySoonErrorResult>());
+
+      final secondResult = await scheduler.processWorkflowJob(job);
+      expect(secondResult, const ProcessCheckRunResult.success());
+
+      expect(
+        firestore,
+        existsInStorage(ContentAwareHashBuilds.metadata, [
+          isContentAwareHashBuilds
+              .hasCommitSha('27bfdee25949bc48044c4e16678f3449dd213b6e')
+              .hasContentHash('65038ef4984b927fd1762ef01d35c5ecc34ff5f7')
+              .hasStatus(BuildStatus.inProgress)
+              .hasWaitingShas([]),
+        ]),
+      );
+      verify(
+        luci.scheduleMergeGroupBuilds(
+          commit: anyNamed('commit'),
+          targets: anyNamed('targets'),
+          contentHash: '65038ef4984b927fd1762ef01d35c5ecc34ff5f7',
+        ),
+      ).called(1);
+    },
+  );
+
   test('cancelDestroyedMergeGroupTargets failes the hash document', () async {
     firestore.putDocument(
       ContentAwareHashBuilds(

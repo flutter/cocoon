@@ -84,6 +84,9 @@ interface class ContentAwareHashService {
   }
 
   static final _validSha = RegExp(r'^[0-9a-f]{40}$');
+  static final _validCheckRunUrl = RegExp(
+    r'^https://api\.github\.com/repos/flutter/flutter/check-runs/\d+$',
+  );
 
   /// Extracts validated metadata for a completed, successful content-aware-hash
   /// workflow job on a `flutter/flutter` merge queue branch, or returns `null`
@@ -107,8 +110,7 @@ interface class ContentAwareHashService {
         workflowJob.workflowName !=
             'Generate a content aware hash for the Flutter Engine' ||
         checkRunUrl == null ||
-        checkRunUrl.isEmpty ||
-        Uri.tryParse(checkRunUrl) == null ||
+        !_validCheckRunUrl.hasMatch(checkRunUrl) ||
         headSha == null ||
         !_validSha.hasMatch(headSha) ||
         !tryParseGitHubMergeQueueBranch(workflowJob.headBranch ?? '').parsed) {
@@ -346,6 +348,14 @@ interface class ContentAwareHashService {
       log.debug(
         'CAHS(headSha: $headSha, hash: $hash): results: ${commitResult.writeResults?.map((e) => e.toJson())}',
       );
+      return MergeQueueHashStatus.build;
+    }
+
+    if (doc.commitSha == headSha) {
+      log.info(
+        'CAHS(headSha: $headSha, hash: $hash): already building for this commit; resuming',
+      );
+      await _firestore.rollback(transaction);
       return MergeQueueHashStatus.build;
     }
 
