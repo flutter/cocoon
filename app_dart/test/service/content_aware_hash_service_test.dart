@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 
+import 'package:cocoon_common/cocoon_common.dart';
 import 'package:cocoon_common_test/cocoon_common_test.dart';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server/logging.dart';
@@ -33,7 +34,14 @@ void main() {
     githubService = FakeGithubService(client: github);
     config = FakeConfig(githubClient: github, githubService: githubService);
     firestoreService = FakeFirestoreService();
-    cahs = ContentAwareHashService(config: config, firestore: firestoreService);
+    cahs = ContentAwareHashService(
+      config: config,
+      firestore: firestoreService,
+      annotationRetry: const RetryOptions(
+        delayFactor: Duration.zero,
+        maxAttempts: 3,
+      ),
+    );
   });
 
   group('hashFromWorkflowJobEvent', () {
@@ -317,29 +325,120 @@ void main() {
       },
     );
 
-    test('returns retry when annotations are not yet populated', () async {
-      when(
-        github.request('GET', any),
-      ).thenAnswer((_) async => Response('[]', 200));
+    test(
+      'retries in-process and succeeds when annotations appear on a later attempt',
+      () async {
+        var calls = 0;
+        when(github.request('GET', any)).thenAnswer((_) async {
+          calls++;
+          if (calls == 1) return Response('[]', 200);
+          if (calls == 2) return Response('Service Unavailable', 503);
+          return Response(goodAnnotation(contentHash: '1' * 40), 200);
+        });
 
-      final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-      final result = await cahs.processWorkflowJob(job);
+        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+        final result = await cahs.processWorkflowJob(job);
 
-      expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
-      expect(
-        log,
-        bufferedLoggerOf(
-          contains(
-            logThat(
-              message: contains(
-                'no valid engine_content_hash found in 0 annotations',
+        expect(result, (
+          contentHash: '1' * 40,
+          status: MergeQueueHashStatus.build,
+        ));
+        verify(github.request('GET', any)).called(3);
+        expect(
+          log,
+          bufferedLoggerOf(
+            isNot(
+              contains(
+                logThat(
+                  message: anything,
+                  severity: anyOf(Severity.warning, Severity.error),
+                ),
               ),
-              severity: atLeastWarning,
             ),
           ),
-        ),
-      );
-    });
+        );
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains('attempt 1/3'),
+                severity: equals(Severity.info),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'defaultAnnotationRetry uses a bounded 2-3s jittered retry policy',
+      () {
+        const retry = ContentAwareHashService.defaultAnnotationRetry;
+        expect(retry.maxAttempts, 3);
+        expect(retry.delayFactor, const Duration(milliseconds: 500));
+        expect(retry.maxDelay, const Duration(seconds: 2));
+        expect(retry.randomizationFactor, 0.25);
+      },
+    );
+
+    test(
+      'waits between attempts when annotationRetry delay is positive',
+      () async {
+        final delayedCahs = ContentAwareHashService(
+          config: config,
+          firestore: firestoreService,
+          annotationRetry: const RetryOptions(
+            delayFactor: Duration(milliseconds: 1),
+            maxDelay: Duration(milliseconds: 2),
+            maxAttempts: 2,
+          ),
+        );
+        var calls = 0;
+        when(github.request('GET', any)).thenAnswer((_) async {
+          calls++;
+          if (calls == 1) return Response('[]', 200);
+          return Response(goodAnnotation(contentHash: '1' * 40), 200);
+        });
+
+        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+        final result = await delayedCahs.processWorkflowJob(job);
+
+        expect(result, (
+          contentHash: '1' * 40,
+          status: MergeQueueHashStatus.build,
+        ));
+        verify(github.request('GET', any)).called(2);
+      },
+    );
+
+    test(
+      'returns retry and logs one warning after exhausting in-process retries',
+      () async {
+        when(
+          github.request('GET', any),
+        ).thenAnswer((_) async => Response('[]', 200));
+
+        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+        final result = await cahs.processWorkflowJob(job);
+
+        expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
+        verify(github.request('GET', any)).called(3);
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains(
+                  'no valid engine_content_hash found in 0 annotations',
+                ),
+                severity: equals(Severity.warning),
+              ),
+            ),
+          ),
+        );
+      },
+    );
 
     test('returns retry when GitHub annotations API returns non-200', () async {
       when(

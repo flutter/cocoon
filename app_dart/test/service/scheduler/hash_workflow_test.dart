@@ -16,6 +16,7 @@ import 'package:cocoon_service/src/service/scheduler/process_check_run_result.da
 import 'package:github/github.dart';
 import 'package:http/http.dart';
 import 'package:mockito/mockito.dart';
+import 'package:retry/retry.dart';
 import 'package:test/test.dart';
 
 import '../../model/github/workflow_job_data.dart';
@@ -110,7 +111,14 @@ void main() {
       MockJobsResource(),
     );
 
-    cahs = ContentAwareHashService(config: config, firestore: firestore);
+    cahs = ContentAwareHashService(
+      config: config,
+      firestore: firestore,
+      annotationRetry: const RetryOptions(
+        delayFactor: Duration.zero,
+        maxAttempts: 3,
+      ),
+    );
     scheduler = Scheduler(
       githubService: config.githubService ?? FakeGithubService(),
       cache: cache,
@@ -231,6 +239,34 @@ void main() {
           Config.kMergeQueueLockName,
           output: anyNamed('output'),
           conclusion: anyNamed('conclusion'),
+        ),
+      ).called(1);
+    },
+  );
+
+  test(
+    'recovers via in-process retry when annotations appear on second fetch',
+    () async {
+      config.dynamicConfig = DynamicConfig.fromJson({
+        'contentAwareHashing': {'waitOnContentHash': true},
+      });
+      var calls = 0;
+      when(github.request('GET', any)).thenAnswer((_) async {
+        calls++;
+        if (calls == 1) return Response('[]', 200);
+        return Response(goodAnnotation(), 200);
+      });
+
+      final job = workflowJobTemplate().toWorkflowJob();
+      final result = await scheduler.processWorkflowJob(job);
+
+      expect(result, const ProcessCheckRunResult.success());
+      verify(github.request('GET', any)).called(2);
+      verify(
+        luci.scheduleMergeGroupBuilds(
+          commit: anyNamed('commit'),
+          targets: anyNamed('targets'),
+          contentHash: '65038ef4984b927fd1762ef01d35c5ecc34ff5f7',
         ),
       ).called(1);
     },
