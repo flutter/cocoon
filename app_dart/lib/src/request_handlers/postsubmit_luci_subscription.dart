@@ -8,15 +8,18 @@ import 'package:archive/archive.dart';
 import 'package:buildbucket/buildbucket_pb.dart' as bbv2;
 import 'package:cocoon_common/is_release_branch.dart';
 import 'package:cocoon_server/logging.dart';
+import 'package:github/github.dart' show CheckRunConclusion;
 import 'package:googleapis/firestore/v1.dart' hide Status;
 
 import '../../ci_yaml.dart';
+import '../model/bbv2_extension.dart';
 import '../model/firestore/commit.dart' as fs;
 import '../model/firestore/task.dart' as fs;
 import '../request_handling/request_handler.dart';
 import '../request_handling/response.dart';
 import '../request_handling/subscription_handler.dart';
 import '../service/config.dart';
+import '../service/extensions/cache_service_test_suppression.dart';
 import '../service/firestore.dart';
 import '../service/github_checks_service.dart';
 import '../service/luci_build_service.dart';
@@ -137,11 +140,25 @@ final class PostsubmitLuciSubscription extends SubscriptionHandler {
     if (target.isBringup == false &&
         config.postsubmitSupportedRepos.contains(target.slug)) {
       log.info('Updating check status for ${target.name}');
+      CheckRunConclusion? override;
+      String? suppressedMessage;
+      if (build.status.isTaskFailed() &&
+          await cache.isTestSuppressed(
+            testName: target.name,
+            repository: fsCommit.slug,
+            firestore: _firestore,
+          )) {
+        override = CheckRunConclusion.neutral;
+        suppressedMessage =
+            '### ⚠️ Test failed but marked as suppressed on dashboard';
+      }
       await _githubChecksService.updateCheckStatus(
         build: build,
         checkRunId: userData.checkRunId!,
         luciBuildService: _luciBuildService,
         slug: fsCommit.slug,
+        conclusionOverride: override,
+        summaryPrepend: suppressedMessage,
       );
     }
 

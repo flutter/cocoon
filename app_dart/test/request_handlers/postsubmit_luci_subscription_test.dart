@@ -12,6 +12,7 @@ import 'package:cocoon_service/cocoon_service.dart';
 import 'package:cocoon_service/src/model/firestore/task.dart' as fs;
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
 import 'package:fixnum/fixnum.dart';
+import 'package:github/github.dart' as github;
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
@@ -432,6 +433,207 @@ void main() {
       ]),
     );
   });
+
+  test(
+    'suppressed failing postsubmit target overrides check run to neutral',
+    () async {
+      final fsCommit = generateFirestoreCommit(
+        1,
+        sha: '87f88734747805589f2131753620d61b22922822',
+        repo: 'packages',
+        branch: Config.defaultBranch(Config.packagesSlug),
+      );
+      final fsTask = generateFirestoreTask(
+        1,
+        name: 'Linux nonbringup',
+        commitSha: fsCommit.sha,
+      );
+      firestore.putDocument(fsCommit);
+      firestore.putDocument(fsTask);
+      firestore.putDocument(
+        SuppressedTest(
+            name: 'Linux nonbringup',
+            repository: 'flutter/packages',
+            issueLink: 'https://github.com/flutter/flutter/issues/123',
+            isSuppressed: true,
+            createTimestamp: DateTime.now().toUtc(),
+          )
+          ..name = firestore.resolveDocumentName(
+            SuppressedTest.kCollectionId,
+            'suppressed_pkg',
+          ),
+      );
+
+      ciYamlFetcher.ciYaml = nonBringupPackagesConfig;
+      config.maxLuciTaskRetriesValue = 0;
+      when(
+        mockGithubChecksService.updateCheckStatus(
+          build: anyNamed('build'),
+          checkRunId: anyNamed('checkRunId'),
+          luciBuildService: anyNamed('luciBuildService'),
+          slug: anyNamed('slug'),
+          conclusionOverride: anyNamed('conclusionOverride'),
+          summaryPrepend: anyNamed('summaryPrepend'),
+        ),
+      ).thenAnswer((_) async => true);
+
+      tester.message = createPushMessage(
+        Int64(1),
+        status: bbv2.Status.FAILURE,
+        builder: 'Linux nonbringup',
+        userData: PostsubmitUserData(
+          checkRunId: 1,
+          taskId: fs.TaskId(
+            commitSha: fsCommit.sha,
+            taskName: fsTask.taskName,
+            currentAttempt: fsTask.currentAttempt,
+          ),
+        ),
+      );
+
+      await tester.post(handler);
+
+      verify(
+        mockGithubChecksService.updateCheckStatus(
+          build: anyNamed('build'),
+          checkRunId: 1,
+          luciBuildService: anyNamed('luciBuildService'),
+          slug: Config.packagesSlug,
+          conclusionOverride: github.CheckRunConclusion.neutral,
+          summaryPrepend: argThat(
+            contains('marked as suppressed'),
+            named: 'summaryPrepend',
+          ),
+        ),
+      ).called(1);
+    },
+  );
+
+  test(
+    'non-suppressed failing postsubmit target does not override check run conclusion',
+    () async {
+      final fsCommit = generateFirestoreCommit(
+        1,
+        sha: '87f88734747805589f2131753620d61b22922822',
+        repo: 'packages',
+        branch: Config.defaultBranch(Config.packagesSlug),
+      );
+      final fsTask = generateFirestoreTask(
+        1,
+        name: 'Linux nonbringup',
+        commitSha: fsCommit.sha,
+      );
+      firestore.putDocument(fsCommit);
+      firestore.putDocument(fsTask);
+
+      ciYamlFetcher.ciYaml = nonBringupPackagesConfig;
+      config.maxLuciTaskRetriesValue = 0;
+      when(
+        mockGithubChecksService.updateCheckStatus(
+          build: anyNamed('build'),
+          checkRunId: anyNamed('checkRunId'),
+          luciBuildService: anyNamed('luciBuildService'),
+          slug: anyNamed('slug'),
+        ),
+      ).thenAnswer((_) async => true);
+
+      tester.message = createPushMessage(
+        Int64(1),
+        status: bbv2.Status.FAILURE,
+        builder: 'Linux nonbringup',
+        userData: PostsubmitUserData(
+          checkRunId: 1,
+          taskId: fs.TaskId(
+            commitSha: fsCommit.sha,
+            taskName: fsTask.taskName,
+            currentAttempt: fsTask.currentAttempt,
+          ),
+        ),
+      );
+
+      await tester.post(handler);
+
+      verify(
+        mockGithubChecksService.updateCheckStatus(
+          build: anyNamed('build'),
+          checkRunId: 1,
+          luciBuildService: anyNamed('luciBuildService'),
+          slug: Config.packagesSlug,
+          conclusionOverride: null,
+          summaryPrepend: null,
+        ),
+      ).called(1);
+    },
+  );
+
+  test(
+    'suppressed passing postsubmit target does not override check run conclusion',
+    () async {
+      final fsCommit = generateFirestoreCommit(
+        1,
+        sha: '87f88734747805589f2131753620d61b22922822',
+        repo: 'packages',
+        branch: Config.defaultBranch(Config.packagesSlug),
+      );
+      final fsTask = generateFirestoreTask(
+        1,
+        name: 'Linux nonbringup',
+        commitSha: fsCommit.sha,
+      );
+      firestore.putDocument(fsCommit);
+      firestore.putDocument(fsTask);
+      firestore.putDocument(
+        SuppressedTest(
+            name: 'Linux nonbringup',
+            repository: 'flutter/packages',
+            issueLink: 'https://github.com/flutter/flutter/issues/123',
+            isSuppressed: true,
+            createTimestamp: DateTime.now().toUtc(),
+          )
+          ..name = firestore.resolveDocumentName(
+            SuppressedTest.kCollectionId,
+            'suppressed_pkg',
+          ),
+      );
+
+      ciYamlFetcher.ciYaml = nonBringupPackagesConfig;
+      when(
+        mockGithubChecksService.updateCheckStatus(
+          build: anyNamed('build'),
+          checkRunId: anyNamed('checkRunId'),
+          luciBuildService: anyNamed('luciBuildService'),
+          slug: anyNamed('slug'),
+        ),
+      ).thenAnswer((_) async => true);
+
+      tester.message = createPushMessage(
+        Int64(1),
+        status: bbv2.Status.SUCCESS,
+        builder: 'Linux nonbringup',
+        userData: PostsubmitUserData(
+          checkRunId: 1,
+          taskId: fs.TaskId(
+            commitSha: fsCommit.sha,
+            taskName: fsTask.taskName,
+            currentAttempt: fsTask.currentAttempt,
+          ),
+        ),
+      );
+
+      await tester.post(handler);
+
+      verify(
+        mockGithubChecksService.updateCheckStatus(
+          build: anyNamed('build'),
+          checkRunId: 1,
+          luciBuildService: anyNamed('luciBuildService'),
+          slug: Config.packagesSlug,
+          conclusionOverride: null,
+          summaryPrepend: null,
+        ),
+      ).called(1);
+    },
+  );
 
   test('bringup target does not update check run', () async {
     final fsCommit = generateFirestoreCommit(
