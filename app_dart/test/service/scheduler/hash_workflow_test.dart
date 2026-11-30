@@ -244,33 +244,51 @@ void main() {
     },
   );
 
-  test(
-    'recovers via in-process retry when annotations appear on second fetch',
-    () async {
-      config.dynamicConfig = DynamicConfig.fromJson({
-        'contentAwareHashing': {'waitOnContentHash': true},
-      });
-      var calls = 0;
-      when(github.request('GET', any)).thenAnswer((_) async {
-        calls++;
-        if (calls == 1) return Response('[]', 200);
-        return Response(goodAnnotation(), 200);
-      });
+  void verifyNoBuildsScheduled() {
+    verifyNever(
+      mockGithubChecksUtil.createCheckRun(
+        any,
+        any,
+        any,
+        any,
+        output: anyNamed('output'),
+        conclusion: anyNamed('conclusion'),
+      ),
+    );
+    verifyNever(
+      luci.scheduleMergeGroupBuilds(
+        commit: anyNamed('commit'),
+        targets: anyNamed('targets'),
+        contentHash: anyNamed('contentHash'),
+      ),
+    );
+  }
 
-      final job = workflowJobTemplate().toWorkflowJob();
-      final result = await scheduler.processWorkflowJob(job);
+  test('recovers via in-process retry on second annotation fetch', () async {
+    config.dynamicConfig = DynamicConfig.fromJson({
+      'contentAwareHashing': {'waitOnContentHash': true},
+    });
+    var calls = 0;
+    when(github.request('GET', any)).thenAnswer(
+      (_) async => (++calls == 1)
+          ? Response('[]', 200)
+          : Response(goodAnnotation(), 200),
+    );
 
-      expect(result, const ProcessCheckRunResult.success());
-      verify(github.request('GET', any)).called(2);
-      verify(
-        luci.scheduleMergeGroupBuilds(
-          commit: anyNamed('commit'),
-          targets: anyNamed('targets'),
-          contentHash: '65038ef4984b927fd1762ef01d35c5ecc34ff5f7',
-        ),
-      ).called(1);
-    },
-  );
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate().toWorkflowJob(),
+    );
+
+    expect(result, const ProcessCheckRunResult.success());
+    verify(github.request('GET', any)).called(2);
+    verify(
+      luci.scheduleMergeGroupBuilds(
+        commit: anyNamed('commit'),
+        targets: anyNamed('targets'),
+        contentHash: '65038ef4984b927fd1762ef01d35c5ecc34ff5f7',
+      ),
+    ).called(1);
+  });
 
   test('returns retrySoon when annotations are not yet available', () async {
     config.dynamicConfig = DynamicConfig.fromJson({
@@ -280,8 +298,9 @@ void main() {
       github.request('GET', any),
     ).thenAnswer((_) async => Response('[]', 200));
 
-    final job = workflowJobTemplate().toWorkflowJob();
-    final result = await scheduler.processWorkflowJob(job);
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate().toWorkflowJob(),
+    );
 
     expect(
       result,
@@ -291,29 +310,13 @@ void main() {
         contains('Content-aware hash not yet available'),
       ),
     );
-    verifyNever(
-      mockGithubChecksUtil.createCheckRun(
-        any,
-        any,
-        any,
-        any,
-        output: anyNamed('output'),
-        conclusion: anyNamed('conclusion'),
-      ),
-    );
-    verifyNever(
-      luci.scheduleMergeGroupBuilds(
-        commit: anyNamed('commit'),
-        targets: anyNamed('targets'),
-        contentHash: anyNamed('contentHash'),
-      ),
-    );
+    verifyNoBuildsScheduled();
   });
 
   test('returns success for ignored workflow jobs', () async {
-    final job = workflowJobTemplate(action: 'in_progress').toWorkflowJob();
-    final result = await scheduler.processWorkflowJob(job);
-
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate(action: 'in_progress').toWorkflowJob(),
+    );
     expect(result, const ProcessCheckRunResult.success());
   });
 
@@ -323,8 +326,9 @@ void main() {
     });
     firestore.failOnTransactionCommit(clearAfter: false);
 
-    final job = workflowJobTemplate().toWorkflowJob();
-    final result = await scheduler.processWorkflowJob(job);
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate().toWorkflowJob(),
+    );
 
     expect(
       result,
@@ -334,54 +338,36 @@ void main() {
         contains('Failed to update content-aware hash state'),
       ),
     );
-    verifyNever(
+    verifyNoBuildsScheduled();
+  });
+
+  test('returns retrySoon when triggerTargetsForMergeGroup throws', () async {
+    config.dynamicConfig = DynamicConfig.fromJson({
+      'contentAwareHashing': {'waitOnContentHash': true},
+    });
+    when(
       mockGithubChecksUtil.createCheckRun(
         any,
         any,
         any,
         any,
         output: anyNamed('output'),
-        conclusion: anyNamed('conclusion'),
       ),
+    ).thenThrow(Exception('Transient GitHub API failure'));
+
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate().toWorkflowJob(),
     );
-    verifyNever(
-      luci.scheduleMergeGroupBuilds(
-        commit: anyNamed('commit'),
-        targets: anyNamed('targets'),
-        contentHash: anyNamed('contentHash'),
+
+    expect(
+      result,
+      isA<RetrySoonErrorResult>().having(
+        (r) => r.message,
+        'message',
+        contains('Failed to process workflow job'),
       ),
     );
   });
-
-  test(
-    'returns retrySoon when triggerTargetsForMergeGroup throws before internal catch',
-    () async {
-      config.dynamicConfig = DynamicConfig.fromJson({
-        'contentAwareHashing': {'waitOnContentHash': true},
-      });
-      when(
-        mockGithubChecksUtil.createCheckRun(
-          any,
-          any,
-          any,
-          any,
-          output: anyNamed('output'),
-        ),
-      ).thenThrow(Exception('Transient GitHub API failure'));
-
-      final job = workflowJobTemplate().toWorkflowJob();
-      final result = await scheduler.processWorkflowJob(job);
-
-      expect(
-        result,
-        isA<RetrySoonErrorResult>().having(
-          (r) => r.message,
-          'message',
-          contains('Failed to process workflow job'),
-        ),
-      );
-    },
-  );
 
   test('cancelDestroyedMergeGroupTargets failes the hash document', () async {
     firestore.putDocument(

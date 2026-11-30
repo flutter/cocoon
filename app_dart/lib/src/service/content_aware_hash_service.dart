@@ -20,11 +20,8 @@ enum ContentHashWorkflowStatus { ok, error }
 
 /// Requests GitHub to run the content-aware-hash workflow for a requests REF
 interface class ContentAwareHashService {
-  /// Default in-process retry policy for fetching check-run annotations.
-  ///
-  /// Retries up to 3 attempts (~1s then ~1.5-2s with +/-25% jitter, ~2.25-3.25s
-  /// total) to absorb GitHub's eventual-consistency delay before falling back
-  /// to Pub/Sub 503 retries.
+  /// Default in-process retry policy (~2.25-3.25s total with +/-25% jitter)
+  /// to absorb GitHub Checks API eventual consistency before Pub/Sub 503 retry.
   @visibleForTesting
   static const defaultAnnotationRetry = RetryOptions(
     delayFactor: Duration(milliseconds: 500),
@@ -124,59 +121,36 @@ interface class ContentAwareHashService {
     return (headSha: headSha, annotationsUrl: '$checkRunUrl/annotations');
   }
 
-  /// Locates the content aware hash for [workflow] or returns `null`.
-  ///
-  /// Only matches completed, successful `generate-engine-content-hash` jobs on
-  /// `flutter/flutter` merge-queue branches. Performs short, jittered
-  /// in-process retries per [defaultAnnotationRetry] to absorb GitHub Checks
-  /// API eventual consistency before returning `null`.
-  Future<String?> hashFromWorkflowJobEvent(WorkflowJobEvent workflow) async {
-    if (_extractContentHashJob(workflow) case (
-      :final headSha,
-      :final annotationsUrl,
-    )) {
-      return _fetchHashFromAnnotations(
-        headSha: headSha,
-        annotationsUrl: annotationsUrl,
-      );
-    }
-    return null;
-  }
-
   Future<String?> _fetchHashFromAnnotations({
     required String headSha,
     required String annotationsUrl,
   }) async {
     final maxAttempts = _annotationRetry.maxAttempts;
-    _AnnotationFetchResult? lastOutcome;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-      final outcome = await _fetchHashOnce(
+      final isLast = attempt == maxAttempts;
+      final hash = await _fetchHashOnce(
         headSha: headSha,
         annotationsUrl: annotationsUrl,
+        onFailure: (msg, [e, s]) => isLast
+            ? log.warn(msg, e, s)
+            : log.info('$msg (attempt $attempt/$maxAttempts; retrying)'),
       );
-      if (outcome.hash != null) return outcome.hash;
-      lastOutcome = outcome;
-      if (attempt < maxAttempts) {
+      if (hash != null) return hash;
+      if (!isLast) {
         final delay = _annotationRetry.delay(attempt);
-        log.info(
-          '${outcome.failure} (attempt $attempt/$maxAttempts; retrying in $delay)',
-        );
-        if (delay > Duration.zero) {
-          await Future<void>.delayed(delay);
-        }
+        if (delay > Duration.zero) await Future<void>.delayed(delay);
       }
-    }
-    if (lastOutcome?.failure case final failure?) {
-      log.warn(failure, lastOutcome?.error, lastOutcome?.stackTrace);
     }
     return null;
   }
 
-  Future<_AnnotationFetchResult> _fetchHashOnce({
+  Future<String?> _fetchHashOnce({
     required String headSha,
     required String annotationsUrl,
+    required void Function(String message, [Object? error, StackTrace? stack])
+    onFailure,
   }) async {
-    // Download the annotations
+    // Download the annotations.
     final String responseBody;
     try {
       final gh = await _config.createGithubService(
@@ -184,25 +158,21 @@ interface class ContentAwareHashService {
       );
       final response = await gh.github.request('GET', annotationsUrl);
       if (response.statusCode != 200) {
-        return (
-          hash: null,
-          failure:
-              'CAHS(headSha: $headSha): failed to fetch annotations from '
-              '$annotationsUrl (status ${response.statusCode}): ${response.body}',
-          error: null,
-          stackTrace: null,
+        onFailure(
+          'CAHS(headSha: $headSha): failed to fetch annotations from '
+          '$annotationsUrl (status ${response.statusCode}): ${response.body}',
         );
+        return null;
       }
       responseBody = response.body;
     } catch (e, s) {
-      return (
-        hash: null,
-        failure:
-            'CAHS(headSha: $headSha): exception fetching annotations from '
-            '$annotationsUrl',
-        error: e,
-        stackTrace: s,
+      onFailure(
+        'CAHS(headSha: $headSha): exception fetching annotations from '
+        '$annotationsUrl',
+        e,
+        s,
       );
+      return null;
     }
 
     // Find the correct annotation.
@@ -210,25 +180,21 @@ interface class ContentAwareHashService {
     try {
       final decoded = json.decode(responseBody);
       if (decoded is! List<Object?>) {
-        return (
-          hash: null,
-          failure:
-              'CAHS(headSha: $headSha): decoded annotation JSON from '
-              '$annotationsUrl is not a List: $responseBody',
-          error: null,
-          stackTrace: null,
+        onFailure(
+          'CAHS(headSha: $headSha): decoded annotation JSON from '
+          '$annotationsUrl is not a List: $responseBody',
         );
+        return null;
       }
       annotations = Annotation.fromJsonList(decoded);
     } catch (e, s) {
-      return (
-        hash: null,
-        failure:
-            'CAHS(headSha: $headSha): error decoding annotation json from '
-            '$annotationsUrl: $responseBody',
-        error: e,
-        stackTrace: s,
+      onFailure(
+        'CAHS(headSha: $headSha): error decoding annotation json from '
+        '$annotationsUrl: $responseBody',
+        e,
+        s,
       );
+      return null;
     }
     for (final annotation in annotations) {
       if (annotation.message == null) continue;
@@ -237,23 +203,17 @@ interface class ContentAwareHashService {
         if (message case {'engine_content_hash': final String hash}) {
           if (_validSha.hasMatch(hash)) {
             log.debug('content_aware_hash = $hash');
-            // Success!
-            return (hash: hash, failure: null, error: null, stackTrace: null);
+            return hash;
           }
         }
       } catch (_) {}
     }
 
-    // GitHub may deliver `workflow_job.completed` before persisting check-run
-    // annotations to the Checks API.
-    return (
-      hash: null,
-      failure:
-          'CAHS(headSha: $headSha): no valid engine_content_hash found in '
-          '${annotations.length} annotations from $annotationsUrl',
-      error: null,
-      stackTrace: null,
+    onFailure(
+      'CAHS(headSha: $headSha): no valid engine_content_hash found in '
+      '${annotations.length} annotations from $annotationsUrl',
     );
+    return null;
   }
 
   /// Finds the hash status for [job] and updates any tracking docs.
@@ -563,16 +523,9 @@ interface class ContentAwareHashService {
   }
 }
 
-typedef _AnnotationFetchResult = ({
-  String? hash,
-  String? failure,
-  Object? error,
-  StackTrace? stackTrace,
-});
-
 /// Outcome of processing a `workflow_job` event for content-aware hashing.
 enum MergeQueueHashStatus {
-  /// Artifacts for this hash are currently being built by another commit.
+  /// Artifacts for this hash are currently building.
   wait,
 
   /// This commit should build and publish artifacts for the content hash.
@@ -581,11 +534,10 @@ enum MergeQueueHashStatus {
   /// Artifacts for this content hash are already built.
   complete,
 
-  /// The workflow job is unrelated to `flutter/flutter` merge-queue CAH.
+  /// Job is unrelated to `flutter/flutter` merge-queue CAH.
   ignoreJob,
 
-  /// The job matched CAH, but the content hash could not be retrieved from
-  /// GitHub check-run annotations (missing annotation or transient API failure).
+  /// Job matched CAH, but check-run annotations could not be retrieved yet.
   hashUnavailable,
 
   /// Updating Firestore tracking state failed after retries.

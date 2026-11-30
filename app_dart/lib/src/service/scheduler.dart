@@ -744,12 +744,8 @@ $s
     }
   }
 
-  /// Processes a GitHub `workflow_job` event for content-aware hashing.
-  ///
-  /// Returns [ProcessCheckRunResult.success] when the job is ignored or when
-  /// merge-group targets are scheduled, and [ProcessCheckRunResult.retrySoon]
-  /// when hash retrieval, Firestore updates, or target scheduling fail so the
-  /// webhook handler can retry via Pub/Sub within its retry window.
+  /// Processes a GitHub `workflow_job` event for content-aware hashing,
+  /// returning [ProcessCheckRunResult.retrySoon] on transient failures.
   @useResult
   Future<ProcessCheckRunResult> processWorkflowJob(
     WorkflowJobEvent event,

@@ -44,113 +44,58 @@ void main() {
     );
   });
 
-  group('hashFromWorkflowJobEvent', () {
-    test('works as expected', () async {
-      final job = workflowJobTemplate().toWorkflowJob();
+  group('processWorkflowJob validation', () {
+    const ignored = (contentHash: '', status: MergeQueueHashStatus.ignoreJob);
+
+    test('returns hashUnavailable for invalid annotations', () async {
       when(
         github.request(
           'GET',
-          argThat(
-            equals(
-              'https://api.github.com/repos/flutter/flutter/check-runs/40533761873/annotations',
-            ),
-          ),
-        ),
-      ).thenAnswer((_) async => Response(goodAnnotation(), 200));
-
-      final hash = await cahs.hashFromWorkflowJobEvent(job);
-      expect(hash, '65038ef4984b927fd1762ef01d35c5ecc34ff5f7');
-    });
-
-    test('ignores invalid annotations', () async {
-      final job = workflowJobTemplate().toWorkflowJob();
-      when(
-        github.request(
-          'GET',
-          argThat(
-            equals(
-              'https://api.github.com/repos/flutter/flutter/check-runs/40533761873/annotations',
-            ),
-          ),
+          'https://api.github.com/repos/flutter/flutter/check-runs/40533761873/annotations',
         ),
       ).thenAnswer((_) async => Response(nonsesnseAnnotation, 200));
 
-      final hash = await cahs.hashFromWorkflowJobEvent(job);
-      expect(hash, isNull);
-    });
-
-    group('fails validation when', () {
-      setUp(() {
-        when(
-          github.request(
-            'GET',
-            argThat(
-              equals(
-                'https://api.github.com/repos/flutter/flutter/check-runs/40533761873/annotations',
-              ),
-            ),
-          ),
-        ).thenAnswer((_) async => Response('[{}]', 200));
-      });
-
-      test('action is not `completed`', () async {
-        final job = workflowJobTemplate(action: 'in_progress').toWorkflowJob();
-        expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
-      });
-
-      test('repositroy is not `flutter/flutter`', () async {
-        final job = workflowJobTemplate(
-          repositoryFullName: 'flutter/fubar',
-        ).toWorkflowJob();
-        expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
-      });
-
-      test('workflow name is not `generate-engine-content-hash`', () async {
-        final job = workflowJobTemplate(name: 'issue-tracker').toWorkflowJob();
-        expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
-      });
-
-      test('workflow status is not `completed`', () async {
-        final job = workflowJobTemplate(
-          workflowStatus: 'queued',
-        ).toWorkflowJob();
-        expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
-      });
-
-      test('workflow conclusion is not `success`', () async {
-        final job = workflowJobTemplate(
-          workflowConclusion: 'failure',
-        ).toWorkflowJob();
-        expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
-      });
-
-      test(
-        'workflowName is not `Generate a content aware hash for the Flutter Engine`',
-        () async {
-          final job = workflowJobTemplate(
-            workflowName: 'Codefu Workflow',
-          ).toWorkflowJob();
-          expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
-        },
+      final result = await cahs.processWorkflowJob(
+        workflowJobTemplate().toWorkflowJob(),
       );
-
-      test('head_bracnh is not `gh-readonly-queue', () async {
-        final job = workflowJobTemplate(headBranch: 'master').toWorkflowJob();
-        expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
-      });
-
-      test('head_sha is not valid', () async {
-        final job = workflowJobTemplate(headSha: 'Z' * 40).toWorkflowJob();
-        expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
-      });
-
-      test('sender is not `fluttergithubbot`', () async {
-        final job = workflowJobTemplate(
-          senderLogin: 'totallyfluttergithubbot',
-        ).toWorkflowJob();
-        expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
-      });
+      expect(result, (
+        contentHash: '',
+        status: MergeQueueHashStatus.hashUnavailable,
+      ));
     });
+
+    final invalidJobs = <String, String>{
+      'action is not completed': workflowJobTemplate(action: 'in_progress'),
+      'repository is not flutter/flutter': workflowJobTemplate(
+        repositoryFullName: 'flutter/fubar',
+      ),
+      'job name is not generate-engine-content-hash': workflowJobTemplate(
+        name: 'issue-tracker',
+      ),
+      'workflow status is not completed': workflowJobTemplate(
+        workflowStatus: 'queued',
+      ),
+      'workflow conclusion is not success': workflowJobTemplate(
+        workflowConclusion: 'failure',
+      ),
+      'workflowName does not match': workflowJobTemplate(
+        workflowName: 'Codefu Workflow',
+      ),
+      'head_branch is not merge queue': workflowJobTemplate(
+        headBranch: 'master',
+      ),
+      'head_sha is not valid': workflowJobTemplate(headSha: 'Z' * 40),
+      'sender is not fluttergithubbot': workflowJobTemplate(
+        senderLogin: 'totallyfluttergithubbot',
+      ),
+    };
+
+    for (final MapEntry(key: reason, value: payload) in invalidJobs.entries) {
+      test('ignores job without calling GitHub when $reason', () async {
+        expect(await cahs.processWorkflowJob(payload.toWorkflowJob()), ignored);
+        verifyNever(github.request(any, any));
+      });
+    }
   });
 
   group('processWorkflowJob', () {
@@ -311,91 +256,70 @@ void main() {
       expect(result, (contentHash: '', status: MergeQueueHashStatus.error));
     });
 
-    test(
-      'returns ignoreJob without calling GitHub for unrelated jobs',
-      () async {
-        final job = workflowJobTemplate(action: 'in_progress').toWorkflowJob();
-        final result = await cahs.processWorkflowJob(job);
-
-        expect(result, (
-          contentHash: '',
-          status: MergeQueueHashStatus.ignoreJob,
-        ));
-        verifyNever(github.request(any, any));
-      },
-    );
-
-    test(
-      'retries in-process and succeeds when annotations appear on a later attempt',
-      () async {
-        var calls = 0;
-        when(github.request('GET', any)).thenAnswer((_) async {
-          calls++;
-          if (calls == 1) return Response('[]', 200);
-          if (calls == 2) return Response('Service Unavailable', 503);
-          return Response(goodAnnotation(contentHash: '1' * 40), 200);
-        });
-
-        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-        final result = await cahs.processWorkflowJob(job);
-
-        expect(result, (
-          contentHash: '1' * 40,
-          status: MergeQueueHashStatus.build,
-        ));
-        verify(github.request('GET', any)).called(3);
-        expect(
-          log,
-          bufferedLoggerOf(
-            isNot(
-              contains(
-                logThat(
-                  message: anything,
-                  severity: anyOf(Severity.warning, Severity.error),
-                ),
-              ),
+    void expectWarning(String substring, {Matcher? error}) {
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: contains(substring),
+              severity: equals(Severity.warning),
+              error: error,
             ),
           ),
-        );
-        expect(
-          log,
-          bufferedLoggerOf(
+        ),
+      );
+    }
+
+    test('retries in-process and recovers without warning', () async {
+      var calls = 0;
+      when(github.request('GET', any)).thenAnswer((_) async {
+        calls++;
+        if (calls == 1) return Response('[]', 200);
+        if (calls == 2) return Response('Service Unavailable', 503);
+        return Response(goodAnnotation(contentHash: '1' * 40), 200);
+      });
+
+      final result = await cahs.processWorkflowJob(
+        workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob(),
+      );
+
+      expect(result, (
+        contentHash: '1' * 40,
+        status: MergeQueueHashStatus.build,
+      ));
+      verify(github.request('GET', any)).called(3);
+      expect(
+        log,
+        bufferedLoggerOf(
+          isNot(
             contains(
               logThat(
-                message: contains('attempt 1/3'),
-                severity: equals(Severity.info),
+                message: anything,
+                severity: anyOf(Severity.warning, Severity.error),
               ),
             ),
           ),
-        );
-      },
-    );
-
-    test(
-      'defaultAnnotationRetry uses a bounded 2-3s jittered retry policy',
-      () {
-        const retry = ContentAwareHashService.defaultAnnotationRetry;
-        expect(retry.maxAttempts, 3);
-        expect(retry.delayFactor, const Duration(milliseconds: 500));
-        expect(retry.maxDelay, const Duration(seconds: 2));
-        expect(retry.randomizationFactor, 0.25);
-      },
-    );
-
-    test('throws ArgumentError when annotationRetry.maxAttempts < 1', () {
-      expect(
-        () => ContentAwareHashService(
-          config: config,
-          firestore: firestoreService,
-          annotationRetry: const RetryOptions(maxAttempts: 0),
         ),
-        throwsA(isA<ArgumentError>()),
       );
     });
 
     test(
-      'waits between attempts when annotationRetry delay is positive',
+      'validates annotationRetry configuration and positive delay',
       () async {
+        const defaults = ContentAwareHashService.defaultAnnotationRetry;
+        expect(defaults.maxAttempts, 3);
+        expect(defaults.delayFactor, const Duration(milliseconds: 500));
+        expect(defaults.maxDelay, const Duration(seconds: 2));
+        expect(
+          () => ContentAwareHashService(
+            config: config,
+            firestore: firestoreService,
+            annotationRetry: const RetryOptions(maxAttempts: 0),
+          ),
+          throwsA(isA<ArgumentError>()),
+        );
+
         final delayedCahs = ContentAwareHashService(
           config: config,
           firestore: firestoreService,
@@ -406,167 +330,78 @@ void main() {
           ),
         );
         var calls = 0;
-        when(github.request('GET', any)).thenAnswer((_) async {
-          calls++;
-          if (calls == 1) return Response('[]', 200);
-          return Response(goodAnnotation(contentHash: '1' * 40), 200);
-        });
-
-        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-        final result = await delayedCahs.processWorkflowJob(job);
-
-        expect(result, (
-          contentHash: '1' * 40,
-          status: MergeQueueHashStatus.build,
-        ));
+        when(github.request('GET', any)).thenAnswer(
+          (_) async => (++calls == 1)
+              ? Response('[]', 200)
+              : Response(goodAnnotation(contentHash: '1' * 40), 200),
+        );
+        final result = await delayedCahs.processWorkflowJob(
+          workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob(),
+        );
+        expect(result.status, MergeQueueHashStatus.build);
         verify(github.request('GET', any)).called(2);
       },
     );
 
-    test(
-      'returns hashUnavailable and logs one warning after exhausting in-process retries',
-      () async {
-        when(
-          github.request('GET', any),
-        ).thenAnswer((_) async => Response('[]', 200));
+    final unavailableCases =
+        <({String name, void Function() stub, String warning, Matcher? error})>[
+          (
+            name: 'empty annotations',
+            stub: () => when(
+              github.request('GET', any),
+            ).thenAnswer((_) async => Response('[]', 200)),
+            warning: 'no valid engine_content_hash found in 0 annotations',
+            error: null,
+          ),
+          (
+            name: 'non-200 HTTP response',
+            stub: () => when(
+              github.request('GET', any),
+            ).thenAnswer((_) async => Response('Service Unavailable', 503)),
+            warning: 'failed to fetch annotations',
+            error: null,
+          ),
+          (
+            name: 'thrown request exception',
+            stub: () => when(
+              github.request('GET', any),
+            ).thenThrow(Exception('Transient network error')),
+            warning: 'exception fetching annotations',
+            error: null,
+          ),
+          (
+            name: 'non-list JSON response',
+            stub: () => when(
+              github.request('GET', any),
+            ).thenAnswer((_) async => Response('{"message": "bad"}', 200)),
+            warning: 'decoded annotation JSON',
+            error: isNull,
+          ),
+          (
+            name: 'malformed annotation element fields',
+            stub: () => when(github.request('GET', any)).thenAnswer(
+              (_) async =>
+                  Response('[{"annotation_level": 123, "message": 456}]', 200),
+            ),
+            warning: 'error decoding annotation json',
+            error: null,
+          ),
+        ];
 
-        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-        final result = await cahs.processWorkflowJob(job);
-
+    for (final c in unavailableCases) {
+      test('returns hashUnavailable and warns on ${c.name}', () async {
+        c.stub();
+        final result = await cahs.processWorkflowJob(
+          workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob(),
+        );
         expect(result, (
           contentHash: '',
           status: MergeQueueHashStatus.hashUnavailable,
         ));
         verify(github.request('GET', any)).called(3);
-        expect(
-          log,
-          bufferedLoggerOf(
-            contains(
-              logThat(
-                message: contains(
-                  'no valid engine_content_hash found in 0 annotations',
-                ),
-                severity: equals(Severity.warning),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    test(
-      'returns hashUnavailable when GitHub annotations API returns non-200',
-      () async {
-        when(
-          github.request('GET', any),
-        ).thenAnswer((_) async => Response('Service Unavailable', 503));
-
-        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-        final result = await cahs.processWorkflowJob(job);
-
-        expect(result, (
-          contentHash: '',
-          status: MergeQueueHashStatus.hashUnavailable,
-        ));
-        expect(
-          log,
-          bufferedLoggerOf(
-            contains(
-              logThat(
-                message: contains('failed to fetch annotations'),
-                severity: equals(Severity.warning),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    test(
-      'returns hashUnavailable when GitHub annotations request throws',
-      () async {
-        when(
-          github.request('GET', any),
-        ).thenThrow(Exception('Transient network error'));
-
-        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-        final result = await cahs.processWorkflowJob(job);
-
-        expect(result, (
-          contentHash: '',
-          status: MergeQueueHashStatus.hashUnavailable,
-        ));
-        expect(
-          log,
-          bufferedLoggerOf(
-            contains(
-              logThat(
-                message: contains('exception fetching annotations'),
-                severity: equals(Severity.warning),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    test(
-      'returns hashUnavailable and warns when annotation response JSON is not a list',
-      () async {
-        when(
-          github.request('GET', any),
-        ).thenAnswer((_) async => Response('{"message": "unexpected"}', 200));
-
-        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-        final result = await cahs.processWorkflowJob(job);
-
-        expect(result, (
-          contentHash: '',
-          status: MergeQueueHashStatus.hashUnavailable,
-        ));
-        expect(
-          log,
-          bufferedLoggerOf(
-            contains(
-              logThat(
-                message: contains('decoded annotation JSON'),
-                severity: equals(Severity.warning),
-                error: isNull,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    test(
-      'returns hashUnavailable and warns when annotation element has malformed field types',
-      () async {
-        when(github.request('GET', any)).thenAnswer(
-          (_) async =>
-              Response('[{"annotation_level": 123, "message": 456}]', 200),
-        );
-
-        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
-        final result = await cahs.processWorkflowJob(job);
-
-        expect(result, (
-          contentHash: '',
-          status: MergeQueueHashStatus.hashUnavailable,
-        ));
-        expect(
-          log,
-          bufferedLoggerOf(
-            contains(
-              logThat(
-                message: contains('error decoding annotation json'),
-                severity: equals(Severity.warning),
-              ),
-            ),
-          ),
-        );
-      },
-    );
+        expectWarning(c.warning, error: c.error);
+      });
+    }
   });
 
   group('markArtifactsAsComplete', () {

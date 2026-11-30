@@ -4465,18 +4465,32 @@ void foo() {
   });
 
   group('github webhook workflow_job event', () {
-    PushMessage generateWorkflowJobMessage({
+    PushMessage workflowJobMessage({
       required String payload,
-      DateTime? publishTime,
+      String? publishTime,
     }) {
-      final webhookMessage = pb.GithubWebhookMessage(
+      final msg = pb.GithubWebhookMessage(
         event: 'workflow_job',
         payload: payload,
       );
       return PushMessage(
-        data: webhookMessage.writeToJson(),
+        data: msg.writeToJson(),
         messageId: 'abc123',
-        publishTime: (publishTime ?? fakeNow).toUtc().toIso8601String(),
+        publishTime: publishTime,
+      );
+    }
+
+    void expectWarning(String substring) {
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: contains(substring),
+              severity: equals(Severity.warning),
+            ),
+          ),
+        ),
       );
     }
 
@@ -4485,131 +4499,82 @@ void foo() {
         status: MergeQueueHashStatus.ignoreJob,
         contentHash: '',
       );
-      tester.message = generateWorkflowJobMessage(
+      tester.message = workflowJobMessage(
         payload: workflowJobTemplate(action: 'in_progress'),
+        publishTime: fakeNow.toUtc().toIso8601String(),
+      );
+
+      expect((await tester.post(webhook)).statusCode, HttpStatus.ok);
+    });
+
+    test('<15m hashUnavailable returns 503 for Pub/Sub retry', () async {
+      contentAwareHash.nextStatusReturn = (
+        status: MergeQueueHashStatus.hashUnavailable,
+        contentHash: '',
+      );
+      tester.message = workflowJobMessage(
+        payload: workflowJobTemplate(),
+        publishTime: fakeNow
+            .subtract(const Duration(minutes: 5))
+            .toUtc()
+            .toIso8601String(),
       );
 
       final response = await tester.post(webhook);
-      expect(response.statusCode, HttpStatus.ok);
-    });
-
-    test(
-      '<15m workflow_job with hashUnavailable status returns 503 to signal Pub/Sub retry',
-      () async {
-        contentAwareHash.nextStatusReturn = (
-          status: MergeQueueHashStatus.hashUnavailable,
-          contentHash: '',
-        );
-        tester.message = generateWorkflowJobMessage(
-          payload: workflowJobTemplate(),
-          publishTime: fakeNow.subtract(const Duration(minutes: 5)),
-        );
-
-        final response = await tester.post(webhook);
-
-        expect(response.statusCode, HttpStatus.serviceUnavailable);
-        await expectLater(
-          response.body.collectBytes(),
-          completion(
-            decodedAsJson(
-              containsPair(
-                'error',
-                contains('Content-aware hash not yet available'),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    test(
-      '>=15m workflow_job with hashUnavailable status returns 200 and warns to stop retrying',
-      () async {
-        contentAwareHash.nextStatusReturn = (
-          status: MergeQueueHashStatus.hashUnavailable,
-          contentHash: '',
-        );
-        tester.message = generateWorkflowJobMessage(
-          payload: workflowJobTemplate(),
-          publishTime: fakeNow.subtract(const Duration(minutes: 20)),
-        );
-
-        final response = await tester.post(webhook);
-
-        expect(response.statusCode, HttpStatus.ok);
-        expect(
-          log,
-          bufferedLoggerOf(
-            contains(
-              logThat(
-                message: contains('exceeded retry window'),
-                severity: equals(Severity.warning),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    test(
-      'missing or malformed publishTime does not retry and returns 200',
-      () async {
-        for (final publishTime in [null, 'not-a-timestamp']) {
-          contentAwareHash.nextStatusReturn = (
-            status: MergeQueueHashStatus.hashUnavailable,
-            contentHash: '',
-          );
-          final webhookMessage = pb.GithubWebhookMessage(
-            event: 'workflow_job',
-            payload: workflowJobTemplate(),
-          );
-          tester.message = PushMessage(
-            data: webhookMessage.writeToJson(),
-            messageId: 'abc123',
-            publishTime: publishTime,
-          );
-
-          final response = await tester.post(webhook);
-
-          expect(
-            response.statusCode,
-            HttpStatus.ok,
-            reason: 'publishTime=$publishTime should fail safe and ACK',
-          );
-        }
-        expect(
-          log,
-          bufferedLoggerOf(
-            contains(
-              logThat(
-                message: contains(
-                  'missing or unparseable publishTime; not retrying',
-                ),
-                severity: equals(Severity.warning),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    test('returns 200 and warns on malformed workflow_job payload', () async {
-      tester.message = generateWorkflowJobMessage(payload: 'not valid json');
-
-      final response = await tester.post(webhook);
-
-      expect(response.statusCode, HttpStatus.ok);
-      expect(
-        log,
-        bufferedLoggerOf(
-          contains(
-            logThat(
-              message: contains('Failed to parse workflow_job event'),
-              severity: equals(Severity.warning),
+      expect(response.statusCode, HttpStatus.serviceUnavailable);
+      await expectLater(
+        response.body.collectBytes(),
+        completion(
+          decodedAsJson(
+            containsPair(
+              'error',
+              contains('Content-aware hash not yet available'),
             ),
           ),
         ),
       );
+    });
+
+    test('>=15m hashUnavailable ACKs with 200 and warns', () async {
+      contentAwareHash.nextStatusReturn = (
+        status: MergeQueueHashStatus.hashUnavailable,
+        contentHash: '',
+      );
+      tester.message = workflowJobMessage(
+        payload: workflowJobTemplate(),
+        publishTime: fakeNow
+            .subtract(const Duration(minutes: 20))
+            .toUtc()
+            .toIso8601String(),
+      );
+
+      expect((await tester.post(webhook)).statusCode, HttpStatus.ok);
+      expectWarning('exceeded retry window');
+    });
+
+    test('missing or malformed publishTime ACKs with 200 and warns', () async {
+      for (final publishTime in [null, 'not-a-timestamp']) {
+        contentAwareHash.nextStatusReturn = (
+          status: MergeQueueHashStatus.hashUnavailable,
+          contentHash: '',
+        );
+        tester.message = workflowJobMessage(
+          payload: workflowJobTemplate(),
+          publishTime: publishTime,
+        );
+        expect((await tester.post(webhook)).statusCode, HttpStatus.ok);
+      }
+      expectWarning('missing or unparseable publishTime; not retrying');
+    });
+
+    test('malformed workflow_job payload ACKs with 200 and warns', () async {
+      tester.message = workflowJobMessage(
+        payload: 'not valid json',
+        publishTime: fakeNow.toUtc().toIso8601String(),
+      );
+
+      expect((await tester.post(webhook)).statusCode, HttpStatus.ok);
+      expectWarning('Failed to parse workflow_job event');
     });
   });
 }

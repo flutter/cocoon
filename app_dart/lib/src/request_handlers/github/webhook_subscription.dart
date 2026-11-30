@@ -133,18 +133,9 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     return Response.emptyOk;
   }
 
-  /// Handles a GitHub webhook with the event type "workflow_job".
-  ///
-  /// GitHub may deliver `workflow_job.completed` before check-run annotations
-  /// are persisted to the Checks API. Retriable results return HTTP 503 so
-  /// Pub/Sub redelivers with backoff, bounded by [_maxWorkflowJobRetryDuration]
-  /// so permanently broken runs do not retry indefinitely.
-  ///
-  /// Once [_maxWorkflowJobRetryDuration] elapses (or `publishTime` is missing
-  /// or unparseable), logs a warning and intentionally returns
-  /// [ProcessCheckRunResult.success] (HTTP 200) to immediately ACK the Pub/Sub
-  /// push message rather than returning HTTP 404 (which triggers an extra
-  /// Pub/Sub NACK and redelivery).
+  /// Handles a GitHub `workflow_job` webhook, returning HTTP 503 for retriable
+  /// results within [_maxWorkflowJobRetryDuration] and intentionally ACKing
+  /// (HTTP 200 + warning) once expired or when `publishTime` is missing.
   @useResult
   Future<ProcessCheckRunResult> _handleWorkflowJob(
     String rawRequest, {
