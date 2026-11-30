@@ -302,6 +302,114 @@ void main() {
       );
       expect(result, (contentHash: '', status: MergeQueueHashStatus.error));
     });
+
+    test(
+      'returns ignoreJob without calling GitHub for unrelated jobs',
+      () async {
+        final job = workflowJobTemplate(action: 'in_progress').toWorkflowJob();
+        final result = await cahs.processWorkflowJob(job);
+
+        expect(result, (
+          contentHash: '',
+          status: MergeQueueHashStatus.ignoreJob,
+        ));
+        verifyNever(github.request(any, any));
+      },
+    );
+
+    test('returns retry when annotations are not yet populated', () async {
+      when(
+        github.request('GET', any),
+      ).thenAnswer((_) async => Response('[]', 200));
+
+      final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+      final result = await cahs.processWorkflowJob(job);
+
+      expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: contains(
+                'no valid engine_content_hash found in 0 annotations',
+              ),
+              severity: atLeastWarning,
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('returns retry when GitHub annotations API returns non-200', () async {
+      when(
+        github.request('GET', any),
+      ).thenAnswer((_) async => Response('Service Unavailable', 503));
+
+      final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+      final result = await cahs.processWorkflowJob(job);
+
+      expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: contains('failed to fetch annotations'),
+              severity: atLeastWarning,
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('returns retry when GitHub annotations request throws', () async {
+      when(
+        github.request('GET', any),
+      ).thenThrow(Exception('Transient network error'));
+
+      final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+      final result = await cahs.processWorkflowJob(job);
+
+      expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: contains('exception fetching annotations'),
+              severity: atLeastWarning,
+            ),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'returns retry and warns when annotation element has malformed field types',
+      () async {
+        when(github.request('GET', any)).thenAnswer(
+          (_) async =>
+              Response('[{"annotation_level": 123, "message": 456}]', 200),
+        );
+
+        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+        final result = await cahs.processWorkflowJob(job);
+
+        expect(result, (contentHash: '', status: MergeQueueHashStatus.retry));
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains('error decoding annotation json'),
+                severity: atLeastWarning,
+              ),
+            ),
+          ),
+        );
+      },
+    );
   });
 
   group('markArtifactsAsComplete', () {

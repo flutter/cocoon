@@ -745,7 +745,10 @@ $s
   }
 
   // Work in progress - Content Aware hash retrieval.
-  Future<void> processWorkflowJob(WorkflowJobEvent event) async {
+  @useResult
+  Future<ProcessCheckRunResult> processWorkflowJob(
+    WorkflowJobEvent event,
+  ) async {
     try {
       final artifactStatus = await _contentAwareHash.processWorkflowJob(event);
       log.info(
@@ -757,7 +760,8 @@ $s
       //   - .build: trigger targets!
       //   - .wait: something is building.
       //   - .completed: hash already built, complete!
-      //   - .*: do nothing
+      //   - .retry / .error: return 503 so Pub/Sub retries.
+      //   - .ignoreJob: do nothing.
       // FOR NOW: trigger builds for build/wait/completed because they are also
       //          building for SHA.
       switch (artifactStatus.status) {
@@ -785,15 +789,35 @@ $s
                 ? artifactStatus.contentHash
                 : null,
           );
+          return const ProcessCheckRunResult.success();
 
-        default:
-          break;
+        case MergeQueueHashStatus.retry:
+          return ProcessCheckRunResult.retrySoon(
+            'Content-aware hash annotation not yet available for '
+            '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
+          );
+
+        case MergeQueueHashStatus.error:
+          return ProcessCheckRunResult.retrySoon(
+            'Failed to update content-aware hash state for '
+            '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
+          );
+
+        case MergeQueueHashStatus.build ||
+            MergeQueueHashStatus.wait ||
+            MergeQueueHashStatus.complete ||
+            MergeQueueHashStatus.ignoreJob:
+          return const ProcessCheckRunResult.success();
       }
     } catch (e, s) {
-      log.debug(
-        'scheduler.processWorkflowJob(${event.workflowJob?.checkRunUrl}) failed (no-op)',
+      log.warn(
+        'scheduler.processWorkflowJob(${event.workflowJob?.checkRunUrl}) failed; retrying',
         e,
         s,
+      );
+      return ProcessCheckRunResult.retrySoon(
+        'Failed to process workflow job for '
+        '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
       );
     }
   }

@@ -12,6 +12,7 @@ import 'package:cocoon_service/src/model/firestore/content_aware_hash_builds.dar
 import 'package:cocoon_service/src/model/github/workflow_job.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
 import 'package:cocoon_service/src/service/content_aware_hash_service.dart';
+import 'package:cocoon_service/src/service/scheduler/process_check_run_result.dart';
 import 'package:github/github.dart';
 import 'package:http/http.dart';
 import 'package:mockito/mockito.dart';
@@ -34,6 +35,7 @@ void main() {
   late FakeGetFilesChanged getFilesChanged;
   late BigQueryService bigQuery;
   late ContentAwareHashService cahs;
+  late MockGitHub github;
   late MockLuciBuildService luci;
 
   setUp(() {
@@ -88,7 +90,7 @@ void main() {
     getFilesChanged.cannedFiles = ['abc/def'];
     cache = CacheService.inMemory();
 
-    final github = MockGitHub();
+    github = MockGitHub();
     when(
       github.request(
         'GET',
@@ -133,8 +135,9 @@ void main() {
     });
 
     final job = workflowJobTemplate().toWorkflowJob();
-    await scheduler.processWorkflowJob(job);
+    final result = await scheduler.processWorkflowJob(job);
 
+    expect(result, const ProcessCheckRunResult.success());
     expect(firestore.documents, isNotEmpty);
     expect(
       firestore,
@@ -164,8 +167,9 @@ void main() {
     });
 
     final job = workflowJobTemplate().toWorkflowJob();
-    await scheduler.processWorkflowJob(job);
+    final result = await scheduler.processWorkflowJob(job);
 
+    expect(result, const ProcessCheckRunResult.success());
     expect(firestore.documents, isNotEmpty);
     expect(
       firestore,
@@ -216,8 +220,9 @@ void main() {
         ),
       );
 
-      await scheduler.processWorkflowJob(job);
+      final result = await scheduler.processWorkflowJob(job);
 
+      expect(result, const ProcessCheckRunResult.success());
       verify(
         mockGithubChecksUtil.createCheckRun(
           any,
@@ -228,6 +233,117 @@ void main() {
           conclusion: anyNamed('conclusion'),
         ),
       ).called(1);
+    },
+  );
+
+  test('returns retrySoon when annotations are not yet available', () async {
+    config.dynamicConfig = DynamicConfig.fromJson({
+      'contentAwareHashing': {'waitOnContentHash': true},
+    });
+    when(
+      github.request('GET', any),
+    ).thenAnswer((_) async => Response('[]', 200));
+
+    final job = workflowJobTemplate().toWorkflowJob();
+    final result = await scheduler.processWorkflowJob(job);
+
+    expect(
+      result,
+      isA<RetrySoonErrorResult>().having(
+        (r) => r.message,
+        'message',
+        contains('annotation not yet available'),
+      ),
+    );
+    verifyNever(
+      mockGithubChecksUtil.createCheckRun(
+        any,
+        any,
+        any,
+        any,
+        output: anyNamed('output'),
+        conclusion: anyNamed('conclusion'),
+      ),
+    );
+    verifyNever(
+      luci.scheduleMergeGroupBuilds(
+        commit: anyNamed('commit'),
+        targets: anyNamed('targets'),
+        contentHash: anyNamed('contentHash'),
+      ),
+    );
+  });
+
+  test('returns success for ignored workflow jobs', () async {
+    final job = workflowJobTemplate(action: 'in_progress').toWorkflowJob();
+    final result = await scheduler.processWorkflowJob(job);
+
+    expect(result, const ProcessCheckRunResult.success());
+  });
+
+  test('returns retrySoon when Firestore state update fails', () async {
+    config.dynamicConfig = DynamicConfig.fromJson({
+      'contentAwareHashing': {'waitOnContentHash': true},
+    });
+    firestore.failOnTransactionCommit(clearAfter: false);
+
+    final job = workflowJobTemplate().toWorkflowJob();
+    final result = await scheduler.processWorkflowJob(job);
+
+    expect(
+      result,
+      isA<RetrySoonErrorResult>().having(
+        (r) => r.message,
+        'message',
+        contains('Failed to update content-aware hash state'),
+      ),
+    );
+    verifyNever(
+      mockGithubChecksUtil.createCheckRun(
+        any,
+        any,
+        any,
+        any,
+        output: anyNamed('output'),
+        conclusion: anyNamed('conclusion'),
+      ),
+    );
+    verifyNever(
+      luci.scheduleMergeGroupBuilds(
+        commit: anyNamed('commit'),
+        targets: anyNamed('targets'),
+        contentHash: anyNamed('contentHash'),
+      ),
+    );
+  });
+
+  test(
+    'returns retrySoon when triggerTargetsForMergeGroup throws before internal catch',
+    () async {
+      config.dynamicConfig = DynamicConfig.fromJson({
+        'contentAwareHashing': {'waitOnContentHash': true},
+      });
+      when(
+        mockGithubChecksUtil.createCheckRun(
+          any,
+          any,
+          any,
+          any,
+          output: anyNamed('output'),
+        ),
+      ).thenThrow(Exception('Transient GitHub API failure'));
+
+      final job = workflowJobTemplate().toWorkflowJob();
+      final result = await scheduler.processWorkflowJob(job);
+
+      expect(
+        result,
+        isA<RetrySoonErrorResult>().having(
+          (r) => r.message,
+          'message',
+          contains('Failed to process workflow job'),
+        ),
+      );
     },
   );
 

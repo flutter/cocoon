@@ -13,10 +13,13 @@ import 'package:cocoon_server/logging.dart';
 import 'package:cocoon_server_test/mocks.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
+import 'package:cocoon_service/protos.dart' as pb;
 import 'package:cocoon_service/src/model/firestore/commit.dart' as fs;
 import 'package:cocoon_service/src/model/github/checks.dart' hide CheckRun;
+import 'package:cocoon_service/src/model/luci/pubsub_message.dart';
 import 'package:cocoon_service/src/request_handling/exceptions.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
+import 'package:cocoon_service/src/service/content_aware_hash_service.dart';
 import 'package:cocoon_service/src/service/firestore/unified_check_run.dart';
 import 'package:cocoon_service/src/service/github_service.dart';
 import 'package:fixnum/fixnum.dart';
@@ -25,6 +28,7 @@ import 'package:googleapis/bigquery/v2.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
+import '../../model/github/workflow_job_data.dart';
 import '../../src/request_handling/subscription_tester.dart';
 
 final labelEventMap = <String, Object?>{
@@ -44,6 +48,7 @@ void main() {
   late CacheService cache;
   late FakeBuildBucketClient fakeBuildBucketClient;
   late FakeConfig config;
+  late FakeContentAwareHashService contentAwareHash;
   late FakeGithubService githubService;
   late FakeHttpRequest request;
   late FakeScheduler scheduler;
@@ -130,10 +135,12 @@ void main() {
     ).thenAnswer((_) async => PullRequest());
     fakeBuildBucketClient = FakeBuildBucketClient();
     mockGithubChecksUtil = MockGithubChecksUtil();
+    contentAwareHash = FakeContentAwareHashService(config: config);
     scheduler = FakeScheduler(
       config: config,
       buildbucket: fakeBuildBucketClient,
       githubChecksUtil: mockGithubChecksUtil,
+      contentAwareHash: contentAwareHash,
       firestore: firestore,
       bigQuery: BigQueryService.forTesting(
         tabledataResource,
@@ -4453,6 +4460,150 @@ void foo() {
       }, const Duration(minutes: 5));
 
       expect(lockAcquired, isTrue);
+    });
+  });
+
+  group('github webhook workflow_job event', () {
+    PushMessage generateWorkflowJobMessage({
+      required String payload,
+      DateTime? publishTime,
+    }) {
+      final webhookMessage = pb.GithubWebhookMessage(
+        event: 'workflow_job',
+        payload: payload,
+      );
+      return PushMessage(
+        data: webhookMessage.writeToJson(),
+        messageId: 'abc123',
+        publishTime: (publishTime ?? fakeNow).toUtc().toIso8601String(),
+      );
+    }
+
+    test('returns 200 for ignored workflow_job events', () async {
+      contentAwareHash.nextStatusReturn = (
+        status: MergeQueueHashStatus.ignoreJob,
+        contentHash: '',
+      );
+      tester.message = generateWorkflowJobMessage(
+        payload: workflowJobTemplate(action: 'in_progress'),
+      );
+
+      final response = await tester.post(webhook);
+      expect(response.statusCode, HttpStatus.ok);
+    });
+
+    test(
+      '<15m workflow_job with retry status returns 503 to signal Pub/Sub retry',
+      () async {
+        contentAwareHash.nextStatusReturn = (
+          status: MergeQueueHashStatus.retry,
+          contentHash: '',
+        );
+        tester.message = generateWorkflowJobMessage(
+          payload: workflowJobTemplate(),
+          publishTime: fakeNow.subtract(const Duration(minutes: 5)),
+        );
+
+        final response = await tester.post(webhook);
+
+        expect(response.statusCode, HttpStatus.serviceUnavailable);
+        await expectLater(
+          response.body.collectBytes(),
+          completion(
+            decodedAsJson(
+              containsPair('error', contains('annotation not yet available')),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      '>=15m workflow_job with retry status returns 200 and warns to stop retrying',
+      () async {
+        contentAwareHash.nextStatusReturn = (
+          status: MergeQueueHashStatus.retry,
+          contentHash: '',
+        );
+        tester.message = generateWorkflowJobMessage(
+          payload: workflowJobTemplate(),
+          publishTime: fakeNow.subtract(const Duration(minutes: 20)),
+        );
+
+        final response = await tester.post(webhook);
+
+        expect(response.statusCode, HttpStatus.ok);
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains('exceeded retry window'),
+                severity: atLeastWarning,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'missing or malformed publishTime treats retry as expired and returns 200',
+      () async {
+        for (final publishTime in [null, 'not-a-timestamp']) {
+          contentAwareHash.nextStatusReturn = (
+            status: MergeQueueHashStatus.retry,
+            contentHash: '',
+          );
+          final webhookMessage = pb.GithubWebhookMessage(
+            event: 'workflow_job',
+            payload: workflowJobTemplate(),
+          );
+          tester.message = PushMessage(
+            data: webhookMessage.writeToJson(),
+            messageId: 'abc123',
+            publishTime: publishTime,
+          );
+
+          final response = await tester.post(webhook);
+
+          expect(
+            response.statusCode,
+            HttpStatus.ok,
+            reason: 'publishTime=$publishTime should fail safe and ACK',
+          );
+        }
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains('exceeded retry window'),
+                severity: atLeastWarning,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test('returns 200 and warns on malformed workflow_job payload', () async {
+      tester.message = generateWorkflowJobMessage(payload: 'not valid json');
+
+      final response = await tester.post(webhook);
+
+      expect(response.statusCode, HttpStatus.ok);
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: contains('Failed to parse workflow_job event'),
+              severity: atLeastWarning,
+            ),
+          ),
+        ),
+      );
     });
   });
 }
