@@ -208,8 +208,18 @@ interface class ContentAwareHashService {
     // Find the correct annotation.
     final List<Annotation> annotations;
     try {
-      final data = json.decode(responseBody) as List<Object?>;
-      annotations = Annotation.fromJsonList(data);
+      final decoded = json.decode(responseBody);
+      if (decoded is! List<Object?>) {
+        return (
+          hash: null,
+          failure:
+              'CAHS(headSha: $headSha): decoded annotation JSON from '
+              '$annotationsUrl is not a List: $responseBody',
+          error: null,
+          stackTrace: null,
+        );
+      }
+      annotations = Annotation.fromJsonList(decoded);
     } catch (e, s) {
       return (
         hash: null,

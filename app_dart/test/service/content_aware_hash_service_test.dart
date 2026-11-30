@@ -511,6 +511,35 @@ void main() {
     );
 
     test(
+      'returns hashUnavailable and warns when annotation response JSON is not a list',
+      () async {
+        when(
+          github.request('GET', any),
+        ).thenAnswer((_) async => Response('{"message": "unexpected"}', 200));
+
+        final job = workflowJobTemplate(headSha: 'a' * 40).toWorkflowJob();
+        final result = await cahs.processWorkflowJob(job);
+
+        expect(result, (
+          contentHash: '',
+          status: MergeQueueHashStatus.hashUnavailable,
+        ));
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains('decoded annotation JSON'),
+                severity: equals(Severity.warning),
+                error: isNull,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
       'returns hashUnavailable and warns when annotation element has malformed field types',
       () async {
         when(github.request('GET', any)).thenAnswer(
