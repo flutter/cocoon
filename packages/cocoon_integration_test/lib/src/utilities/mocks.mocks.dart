@@ -450,12 +450,14 @@ class MockBigQueryService extends _i1.Mock implements _i17.BigQueryService {
     String? projectId, {
     int? limit = 100,
     String? bucket = 'prod',
+    String? repo = 'flutter',
+    String? branch = 'master',
   }) =>
       (super.noSuchMethod(
             Invocation.method(
               #listBuilderStatistic,
               [projectId],
-              {#limit: limit, #bucket: bucket},
+              {#limit: limit, #bucket: bucket, #repo: repo, #branch: branch},
             ),
             returnValue: _i13.Future<List<_i17.BuilderStatistic>>.value(
               <_i17.BuilderStatistic>[],
@@ -468,12 +470,21 @@ class MockBigQueryService extends _i1.Mock implements _i17.BigQueryService {
     String? projectId, {
     String? builder,
     int? limit,
+    String? bucket = 'prod',
+    String? repo = 'flutter',
+    String? branch = 'master',
   }) =>
       (super.noSuchMethod(
             Invocation.method(
               #listRecentBuildRecordsForBuilder,
               [projectId],
-              {#builder: builder, #limit: limit},
+              {
+                #builder: builder,
+                #limit: limit,
+                #bucket: bucket,
+                #repo: repo,
+                #branch: branch,
+              },
             ),
             returnValue: _i13.Future<List<_i17.BuilderRecord>>.value(
               <_i17.BuilderRecord>[],

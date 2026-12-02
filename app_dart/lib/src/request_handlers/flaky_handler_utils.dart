@@ -10,7 +10,10 @@ import 'package:github/github.dart';
 
 import '../../ci_yaml.dart';
 import '../../protos.dart' as pb;
+import '../request_handling/exceptions.dart';
+import '../request_handling/request_handler.dart';
 import '../service/big_query.dart';
+import '../service/config.dart';
 import '../service/github_service.dart';
 import 'test_ownership.dart';
 
@@ -54,8 +57,8 @@ const int kSuccessBuildNumberLimit = 3;
 const int kFlayRatioBuildNumberList = 10;
 const double kDefaultFlakyRatioThreshold = 0.02;
 const int kGracePeriodForClosedFlake = 15; // days
+const String kRepoKey = 'repo';
 
-const String _commitPrefix = 'https://github.com/flutter/flutter/commit/';
 const String _buildDashboardPrefix =
     'https://flutter-dashboard.appspot.com/#/build';
 const String _prodBuildPrefix =
@@ -65,6 +68,22 @@ const String _stagingBuildPrefix =
 const String kFlakeRecordPrefix =
     'https://data.corp.google.com/sites/flutter_infra_metrics_datasite/flutter_check_test_flakiness_status_dashboard/?p=BUILDER_NAME:';
 
+/// Resolves the target [RepositorySlug] from the optional `repo` query
+/// parameter, defaulting to [Config.flutterSlug].
+RepositorySlug parseRepoSlug(Request request) {
+  final repo = request.uri.queryParameters[kRepoKey];
+  if (repo == null || repo.isEmpty) {
+    return Config.flutterSlug;
+  }
+  final parts = repo.split('/');
+  if (parts.length != 2 || parts[0].isEmpty || parts[1].isEmpty) {
+    throw BadRequestException(
+      'Invalid "$kRepoKey" parameter "$repo", expected "owner/repo".',
+    );
+  }
+  return RepositorySlug(parts[0], parts[1]);
+}
+
 /// A builder to build a new issue for a flake.
 class IssueBuilder {
   IssueBuilder({
@@ -72,12 +91,14 @@ class IssueBuilder {
     required this.ownership,
     required this.threshold,
     this.bringup = false,
-  });
+    RepositorySlug? slug,
+  }) : slug = slug ?? Config.flutterSlug;
 
   final BuilderStatistic statistic;
   final TestOwnership ownership;
   final double threshold;
   final bool bringup;
+  final RepositorySlug slug;
 
   Bucket get buildBucket => Bucket.prod;
 
@@ -102,13 +123,13 @@ ${_buildHiddenMetaTags(name: statistic.name)}
 ${_issueSummary(statistic, threshold, bringup)}
 
 One recent flaky example for a same commit: ${_issueBuildLink(builder: statistic.name, build: statistic.flakyBuildOfRecentCommit, bucket: buildBucket)}
-Commit: $_commitPrefix${statistic.recentCommit}
+Commit: ${_commitPrefix(slug)}${statistic.recentCommit}
 
 Flaky builds:
 ${_issueBuildLinks(builder: statistic.name, builds: statistic.flakyBuilds!, bucket: buildBucket)}
 
 Recent test runs:
-${_issueBuilderLink(statistic.name, bringup: bringup)}
+${_issueBuilderLink(statistic.name, slug: slug, bringup: bringup)}
 
 Please follow https://github.com/flutter/flutter/blob/master/docs/infra/Reducing-Test-Flakiness.md#fixing-flaky-tests to fix the flakiness and enable the test back after validating the fix (internal dashboard to validate: go/flutter_test_flakiness).
 ''';
@@ -133,13 +154,15 @@ class IssueUpdateBuilder {
     required this.existingIssue,
     required this.bucket,
     required this.bringup,
-  });
+    RepositorySlug? slug,
+  }) : slug = slug ?? Config.flutterSlug;
 
   final BuilderStatistic statistic;
   final double threshold;
   final Issue existingIssue;
   final Bucket bucket;
   final bool bringup;
+  final RepositorySlug slug;
 
   bool get isBelow => statistic.flakyRate < threshold;
 
@@ -166,12 +189,12 @@ class IssueUpdateBuilder {
       result +=
           '''
 One recent flaky example for a same commit: ${_issueBuildLink(builder: statistic.name, build: statistic.flakyBuildOfRecentCommit, bucket: bucket)}
-Commit: $_commitPrefix${statistic.recentCommit}
+Commit: ${_commitPrefix(slug)}${statistic.recentCommit}
 Flaky builds:
 ${_issueBuildLinks(builder: statistic.name, builds: statistic.flakyBuilds!, bucket: bucket)}
 
 Recent test runs:
-${_issueBuilderLink(statistic.name, bringup: bringup)}
+${_issueBuilderLink(statistic.name, slug: slug, bringup: bringup)}
 ''';
     }
     return result;
@@ -252,22 +275,24 @@ Future<Map<String?, PullRequest>> getExistingPRs(
   return nameToExistingPRs;
 }
 
-/// File a GitHub flaky issue based on builder details in recent prod/staging runs.
+/// File a GitHub flaky issue in [Config.flutterSlug] based on builder details
+/// in recent prod/staging runs for [slug].
 Future<Issue> fileFlakyIssue({
   required BuilderDetail builderDetail,
   required GithubService gitHub,
-  required RepositorySlug slug,
+  RepositorySlug? slug,
   double threshold = kDefaultFlakyRatioThreshold,
   bool bringup = false,
 }) async {
   final issueBuilder = IssueBuilder(
     statistic: builderDetail.statistic,
     ownership: builderDetail.ownership,
-    threshold: kDefaultFlakyRatioThreshold,
+    threshold: threshold,
     bringup: bringup,
+    slug: slug,
   );
   return gitHub.createIssue(
-    slug,
+    Config.flutterSlug,
     title: issueBuilder.issueTitle,
     body: issueBuilder.issueBody,
     labels: issueBuilder.issueLabels,
@@ -429,10 +454,20 @@ String _issueBuildLink({
   return Uri.encodeFull('$buildPrefix$builder/$build');
 }
 
-String _issueBuilderLink(String builder, {required bool bringup}) {
+String _commitPrefix(RepositorySlug slug) =>
+    'https://github.com/${slug.fullName}/commit/';
+
+String _issueBuilderLink(
+  String builder, {
+  required RepositorySlug slug,
+  required bool bringup,
+}) {
+  final repoParams = slug != Config.flutterSlug
+      ? '&repo=${slug.name}&branch=${Config.defaultBranch(slug)}'
+      : '';
   final showBringup = bringup ? '&showBringup=true' : '';
   return Uri.encodeFull(
-    '$_buildDashboardPrefix?taskFilter=$builder$showBringup',
+    '$_buildDashboardPrefix?taskFilter=$builder$repoParams$showBringup',
   );
 }
 
