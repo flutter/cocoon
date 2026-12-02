@@ -15,3 +15,5 @@ What should _not_ go into this package:
 - Code that imports or uses the Flutter SDK
 - Code that will be imported or used _outside_ of `flutter/cocoon`
 - Code that is used _exclusively_ for testing[^1], i.e. depends on `package:test` or similar
+
+[^1]: See [`cocoon_server_test`](../cocoon_server_test/) for the testing package.
