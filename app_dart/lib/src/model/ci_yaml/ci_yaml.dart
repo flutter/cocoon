@@ -27,7 +27,7 @@ enum CiType {
   fusionEngine,
 }
 
-/// Wrapper around one or more [CiYamlSet] files contained in a single repository.
+/// Wrapper around one or more [CiYaml] files contained in a single repository.
 ///
 /// Single sourced repositories will have exactly one `.ci.yaml` file at the
 /// root of the tree. This will have the type [CiType.any].
@@ -112,7 +112,7 @@ final class CiYamlSet {
 ///
 /// See //CI_YAML.md for high level documentation.
 class CiYaml {
-  /// Creates [CiYamlSet] from a [RepositorySlug], [branch], [pb.SchedulerConfig] and an optional [CiYamlSet] of tip of tree CiYaml.
+  /// Creates [CiYaml] from a [RepositorySlug], [branch], [pb.SchedulerConfig] and an optional [CiYaml] of tip of tree CiYaml.
   ///
   /// If [totConfig] is passed, the validation will verify no new targets have been added that may temporarily break the LUCI infrastructure (such as new prod or presubmit targets).
   CiYaml({
@@ -151,9 +151,9 @@ class CiYaml {
   /// This list is unmodifiable.
   late final List<String> _totTargetNames;
 
-  /// Target names that execute on postsubmit at tip-of-tree.
+  /// Target names that exist at tip-of-tree, used to filter postsubmit targets.
   ///
-  /// This list is unmodifiable.
+  /// This is the same list as [_totTargetNames], and is unmodifiable.
   late final List<String> _totPostsubmitTargetNames;
 
   /// The underlying protobuf that contains the raw data from .ci.yaml.
@@ -326,10 +326,9 @@ class CiYaml {
   ///   with the list of [pb.Target] from tip of the tree [pb.SchedulerConfig], i.e., [totSchedulerConfig].
   ///   If a [pb.Target] is indentified as a new target compared to target list from tip of the tree, The new target
   ///   should have its field [pb.Target.bringup] set to true.
-  ///   4. no cycle should exist in the dependency graph, as tracked by map [targetGraph]
-  ///   5. [pb.Target] should not depend on self
-  ///   6. [pb.Target] cannot have more than 1 dependency
-  ///   7. [pb.Target] should depend on target that already exist in depedency graph, and already recorded in map [targetGraph]
+  ///   4. No two [pb.Target]s have the same [pb.Target.name]
+  ///   5. On the default branch of [slug], every entry in the `dependencies` property of a [pb.Target]
+  ///   has a `version` that is neither empty nor `latest`, see [DependencyValidator.hasVersion]
   void _validate(
     pb.SchedulerConfig schedulerConfig,
     String branch, {
@@ -389,9 +388,7 @@ class CiYaml {
     }
 
     if (exceptions.isNotEmpty) {
-      final fullException = exceptions.reduce(
-        (String exception, _) => '$exception\n',
-      );
+      final fullException = exceptions.join('\n');
       throw FormatException(fullException);
     }
   }
@@ -427,9 +424,7 @@ class DependencyValidator {
     }
 
     if (exceptions.isNotEmpty) {
-      final fullException = exceptions.reduce(
-        (String exception, _) => '$exception\n',
-      );
+      final fullException = exceptions.join('\n');
       throw FormatException(fullException);
     }
   }

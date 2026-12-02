@@ -27,7 +27,7 @@ class WorkflowJobEvent {
 
   WorkflowJob? workflowJob;
 
-  /// The action for this webhook_job event; either completed or in_progress.
+  /// The action for this workflow_job event; either completed or in_progress.
   String? action;
   User? sender;
   Repository? repository;

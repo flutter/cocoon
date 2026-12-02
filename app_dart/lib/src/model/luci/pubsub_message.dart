@@ -29,7 +29,6 @@ final class PubSubPushMessage {
   Map<String, Object?> toJson() => _$PubSubPushMessageToJson(this);
 }
 
-// Rename this to PushMessage as it is basically that class.
 @JsonSerializable(includeIfNull: false)
 @immutable
 final class PushMessage {
