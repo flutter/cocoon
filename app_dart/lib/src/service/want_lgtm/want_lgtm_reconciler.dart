@@ -75,14 +75,14 @@ interface class WantLgtmReconciler {
     }
 
     if (pullRequest != null) {
-      final fastPathResult = await _tryFastPath(
+      final result = await _tryReconcileWithoutGraphQL(
         slug,
         prNumber,
         pullRequest,
         existingState,
       );
-      if (fastPathResult != null) {
-        return fastPathResult;
+      if (result != null) {
+        return result;
       }
     }
 
@@ -121,7 +121,28 @@ interface class WantLgtmReconciler {
     return const WantLgtmReconcileSkipped(reason: 'Rollout flag disabled');
   }
 
-  Future<WantLgtmReconcileResult?> _tryFastPath(
+  /// Attempts to reconcile the pull request from [pullRequest] without querying
+  /// GitHub GraphQL.
+  ///
+  /// This fast path handles states that do not need review history or requested
+  /// reviewers:
+  ///
+  /// - Closed pull requests: waives any in-progress check run to neutral, or
+  ///   skips reconciliation.
+  /// - Invalid directives ([InvalidWantLgtmDirective]): writes a failed check
+  ///   run immediately.
+  /// - Missing directives ([NoWantLgtmDirective]): waives an existing check run
+  ///   to neutral, or skips reconciliation.
+  ///
+  /// Returns `null` when the pull request is open with a
+  /// [ValidWantLgtmDirective]. The REST payload omits review history and
+  /// requested reviewers, so [reconcilePullRequest] falls back to
+  /// [_reconcileSnapshot].
+  ///
+  /// GitHub API and Firestore write errors propagate to the caller. If
+  /// [pullRequest] omits `head.sha` on an invalid directive, [_checkWriter]
+  /// sends an empty SHA to GitHub.
+  Future<WantLgtmReconcileResult?> _tryReconcileWithoutGraphQL(
     RepositorySlug slug,
     int prNumber,
     PullRequest pullRequest,

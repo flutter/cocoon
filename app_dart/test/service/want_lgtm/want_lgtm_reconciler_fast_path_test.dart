@@ -13,6 +13,7 @@ import 'package:cocoon_service/src/service/want_lgtm/want_lgtm_graphql.dart';
 import 'package:cocoon_service/src/service/want_lgtm/want_lgtm_models.dart';
 import 'package:cocoon_service/src/service/want_lgtm/want_lgtm_reconciler.dart';
 import 'package:github/github.dart' as github;
+import 'package:graphql/client.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
@@ -225,5 +226,73 @@ void main() {
       final skipped = result as WantLgtmReconcileSkipped;
       expect(skipped.reason, 'No WANT_LGTM directive declared');
     });
+
+    test(
+      'open PR with valid directive falls back to GraphQL snapshot',
+      () async {
+        var graphQLQueries = 0;
+        fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+          graphQLQueries++;
+          return createFakeQueryResult(
+            data: {
+              'repository': {
+                'pullRequest': {
+                  'state': 'OPEN',
+                  'body': 'WANT_LGTM=alice',
+                  'headRefOid': headSha,
+                  'author': {'login': 'author1'},
+                  'reviewRequests': {
+                    'pageInfo': {'hasNextPage': false, 'endCursor': null},
+                    'nodes': <Map<String, Object?>>[],
+                  },
+                  'reviews': {
+                    'pageInfo': {'hasNextPage': false, 'endCursor': null},
+                    'nodes': <Map<String, Object?>>[],
+                  },
+                  'timelineItems': {
+                    'pageInfo': {'hasNextPage': false, 'endCursor': null},
+                    'nodes': <Map<String, Object?>>[],
+                  },
+                },
+              },
+            },
+          );
+        };
+
+        when(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            any,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: anyNamed('status'),
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        ).thenAnswer((_) async => WantLgtmCheckWriter.checkRunWithId(777004));
+
+        final pr = github.PullRequest(
+          number: prNumber,
+          state: 'open',
+          body: 'WANT_LGTM=alice',
+          user: github.User(login: 'author1'),
+          head: github.PullRequestHead(sha: headSha),
+        );
+
+        final result = await reconciler.reconcilePullRequest(
+          slug,
+          prNumber,
+          pullRequest: pr,
+        );
+
+        expect(graphQLQueries, 1);
+        expect(result, isA<WantLgtmReconcileSuccess>());
+        final success = result as WantLgtmReconcileSuccess;
+        expect(success.verdict, isA<WantLgtmPending>());
+        expect(success.state.checkRunId, 777004);
+        expect(success.state.checkRunStatus, 'in_progress');
+      },
+    );
   });
 }
