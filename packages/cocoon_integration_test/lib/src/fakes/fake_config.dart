@@ -273,7 +273,6 @@ class FakeConfig implements Config {
       'https://discord.com/api/webhooks/1234/abcd';
 
   @override
-  // TODO: implement flags
   DynamicConfig get flags => dynamicConfig;
 
   @override
