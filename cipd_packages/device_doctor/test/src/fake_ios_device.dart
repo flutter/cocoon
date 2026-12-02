@@ -23,10 +23,11 @@ class FakeIosDeviceDiscovery extends IosDeviceDiscovery {
     ProcessManager processManager = const LocalProcessManager(),
   }) async {
     _pos++;
-    if (_outputs?[_pos - 1] is String) {
-      return _outputs?[_pos - 1] as String;
+    final Object? output = _outputs?[_pos - 1];
+    if (output is String) {
+      return output;
     } else {
-      throw _outputs?[_pos - 1] as Object;
+      throw output ?? StateError('No output configured');
     }
   }
 }
