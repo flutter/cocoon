@@ -1050,6 +1050,93 @@ targets:
         verifyNever(mockIssuesService.create(any, any));
       },
     );
+
+    test(
+      'Skips TESTOWNERS and omits team label for non-flutter, non-packages repos',
+      () async {
+        const cocoonCiYaml = '''
+enabled_branches:
+  - main
+
+targets:
+  - name: Linux cocoon_tests
+    recipe: cocoon/cocoon
+''';
+        final cocoonRequest = FakeHttpRequest(
+          queryParametersValue: <String, dynamic>{
+            FileFlakyIssueAndPR.kThresholdKey: kThreshold,
+            FileFlakyIssueAndPR.kRepoKey: 'flutter/cocoon',
+          },
+        );
+        tester = ApiRequestHandlerTester(request: cocoonRequest);
+
+        when(
+          mockRepositoriesService.getContents(
+            Config.cocoonSlug,
+            kCiYamlPath,
+            ref: 'main',
+          ),
+        ).thenAnswer((_) async {
+          return RepositoryContents(
+            file: GitHubFile(content: gitHubEncode(cocoonCiYaml)),
+          );
+        });
+        when(
+          mockBigQueryService.listBuilderStatistic(
+            kBigQueryProjectId,
+            repo: 'cocoon',
+            branch: 'main',
+          ),
+        ).thenAnswer((_) async {
+          return <BuilderStatistic>[
+            BuilderStatistic(
+              name: 'Linux cocoon_tests',
+              flakyRate: 0.05,
+              flakyBuilds: <String>['103'],
+              succeededBuilds: <String>['203'],
+              recentCommit: 'cocoonsha123',
+              flakyBuildOfRecentCommit: '103',
+              flakyNumber: 5,
+              totalNumber: 100,
+            ),
+          ];
+        });
+        when(mockIssuesService.create(captureAny, captureAny)).thenAnswer((_) {
+          return Future<Issue>.value(
+            Issue(
+              htmlUrl: 'https://github.com/flutter/flutter/issues/1000',
+              number: 1000,
+            ),
+          );
+        });
+
+        final result =
+            await utf8.decoder
+                    .bind((await tester.get(handler)).body as Stream<List<int>>)
+                    .transform(json.decoder)
+                    .single
+                as Map<String, dynamic>;
+
+        expect(result['Status'], 'success');
+        expect(result['NumberOfCreatedIssuesAndPRs'], 1);
+
+        verifyNever(
+          mockRepositoriesService.getContents(
+            any,
+            kTestOwnerPath,
+            ref: anyNamed('ref'),
+          ),
+        );
+
+        final captured = verify(
+          mockIssuesService.create(captureAny, captureAny),
+        ).captured;
+        expect(captured[0], Config.flutterSlug);
+        final issueRequest = captured[1] as IssueRequest;
+        expect(issueRequest.assignee, isNull);
+        expect(issueRequest.labels, equals(<String>['c: flake', 'P0']));
+      },
+    );
   });
 
   test('retrieveMetaTagsFromContent can work with different newlines', () async {

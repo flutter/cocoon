@@ -78,9 +78,9 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
     final targets = schedulerConfig.targets;
 
     final threshold = double.parse(request.uri.queryParameters[kThresholdKey]!);
-    final testOwnerContent = slug == Config.packagesSlug
-        ? null
-        : await gitHub.getFileContent(slug, kTestOwnerPath);
+    final testOwnerContent = slug == Config.flutterSlug
+        ? await gitHub.getFileContent(slug, kTestOwnerPath)
+        : null;
     final nameToExistingIssue = await getExistingIssues(
       gitHub,
       Config.flutterSlug,
@@ -93,13 +93,18 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
       }
 
       final type = getTypeForBuilder(statistic.name, ciYaml);
-      final ownership = slug == Config.packagesSlug
-          ? TestOwnership(null, Team.plugins)
-          : getTestOwnership(
-              targets.singleWhere((element) => element.name == statistic.name),
-              type,
-              testOwnerContent!,
-            );
+      final TestOwnership ownership;
+      if (slug == Config.flutterSlug && testOwnerContent != null) {
+        ownership = getTestOwnership(
+          targets.singleWhere((element) => element.name == statistic.name),
+          type,
+          testOwnerContent,
+        );
+      } else if (slug == Config.packagesSlug) {
+        ownership = TestOwnership(null, Team.plugins);
+      } else {
+        ownership = TestOwnership(null, Team.unknown);
+      }
       final issueAndPRFiled = await _fileIssueAndPR(
         gitHub,
         slug,

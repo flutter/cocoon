@@ -40,8 +40,6 @@ select builder_name,
 from (select *, row_number() over (partition by builder_name order by time desc) as rank from `flutter-dashboard.datasite.luci_prod_build_status` where repo=@REPO and branch=@BRANCH)
 where date>=date_sub(current_date(), interval 30 day) and
       builder_name not like '%Drone' and
-      repo=@REPO and
-      branch=@BRANCH and
       pool = 'luci.flutter.prod' and
       builder_name not like '%Beta%' and
       builder_name not like '% beta %' and
@@ -65,8 +63,6 @@ select builder_name,
 from (select *, row_number() over (partition by builder_name order by time desc) as rank from `flutter-dashboard.datasite.luci_staging_build_status` where repo=@REPO and branch=@BRANCH)
 where date>=date_sub(current_date(), interval 30 day) and
       builder_name not like '%Drone' and
-      repo=@REPO and
-      branch=@BRANCH and
       pool = 'luci.flutter.staging' and
       builder_name not like '%Beta%' and
       builder_name not like '% beta %' and

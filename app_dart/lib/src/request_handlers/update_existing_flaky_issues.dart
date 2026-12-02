@@ -121,7 +121,7 @@ final class UpdateExistingFlakyIssue extends ApiRequestHandler {
       issueNumber: existingIssue.number,
       labels: updateBuilder.issueLabels,
     );
-    if (slug != Config.packagesSlug &&
+    if (slug == Config.flutterSlug &&
         existingIssue.assignee == null &&
         !updateBuilder.isBelow) {
       final testOwnerContent = await gitHub.getFileContent(
