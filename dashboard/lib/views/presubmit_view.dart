@@ -1155,11 +1155,12 @@ class _JobItem extends StatelessWidget {
 
 /// Formats a [Duration] into a human-readable string.
 ///
+/// The result always starts with "Duration: ", which the examples below omit.
 /// If hours, minutes, or seconds are non-zero, they are included (e.g., "1h 12m 34s").
-/// Zero hours or minutes are omitted.
+/// Zero hours, minutes, or seconds are omitted.
 /// If all are zero, falls back to milliseconds (e.g., "12ms").
 /// If milliseconds are zero, falls back to microseconds (e.g., "34µs").
-/// If even microseconds are zero, returns "Planck time".
+/// If even microseconds are zero, returns "Duration: Planck time".
 @visibleForTesting
 String formatDuration(Duration d) {
   final absD = d.abs();

@@ -259,7 +259,10 @@ class PresubmitState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Ensure that the selected filters are valid.
+  /// Ensure that [selectedJob] is still visible with the current filters.
+  ///
+  /// If it is not, the selection is cleared (on mobile, or when no job is
+  /// visible) or moved to the first visible job.
   void _ensureValidSelection() {
     final filtered = filteredGuardResponse;
     if (filtered == null ||
@@ -647,6 +650,8 @@ class PresubmitState extends ChangeNotifier {
     );
 
     if (response.statusCode == 401 && authService.isAuthenticated) {
+      _isJobsLoading = false;
+      notifyListeners();
       return insufficientPermissionMessage;
     }
 
@@ -672,6 +677,8 @@ class PresubmitState extends ChangeNotifier {
     );
 
     if (response.statusCode == 401 && authService.isAuthenticated) {
+      _isRerunningAll = false;
+      notifyListeners();
       return insufficientPermissionMessage;
     }
 

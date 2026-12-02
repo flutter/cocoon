@@ -16,7 +16,7 @@ abstract class FilterPropertySource extends Listenable {
 /// The base class for all elements in a [FilterPropertySheet]. Most of the nodes will
 /// be value properties, but some may be layout nodes.
 ///
-/// @see [ValueFilterProperty], [FilterPropertyGroup]
+/// @see [ValueFilterProperty], [BoolFilterPropertyGroup]
 abstract mixin class FilterPropertyNode {
   /// The descriptive name of the property or layout group as will be displayed
   /// in the [FilterPropertySheet].
@@ -193,9 +193,9 @@ class BoolFilterPropertyGroup extends FilterPropertyNode {
 }
 
 /// A [Widget] used to display the values of the properties of a filter object and to allow
-/// a user to edit those properties. The changes are recorded in new filter objects using the
-/// [FilterPropertySource.copyWithMap] method and communicated back to the app live via
-/// modifying the value of the [filterNotifier].
+/// a user to edit those properties. The changes are written directly to the properties in
+/// [FilterPropertySource.sheetLayout], which notify their listeners live as the user edits
+/// the fields.
 ///
 /// If an optional [onClose] callback is supplied, this sheet will include its own close control
 /// and notify the creator when it is closed via the callback. Otherwise the creator is
@@ -203,8 +203,8 @@ class BoolFilterPropertyGroup extends FilterPropertyNode {
 class FilterPropertySheet extends StatefulWidget {
   const FilterPropertySheet(this.propertySource, {this.onClose, super.key});
 
-  /// The notifier object used to get the initial value of the filter properties and to
-  /// send back new filter objects with modified values as the user edits the fields.
+  /// The notifier object used to get the initial value of the filter properties and
+  /// whose properties are modified in place as the user edits the fields.
   final FilterPropertySource? propertySource;
 
   /// The optional callback for when the close field on the sheet is used to close the

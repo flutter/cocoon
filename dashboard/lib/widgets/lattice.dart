@@ -33,7 +33,7 @@ class LatticeCell extends _LatticeCell {
 ///
 /// Only the [cells] that are visible are drawn.
 ///
-/// The cells will be sized according to [cellSize].
+/// The cells are square, sized according to [TaskBox.of].
 class LatticeScrollView extends StatelessWidget {
   const LatticeScrollView({
     super.key,
@@ -294,7 +294,7 @@ class _LatticeBodyElement extends RenderObjectElement
             ),
           ),
         );
-        newElement = updateChild(null, newWidget, slot);
+        newElement = updateChild(null, newWidget, coordinate);
       }
     });
     assert(newElement!.slot == coordinate);
