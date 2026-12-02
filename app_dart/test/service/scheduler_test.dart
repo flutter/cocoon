@@ -84,7 +84,7 @@ void main() {
       fakeContentAwareHash = FakeContentAwareHashService(config: config);
 
       mockGithubChecksUtil = MockGithubChecksUtil();
-      // Generate check runs based on the name hash code
+      // Generate check runs whose id is the hash code of the commit SHA
       when(
         // ignore: discarded_futures
         mockGithubChecksUtil.createCheckRun(
@@ -550,7 +550,7 @@ void main() {
       });
 
       test(
-        'guarantees scheduling of tasks against merged release branch PR',
+        'creates a commit and its tasks against merged release branch PR',
         () async {
           ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionCiYaml);
           final mergedPr = generatePullRequest(
@@ -574,7 +574,7 @@ void main() {
       );
 
       test(
-        'release candidate branch commit filters builders not in default branch',
+        'release candidate branch commit creates tasks for its targets',
         () async {
           ciYamlFetcher.setCiYamlFrom(r'''
           enabled_branches:
@@ -1054,11 +1054,11 @@ void main() {
             output: anyNamed('output'),
           ),
         );
-        // Verfies Linux A was created
+        // Verifies no checks were created
         verifyNever(mockGithubChecksUtil.createCheckRun(any, any, any, any));
       });
 
-      test('rerequested dashboard check resets check run is ignored', () async {
+      test('rerequested dashboard check is ignored', () async {
         final mockGithubService = MockGithubService();
         final mockGithubClient = MockGitHub();
         config = FakeConfig(githubService: mockGithubService);
@@ -1211,26 +1211,12 @@ targets:
   - name: test1
 ''');
 
-        // Set up mock buildbucket to validate which bucket is requested.
+        // Set up mock buildbucket to return an existing build to reschedule.
         final mockBuildbucket = MockBuildBucketClient();
         when(mockBuildbucket.batch(any)).thenAnswer((i) async {
           return FakeBuildBucketClient().batch(
             i.positionalArguments[0] as bbv2.BatchRequest,
           );
-        });
-        when(
-          mockBuildbucket.scheduleBuild(
-            any,
-            buildBucketUri: anyNamed('buildBucketUri'),
-          ),
-        ).thenAnswer((realInvocation) async {
-          final scheduleBuildRequest =
-              realInvocation.positionalArguments[0]
-                  as bbv2.ScheduleBuildRequest;
-          // Ensure this is an attempt to schedule a postsubmit build by
-          // verifying that bucket == 'prod'.
-          expect(scheduleBuildRequest.builder.bucket, equals('prod'));
-          return bbv2.Build(builder: bbv2.BuilderID(), id: Int64());
         });
         final pubsub = FakePubSub();
         final luciBuildService = FakeLuciBuildService(
@@ -1269,6 +1255,15 @@ targets:
           mockGithubChecksUtil.createCheckRun(any, any, any, any),
         ).called(1);
         expect(pubsub.messages.length, 1);
+
+        // Ensure this is an attempt to schedule a postsubmit build by
+        // verifying that bucket == 'prod'.
+        final batchRequest = bbv2.BatchRequest()
+          ..mergeFromProto3Json(pubsub.messages.single);
+        expect(
+          batchRequest.requests.single.scheduleBuild.builder.bucket,
+          equals('prod'),
+        );
       });
 
       test('rerequested does not fail on empty pull request list', () async {
@@ -1359,8 +1354,7 @@ targets:
         ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionCiYaml);
         // Setup getFilesChanged to return files that trigger 'Linux A'.
         // logic for triggering Linux A depends on ci.yaml and files.
-        // Assuming singleCiYaml defines Linux A (it usually doesn't, it defines Linux, Mac, Windows).
-        // Actually singleCiYaml in mocks.dart:
+        // singleCiYaml in scheduler/ci_yaml_strings.dart defines:
         // targets:
         //   - name: Linux A
         // So it should work if we have files.
@@ -1406,9 +1400,7 @@ targets:
           'installation': {'id': 123},
         });
 
-        // Ensure reScheduleTryBuilds returns something to avoid null errors?
-        // MockLuciBuildService.reScheduleTryBuilds is mocked using Mockito?
-        // In this file `MockLuciBuildService` extends `Mock` implements `LuciBuildService`.
+        // Stub reScheduleTryBuilds on the generated Mockito mock.
         when(
           mockLuciBuildService.reScheduleTryBuilds(
             targets: anyNamed('targets'),
@@ -1501,8 +1493,7 @@ targets:
         ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionCiYaml);
         // Setup getFilesChanged to return files that trigger 'Linux A'.
         // logic for triggering Linux A depends on ci.yaml and files.
-        // Assuming singleCiYaml defines Linux A (it usually doesn't, it defines Linux, Mac, Windows).
-        // Actually singleCiYaml in mocks.dart:
+        // singleCiYaml in scheduler/ci_yaml_strings.dart defines:
         // targets:
         //   - name: Linux A
         // So it should work if we have files.
@@ -1548,9 +1539,7 @@ targets:
           'installation': {'id': 123},
         });
 
-        // Ensure reScheduleTryBuilds returns something to avoid null errors?
-        // MockLuciBuildService.reScheduleTryBuilds is mocked using Mockito?
-        // In this file `MockLuciBuildService` extends `Mock` implements `LuciBuildService`.
+        // Stub reScheduleTryBuilds on the generated Mockito mock.
         when(
           mockLuciBuildService.reScheduleTryBuilds(
             targets: anyNamed('targets'),
@@ -2067,7 +2056,7 @@ targets:
       );
 
       test(
-        'filters out presubmit targets that do not exist in main and do not filter targets not in main',
+        'includes presubmit targets enabled only on release candidate branches',
         () async {
           ciYamlFetcher.setCiYamlFrom(r'''
 enabled_branches:
@@ -2372,7 +2361,7 @@ targets:
             <String>['Linux 1', 'Linux 3'],
           );
           expect(presubmitTriggerTargets.length, 1);
-          expect(presubmitTargets[0].name, 'Linux 1');
+          expect(presubmitTriggerTargets[0].name, 'Linux 1');
         },
       );
 
@@ -3995,16 +3984,16 @@ targets:
       });
 
       test(
-        'still runs engine builds (>=X files in changedFilesCount)',
+        'still runs engine builds (>X files in changedFilesCount)',
         () async {
           getFilesChanged.cannedFiles = [
-            // Irrelevant, never called.
+            // Not read by the optimizer, which bails out on changedFilesCount.
           ];
-          config.maxFilesChangedForSkippingEnginePhaseValue = 1000;
 
           final pullRequest = generatePullRequest(
             authorLogin: 'joe-flutter',
-            changedFilesCount: config.maxFilesChangedForSkippingEnginePhase,
+            // Well above the limit of 29 that setUp gives the scheduler.
+            changedFilesCount: 1000,
           );
 
           await scheduler.triggerPresubmitTargets(pullRequest: pullRequest);
@@ -4484,7 +4473,7 @@ targets:
       });
 
       test(
-        'closes merge queue guard in merge group success for non-fusion repos',
+        'closes Dashboard Checks on pull request success for non-fusion repos',
         () async {
           final pullRequest = generatePullRequest(repo: 'packages');
           final checkRunGuard = generateCheckRun(
@@ -4558,7 +4547,7 @@ targets:
               any,
               any,
               status: anyNamed('status'),
-              conclusion: CheckRunConclusion.success, // Merge queue success
+              conclusion: CheckRunConclusion.success, // Dashboard Checks
               output: anyNamed('output'),
             ),
           ).called(1);
@@ -4993,55 +4982,55 @@ targets:
         },
       );
     });
-  });
 
-  group('findPullRequest', () {
-    test('findPullRequestCached finds in Firestore', () async {
-      final pr = generatePullRequest(id: 1234, number: 5678, headSha: 'abc');
-      await PrCheckRuns.initializeDocument(
-        firestoreService: firestore,
-        pullRequest: pr,
-        checks: [generateCheckRun(1, name: 'Linux A')],
-      );
+    group('findPullRequest', () {
+      test('findPullRequestCached finds in Firestore', () async {
+        final pr = generatePullRequest(id: 1234, number: 5678, headSha: 'abc');
+        await PrCheckRuns.initializeDocument(
+          firestoreService: firestore,
+          pullRequest: pr,
+          checks: [generateCheckRun(1, name: 'Linux A')],
+        );
 
-      final result = await scheduler.findPullRequestCached(
-        1,
-        'Linux A',
-        Config.flutterSlug,
-        'abc',
-        1,
-      );
-      expect(result!.id, 1234);
-    });
+        final result = await scheduler.findPullRequestCached(
+          1,
+          'Linux A',
+          Config.flutterSlug,
+          'abc',
+          1,
+        );
+        expect(result!.id, 1234);
+      });
 
-    test('findPullRequestCached finds in GitHub as fallback', () async {
-      final pr = generatePullRequest(id: 1234, number: 5678, headSha: 'abc');
-      final mockGithubChecksService = MockGithubChecksService();
-      when(
-        mockGithubChecksService.findMatchingPullRequest(any, any, any),
-      ).thenAnswer((_) async => pr);
+      test('findPullRequestCached finds in GitHub as fallback', () async {
+        final pr = generatePullRequest(id: 1234, number: 5678, headSha: 'abc');
+        final mockGithubChecksService = MockGithubChecksService();
+        when(
+          mockGithubChecksService.findMatchingPullRequest(any, any, any),
+        ).thenAnswer((_) async => pr);
 
-      scheduler = Scheduler(
-        githubService: config.githubService ?? FakeGithubService(),
-        cache: cache,
-        config: config,
-        githubChecksService: mockGithubChecksService,
-        luciBuildService: MockLuciBuildService(),
-        getFilesChanged: getFilesChanged,
-        ciYamlFetcher: ciYamlFetcher,
-        contentAwareHash: fakeContentAwareHash,
-        firestore: firestore,
-        bigQuery: bigQuery,
-      );
+        scheduler = Scheduler(
+          githubService: config.githubService ?? FakeGithubService(),
+          cache: cache,
+          config: config,
+          githubChecksService: mockGithubChecksService,
+          luciBuildService: MockLuciBuildService(),
+          getFilesChanged: getFilesChanged,
+          ciYamlFetcher: ciYamlFetcher,
+          contentAwareHash: fakeContentAwareHash,
+          firestore: firestore,
+          bigQuery: bigQuery,
+        );
 
-      final result = await scheduler.findPullRequestCached(
-        1,
-        'Linux A',
-        Config.flutterSlug,
-        'abc',
-        1,
-      );
-      expect(result!.id, 1234);
+        final result = await scheduler.findPullRequestCached(
+          1,
+          'Linux A',
+          Config.flutterSlug,
+          'abc',
+          1,
+        );
+        expect(result!.id, 1234);
+      });
     });
   });
 }
