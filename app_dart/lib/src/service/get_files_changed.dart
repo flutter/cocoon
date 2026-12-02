@@ -6,7 +6,6 @@ import 'package:github/github.dart';
 import 'package:meta/meta.dart';
 
 import 'config.dart';
-import 'github_service.dart';
 
 /// Provides the ability to query a PR for the files changed.
 ///
@@ -28,7 +27,7 @@ abstract interface class GetFilesChanged {
 /// consider the result [InconclusiveFilesChanged], as we aren't sure we can get
 /// every page of results.
 final class GithubApiGetFilesChanged implements GetFilesChanged {
-  /// Creates from [GithubService].
+  /// Creates from [Config].
   const GithubApiGetFilesChanged(this._config);
   final Config _config;
 
