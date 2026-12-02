@@ -245,7 +245,7 @@ void main() {
 
       await tester.tap(findButton);
       await tester.pump(); // Start async call
-      await tester.pump(); // Resolve async call and show snackbar
+      await tester.pump(); // Async call is still pending
       expect(
         find.byWidgetPredicate(
           (w) => w is ElevatedButton && w.onPressed == null,

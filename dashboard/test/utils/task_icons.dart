@@ -12,7 +12,7 @@ import 'package:path/path.dart' as path;
 /// before pumping any widgets.
 Future<void> precacheTaskIcons(WidgetTester tester) async {
   // Depending on how we're invoked, Platform.script.path will have extra parts
-  // after app_flutter. Just trim them off.
+  // after dashboard. Just trim them off.
   final pathParts = path.split(Platform.script.path);
   while (pathParts.last != 'dashboard') {
     pathParts.removeLast();

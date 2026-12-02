@@ -1300,7 +1300,7 @@ void main() {
     });
 
     testWidgets(
-      'PreSubmitView with default Settings property sheet, light mode',
+      'PreSubmitView matches golden with jobs in mixed statuses, light mode',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1080, 2280);
         tester.view.devicePixelRatio = 1.0;
@@ -1361,7 +1361,7 @@ void main() {
     );
 
     testWidgets(
-      'PreSubmitView with default Settings property sheet, dark mode',
+      'PreSubmitView matches golden with jobs in mixed statuses, dark mode',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1080, 2280);
         tester.view.devicePixelRatio = 1.0;
