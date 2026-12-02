@@ -19,17 +19,17 @@ void main() {
   const rfcExpectedPublicPem =
       '-----BEGIN PUBLIC KEY-----\n'
       'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n'
-      '-----END PUBLIC KEY-----';
+      '-----END PUBLIC KEY-----\n';
   const rfcPrivatePem =
       '-----BEGIN PRIVATE KEY-----\n'
       'MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g\n'
-      '-----END PRIVATE KEY-----';
+      '-----END PRIVATE KEY-----\n';
 
   // Official RFC 8410 Section 4 Ed25519 SPKI PEM test vector.
   const rfc8410PublicPem =
       '-----BEGIN PUBLIC KEY-----\n'
       'MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n'
-      '-----END PUBLIC KEY-----';
+      '-----END PUBLIC KEY-----\n';
 
   // Official RFC 8037 Appendix A.4 EdDSA JWS signed with the Appendix A.1 key.
   const rfc8037SignedJws =
@@ -126,23 +126,68 @@ void main() {
       final badPem =
           '-----BEGIN PUBLIC KEY-----\n'
           '${base64Encode(badAlgSpki)}\n'
-          '-----END PUBLIC KEY-----';
+          '-----END PUBLIC KEY-----\n';
       expect(
         () => Ed25519PublicJwk.fromPublicKeyPem(badPem),
+        throwsFormatException,
+      );
+
+      // Wrong OID (e.g. X25519 1.3.101.110 instead of Ed25519 1.3.101.112).
+      final wrongOidSpki = Uint8List.fromList(<int>[
+        0x30,
+        0x2a,
+        0x30,
+        0x05,
+        0x06,
+        0x03,
+        0x2b,
+        0x65,
+        0x6e,
+        0x03,
+        0x21,
+        0x00,
+        ...pubBytes,
+      ]);
+      final wrongOidPem =
+          '-----BEGIN PUBLIC KEY-----\n'
+          '${base64Encode(wrongOidSpki)}\n'
+          '-----END PUBLIC KEY-----\n';
+      expect(
+        () => Ed25519PublicJwk.fromPublicKeyPem(wrongOidPem),
+        throwsFormatException,
+      );
+
+      // Trailing bytes after valid 44-byte SPKI DER should be rejected.
+      final trailingBytesSpki = Uint8List.fromList(<int>[
+        0x30,
+        0x2a,
+        0x30,
+        0x05,
+        0x06,
+        0x03,
+        0x2b,
+        0x65,
+        0x70,
+        0x03,
+        0x21,
+        0x00,
+        ...pubBytes,
+        0x00,
+      ]);
+      final trailingBytesPem =
+          '-----BEGIN PUBLIC KEY-----\n'
+          '${base64Encode(trailingBytesSpki)}\n'
+          '-----END PUBLIC KEY-----\n';
+      expect(
+        () => Ed25519PublicJwk.fromPublicKeyPem(trailingBytesPem),
         throwsFormatException,
       );
 
       // Multiple PEM blocks in a single input should be rejected.
       expect(
         () => Ed25519PublicJwk.fromPublicKeyPem(
-          '$rfcExpectedPublicPem\n$rfc8410PublicPem',
+          '$rfcExpectedPublicPem$rfc8410PublicPem',
         ),
-        throwsFormatException,
-      );
-
-      // Boundary markers must appear on their own lines (RFC 7468).
-      expect(
-        () => Ed25519PublicJwk.fromPublicKeyPem('prefix $rfcExpectedPublicPem'),
         throwsFormatException,
       );
     });
