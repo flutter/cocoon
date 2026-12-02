@@ -102,7 +102,7 @@ PullRequest generatePullRequest({
       "number": $prNumber,
       "state": "$state",
       "title": ${jsonEncode(title)},
-      "html_url": "https://github.com/$login/$repoName/pulls/$prNumber",
+      "html_url": "https://github.com/$login/$repoName/pull/$prNumber",
       "user": {
         "login": "$author",
         "id": 1
@@ -139,7 +139,6 @@ PullRequest generatePullRequest({
         }
       },
       "base": {
-        "label": "octocat:master",
         "label": "octocat:main",
         "ref": "$baseRef",
         "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",

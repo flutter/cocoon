@@ -16,7 +16,7 @@ class FakeApproval extends Approval {
   @override
   String get name => 'FakeApproval';
 
-  /// Implements the code review approval logic.
+  /// Returns [validationResult] if set, otherwise a passing result.
   @override
   Future<ValidationResult> validate(
     QueryResult result,
