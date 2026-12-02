@@ -330,7 +330,7 @@ BuilderType getTypeForBuilder(
   var hasHostOnlyTag = false;
   // If tags contain 'shard', it must be a shard test.
   // If tags contain 'devicelab', it must be a devicelab test.
-  // If tags contain 'firebaselab', it must be a firebase tests.
+  // If tags contain 'firebaselab', it must be a firebase test.
   // Otherwise, it is framework host only test if its tags contain both
   // 'framework' and 'hostonly'.
   for (var tag in tags) {

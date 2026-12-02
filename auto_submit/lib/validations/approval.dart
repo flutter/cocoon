@@ -152,7 +152,7 @@ class Approver {
 
     final targetReviewCount = _remainingReviews;
 
-    // Github reviews are returned in chronological order so to avoid the odd
+    // GitHub reviews are returned in chronological order so to avoid the odd
     // case where a user requests changes then approves we parse the reviews in
     // reverse chronological order.
     for (var review in reviews.reversed) {

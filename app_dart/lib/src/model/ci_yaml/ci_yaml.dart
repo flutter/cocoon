@@ -239,7 +239,7 @@ class CiYaml {
     }
   }
 
-  /// Filters targets that were removed from main. [slug] is the github
+  /// Filters targets that were removed from main. [slug] is the GitHub
   /// slug for branch under test, [targets] is the list of targets from
   /// the branch under test and [totTargetNames] is the list of target
   /// names enabled on the default branch.
@@ -324,7 +324,7 @@ class CiYaml {
   ///   3. If a second [pb.SchedulerConfig] is passed in,
   ///   we compare the current list of [pb.Target] inside the current [pb.SchedulerConfig], i.e., [schedulerConfig],
   ///   with the list of [pb.Target] from tip of the tree [pb.SchedulerConfig], i.e., [totSchedulerConfig].
-  ///   If a [pb.Target] is identified as a new target compared to target list from tip of the tree, The new target
+  ///   If a [pb.Target] is identified as a new target compared to target list from tip of the tree, the new target
   ///   should have its field [pb.Target.bringup] set to true.
   ///   4. no cycle should exist in the dependency graph, as tracked by map [targetGraph]
   ///   5. [pb.Target] should not depend on self

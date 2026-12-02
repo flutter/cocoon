@@ -82,7 +82,7 @@ query LabeledPullRequestWithReviews($sOwner: String!, $sName: String!, $sPrNumbe
 }
 
 /// [FindPullRequestNodeIdQuery] encapsulates the input variables and
-/// [DocumentNode] needed to query the Pull Request Node ID that github uses
+/// [DocumentNode] needed to query the Pull Request Node ID that GitHub uses
 /// to locate a pull request across all repos.
 class FindPullRequestNodeIdQuery extends GraphQLOperation {
   FindPullRequestNodeIdQuery({

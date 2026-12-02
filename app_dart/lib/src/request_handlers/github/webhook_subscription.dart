@@ -487,7 +487,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     // 1. Autosubmit bot is notified that a PR is ready (reviewed, all green, has `autosubmit` label).
     // 2. Autosubmit bot puts the PR onto the merge queue.
     // 3. The PR fails some tests in the merge queue.
-    // 4. Github kicks the PR back, removing it from the merge queue.
+    // 4. GitHub kicks the PR back, removing it from the merge queue.
     // 5. GOTO step 1.
     //
     // Removing the `autosubmit` label will prevent the autosubmit bot from

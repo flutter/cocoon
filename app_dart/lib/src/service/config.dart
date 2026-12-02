@@ -114,7 +114,7 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// [2]: https://github.com/flutter/packages/blob/7e6aaf4a2dce3147e98dc3b2e9539873054eaa5a/.github/workflows/release.yml#L53-L79
   static final guaranteedSchedulingRepos = Set.unmodifiable({packagesSlug});
 
-  /// Repositories where postsubmit tasks are recorded as check-runs on Github.
+  /// Repositories where postsubmit tasks are recorded as check-runs on GitHub.
   ///
   /// In particular, the `flutter/packages` repository has [GitHub actions][1]
   /// that want to know [wait until][2] all of the tests, which are recorded as
