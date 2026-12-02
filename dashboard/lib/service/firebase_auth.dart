@@ -152,7 +152,7 @@ class FirebaseAuthService extends ChangeNotifier {
     try {
       await _signOut();
       await _signInWithGithub();
-      await FirebaseAuth.instance.currentUser?.delete();
+      await _auth.currentUser?.delete();
     } catch (e) {
       debugPrint('delete user failed: $e');
       return;
