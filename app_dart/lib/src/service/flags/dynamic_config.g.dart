@@ -36,6 +36,7 @@ DynamicConfig _$DynamicConfigFromJson(Map<String, dynamic> json) =>
       wantLgtm: json['wantLgtm'] == null
           ? null
           : WantLgtmFlags.fromJson(json['wantLgtm'] as Map<String, dynamic>?),
+      jwksKmsKeyName: json['jwksKmsKeyName'] as String?,
     );
 
 Map<String, dynamic> _$DynamicConfigToJson(DynamicConfig instance) =>
@@ -50,4 +51,5 @@ Map<String, dynamic> _$DynamicConfigToJson(DynamicConfig instance) =>
       'dynamicTestSuppression': instance.dynamicTestSuppression,
       'geminiModel': instance.geminiModel,
       'wantLgtm': instance.wantLgtm.toJson(),
+      'jwksKmsKeyName': instance.jwksKmsKeyName,
     };
