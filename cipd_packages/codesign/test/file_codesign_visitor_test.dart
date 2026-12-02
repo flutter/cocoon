@@ -93,7 +93,7 @@ void main() {
     });
   });
 
-  group('test google cloud storage and processRemoteZip workflow', () {
+  group('test processRemoteZip workflow', () {
     setUp(() {
       codesignVisitor = cs.FileCodesignVisitor(
         codesignCertName: randomString,
@@ -535,7 +535,7 @@ void main() {
       );
     });
 
-    test('throw exception when the same directory is visited', () async {
+    test('logs a warning when the same directory is visited', () async {
       fileSystem
           .file('${rootDirectory.path}/parent_1/child_1/file_1')
           .createSync(recursive: true);
@@ -1280,7 +1280,7 @@ status: Invalid''',
       );
     });
 
-    test('upload notary throws exception after 3 default tries', () async {
+    test('upload notary throws exception after 3 tries', () async {
       fileSystem.file('${rootDirectory.absolute.path}/temp').createSync();
       processManager.addCommands(<FakeCommand>[
         FakeCommand(

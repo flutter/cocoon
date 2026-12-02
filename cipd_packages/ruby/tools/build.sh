@@ -47,7 +47,7 @@ if [ -f /usr/local/etc/ca-certificates/cert.pem ]; then
   cp /usr/local/etc/ca-certificates/cert.pem $DIR/../build/bin/darwin_ruby/
 fi;
 
-# Copy certificates bundle for mac x64.
+# Copy certificates bundle for mac arm64.
 if [ -f /opt/homebrew/etc/openssl@3/cert.pem ]; then
   cp /opt/homebrew/etc/openssl@3/cert.pem $DIR/../build/bin/darwin_ruby/
 fi;
