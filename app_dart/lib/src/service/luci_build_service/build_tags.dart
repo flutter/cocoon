@@ -185,7 +185,7 @@ sealed class BuildTag {
   static final _parsePresubmitRef = RegExp(r'sha/git/(.*)');
   static final _parsePostsubmitRef = RegExp(r'commit/git/(.*)');
   static final _parseCommitGittiles = RegExp(
-    r'commit/gitiles/flutter.googlesource.com/mirrors/(.*)/\+/(.*)',
+    r'commit/gitiles/flutter\.googlesource\.com/mirrors/(.*)/\+/(.*)',
   );
   static final _parseGithubPullRequest = RegExp(
     r'https://github.com/(.*)/(.*)/pull/(.*)',
