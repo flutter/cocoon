@@ -60,7 +60,7 @@ class PullRequestManager {
   final Scheduler scheduler;
   final GerritService gerritService;
   final PullRequestLabelProcessorProvider pullRequestLabelProcessorProvider;
-  final WantLgtmReconciler? wantLgtmReconciler;
+  final WantLgtmReconcilerProvider? wantLgtmReconcilerProvider;
 
   final bool _isPrivileged;
   String _latestSha;
@@ -75,7 +75,7 @@ class PullRequestManager {
     required this.scheduler,
     required this.gerritService,
     required this.pullRequestLabelProcessorProvider,
-    this.wantLgtmReconciler,
+    this.wantLgtmReconcilerProvider,
     required bool isPrivileged,
     required String latestSha,
     String? scheduledSha,
@@ -144,7 +144,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
-          wantLgtmReconciler: context.wantLgtmReconciler,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleOpened(event);
         await manager.persist();
@@ -170,7 +170,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
-          wantLgtmReconciler: context.wantLgtmReconciler,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleSynchronize(event);
         await manager.persist();
@@ -196,7 +196,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
-          wantLgtmReconciler: context.wantLgtmReconciler,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleEdited(event);
         await manager.persist();
@@ -222,7 +222,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
-          wantLgtmReconciler: context.wantLgtmReconciler,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleReadyForReview(event);
         await manager.persist();
@@ -248,7 +248,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
-          wantLgtmReconciler: context.wantLgtmReconciler,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleReopened(event);
         await manager.persist();
@@ -276,7 +276,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
-          wantLgtmReconciler: context.wantLgtmReconciler,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleLabeled(event, labelName, labelId);
         await manager.persist();
@@ -310,7 +310,7 @@ class PullRequestManager {
     required PullRequestLabelProcessorProvider
     pullRequestLabelProcessorProvider,
     required PullRequestEvent event,
-    WantLgtmReconciler? wantLgtmReconciler,
+    WantLgtmReconcilerProvider? wantLgtmReconcilerProvider,
   }) async {
     final documentId = PullRequestState.getDocumentId(slug, prNumber);
     final name =
@@ -367,7 +367,7 @@ class PullRequestManager {
       scheduler: scheduler,
       gerritService: gerritService,
       pullRequestLabelProcessorProvider: pullRequestLabelProcessorProvider,
-      wantLgtmReconciler: wantLgtmReconciler,
+      wantLgtmReconcilerProvider: wantLgtmReconcilerProvider,
       isPrivileged: isPrivileged,
       latestSha: latestSha,
       scheduledSha: scheduledSha,
@@ -420,19 +420,22 @@ class PullRequestManager {
     String trigger, [
     PullRequest? pullRequest,
   ]) async {
-    if (wantLgtmReconciler != null) {
-      try {
-        await wantLgtmReconciler!.reconcilePullRequest(
-          slug,
-          prNumber,
-          pullRequest: pullRequest,
-          triggerReason: trigger,
-        );
-      } catch (e, s) {
-        log.error(
-          'Error reconciling WANT_LGTM in PullRequestManager ($trigger): $e\n$s',
-        );
-      }
+    final provider = wantLgtmReconcilerProvider;
+    if (provider == null) {
+      return;
+    }
+    try {
+      final reconciler = await provider();
+      await reconciler?.reconcilePullRequest(
+        slug,
+        prNumber,
+        pullRequest: pullRequest,
+        triggerReason: trigger,
+      );
+    } catch (e, s) {
+      log.error(
+        'Error reconciling WANT_LGTM in PullRequestManager ($trigger): $e\n$s',
+      );
     }
   }
 
@@ -1084,7 +1087,7 @@ class PullRequestEventContext {
   final Scheduler scheduler;
   final GerritService gerritService;
   final PullRequestLabelProcessorProvider pullRequestLabelProcessorProvider;
-  final WantLgtmReconciler? wantLgtmReconciler;
+  final WantLgtmReconcilerProvider? wantLgtmReconcilerProvider;
 
   PullRequestEventContext({
     required this.cache,
@@ -1093,9 +1096,11 @@ class PullRequestEventContext {
     required this.scheduler,
     required this.gerritService,
     required this.pullRequestLabelProcessorProvider,
-    this.wantLgtmReconciler,
+    this.wantLgtmReconcilerProvider,
   });
 }
+
+typedef WantLgtmReconcilerProvider = Future<WantLgtmReconciler?> Function();
 
 typedef PullRequestLabelProcessorProvider =
     PullRequestLabelProcessor Function({

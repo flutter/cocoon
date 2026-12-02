@@ -46,14 +46,16 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     required this.commitService,
     required this.firestore,
     this.issueService,
-    this.wantLgtmReconciler,
+    @visibleForTesting WantLgtmReconciler? wantLgtmReconciler,
     super.authProvider,
     this.pullRequestLabelProcessorProvider = PullRequestLabelProcessor.new,
     @visibleForTesting DateTime Function() now = DateTime.now,
     // Gets the initial github events from this sub after the webhook uploads them.
-  }) : _now = now,
+  }) : _wantLgtmReconciler = wantLgtmReconciler,
+       _now = now,
        super(subscriptionName: 'github-webhooks-sub');
 
+  final WantLgtmReconciler? _wantLgtmReconciler;
   final DateTime Function() _now;
 
   /// Cocoon scheduler to trigger tasks against changes from GitHub.
@@ -68,7 +70,6 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
   final FirestoreService firestore;
   final PullRequestLabelProcessorProvider pullRequestLabelProcessorProvider;
   final IssueService? issueService;
-  final WantLgtmReconciler? wantLgtmReconciler;
 
   @override
   Future<Response> post(Request request) async {
@@ -175,7 +176,8 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       scheduler: scheduler,
       gerritService: gerritService,
       pullRequestLabelProcessorProvider: pullRequestLabelProcessorProvider,
-      wantLgtmReconciler: await _getReconciler(slug, prNumber: pr.number),
+      wantLgtmReconcilerProvider: () =>
+          _getReconciler(slug, prNumber: pr.number),
     );
 
     // See the API reference:
@@ -226,7 +228,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
         break;
       case 'review_request_removed':
       case 'review_requested':
-        await _handleReviewRequestChanged(pullRequestEvent, context);
+        await _handleReviewRequestChanged(pullRequestEvent);
         break;
       // Ignore the rest of the events.
       case 'unlabeled':
@@ -239,10 +241,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     return Response.emptyOk;
   }
 
-  Future<void> _handleReviewRequestChanged(
-    PullRequestEvent event,
-    PullRequestEventContext context,
-  ) async {
+  Future<void> _handleReviewRequestChanged(PullRequestEvent event) async {
     final prNumber = event.pullRequest?.number;
     final repository = event.repository;
     if (prNumber == null || repository == null) {
@@ -255,7 +254,8 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       cache: cache,
       action: () async {
         try {
-          await context.wantLgtmReconciler?.reconcilePullRequest(
+          final reconciler = await _getReconciler(slug, prNumber: prNumber);
+          await reconciler?.reconcilePullRequest(
             slug,
             prNumber,
             pullRequest: event.pullRequest,
@@ -582,8 +582,8 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     RepositorySlug slug, {
     int? prNumber,
   }) async {
-    if (wantLgtmReconciler != null) {
-      return wantLgtmReconciler;
+    if (_wantLgtmReconciler != null) {
+      return _wantLgtmReconciler;
     }
     if (!config.flags.wantLgtm.isEnabledForRepo(slug) &&
         !await _hasInProgressWantLgtmState(slug, prNumber)) {

@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cocoon_integration_test/testing.dart';
@@ -15,6 +16,9 @@ import 'package:cocoon_service/src/service/github_service.dart';
 import 'package:cocoon_service/src/service/scheduler/process_check_run_result.dart';
 import 'package:github/github.dart' hide Branch, CheckRun;
 import 'package:github/github.dart' as github show CheckRun;
+import 'package:googleapis/firestore/v1.dart'
+    show BatchWriteRequest, BatchWriteResponse, CommitResponse, Document, Write;
+import 'package:graphql/client.dart' show GraphQLClient;
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
@@ -58,6 +62,128 @@ final class _FakeWantLgtmReconciler implements WantLgtmReconciler {
     mgCalls.add(_MgCall(slug, prNumber, mergeGroupSha));
     return WantLgtmCheckWriter.checkRunWithId(999);
   }
+}
+
+final class _TrackingConfig extends FakeConfig {
+  _TrackingConfig({
+    super.githubClient,
+    super.githubService,
+    super.githubGraphQLClient,
+    super.rollerAccountsValue,
+    required this.events,
+    this.throwOnGraphQLClient = false,
+  });
+
+  final List<String> events;
+  final bool throwOnGraphQLClient;
+
+  @override
+  Future<GraphQLClient> createGitHubGraphQLClient() async {
+    events.add('createGitHubGraphQLClient');
+    if (throwOnGraphQLClient) {
+      throw StateError('Secret manager unavailable');
+    }
+    return super.createGitHubGraphQLClient();
+  }
+}
+
+final class _TrackingCacheService extends InMemoryCacheService {
+  _TrackingCacheService(this.events);
+
+  final List<String> events;
+
+  @override
+  Future<bool> tryLock(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl, [
+    int retries = 5,
+  ]) {
+    return super.tryLock(
+      key,
+      () async {
+        events.add('lock_acquired:$key');
+        try {
+          await block();
+        } finally {
+          events.add('lock_released:$key');
+        }
+      },
+      ttl,
+      retries,
+    );
+  }
+}
+
+final class _TrackingFirestoreService extends Fake implements FirestoreService {
+  _TrackingFirestoreService(this._delegate, this.events);
+
+  final FakeFirestoreService _delegate;
+  final List<String> events;
+
+  @override
+  Future<Document?> getDocumentOrNull(
+    String name, {
+    Transaction? transaction,
+  }) async {
+    if (name.contains('/${WantLgtmState.kCollectionId}/')) {
+      events.add('wantLgtmState_read');
+    }
+    return _delegate.getDocumentOrNull(name, transaction: transaction);
+  }
+
+  @override
+  Future<Document> getDocument(String name, {Transaction? transaction}) =>
+      _delegate.getDocument(name, transaction: transaction);
+
+  @override
+  Future<Document> createDocument(
+    Document document, {
+    required String collectionId,
+    String? documentId,
+  }) => _delegate.createDocument(
+    document,
+    collectionId: collectionId,
+    documentId: documentId,
+  );
+
+  @override
+  Future<BatchWriteResponse> batchWriteDocuments(
+    BatchWriteRequest request,
+    String database,
+  ) => _delegate.batchWriteDocuments(request, database);
+
+  @override
+  Future<CommitResponse> writeViaTransaction(List<Write> writes) =>
+      _delegate.writeViaTransaction(writes);
+
+  @override
+  Future<Transaction> beginTransaction() => _delegate.beginTransaction();
+
+  @override
+  Future<CommitResponse> commit(Transaction transaction, List<Write> writes) =>
+      _delegate.commit(transaction, writes);
+
+  @override
+  Future<void> rollback(Transaction transaction) =>
+      _delegate.rollback(transaction);
+
+  @override
+  Future<List<Document>> query(
+    String collectionId,
+    Map<String, Object> filterMap, {
+    int? limit,
+    Map<String, String>? orderMap,
+    String compositeFilterOp = kCompositeFilterOpAnd,
+    Transaction? transaction,
+  }) => _delegate.query(
+    collectionId,
+    filterMap,
+    limit: limit,
+    orderMap: orderMap,
+    compositeFilterOp: compositeFilterOp,
+    transaction: transaction,
+  );
 }
 
 void main() {
@@ -193,6 +319,153 @@ void main() {
       expect(response, same(Response.emptyOk));
       expect(fakeReconciler.prCalls, isEmpty);
     });
+  });
+
+  group('pull_request lazy reconciler resolution', () {
+    GithubWebhookSubscription buildTrackingWebhook({
+      required List<String> events,
+      required WantLgtmFlags wantLgtmFlags,
+      bool throwOnGraphQLClient = false,
+    }) {
+      final trackingConfig = _TrackingConfig(
+        githubClient: gitHubClient,
+        githubService: githubService,
+        githubGraphQLClient: FakeGraphQLClient(),
+        rollerAccountsValue: const <String>{'dependabot'},
+        events: events,
+        throwOnGraphQLClient: throwOnGraphQLClient,
+      )..dynamicConfig = DynamicConfig(wantLgtm: wantLgtmFlags);
+      return GithubWebhookSubscription(
+        cache: _TrackingCacheService(events),
+        config: trackingConfig,
+        scheduler: scheduler,
+        gerritService: gerritService,
+        commitService: commitService,
+        firestore: _TrackingFirestoreService(firestore, events),
+        pullRequestLabelProcessorProvider:
+            ({
+              required Config config,
+              required GithubService githubService,
+              required PullRequest pullRequest,
+            }) => pullRequestLabelProcessor,
+      );
+    }
+
+    for (final action in const <String>[
+      'labeled',
+      'unlabeled',
+      'closed',
+      'dequeued',
+      'assigned',
+      'unassigned',
+    ]) {
+      test(
+        'disabled repo skips WANT_LGTM Firestore lookup on $action',
+        () async {
+          final events = <String>[];
+          final uninjectedWebhook = buildTrackingWebhook(
+            events: events,
+            wantLgtmFlags: WantLgtmFlags(enabled: false),
+          );
+          tester.message = generateGithubWebhookMessage(
+            action: action,
+            number: prNumber,
+            slug: slug,
+            headSha: headSha,
+            merged: false,
+          );
+
+          final response = await tester.post(uninjectedWebhook);
+          expect(response, same(Response.emptyOk));
+          expect(events, isNot(contains('wantLgtmState_read')));
+          expect(events, isNot(contains('createGitHubGraphQLClient')));
+        },
+      );
+
+      test('enabled repo skips GraphQL client creation on $action', () async {
+        final events = <String>[];
+        final uninjectedWebhook = buildTrackingWebhook(
+          events: events,
+          wantLgtmFlags: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/flutter'],
+          ),
+        );
+        tester.message = generateGithubWebhookMessage(
+          action: action,
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+          merged: false,
+        );
+
+        final response = await tester.post(uninjectedWebhook);
+        expect(response, same(Response.emptyOk));
+        expect(events, isNot(contains('createGitHubGraphQLClient')));
+      });
+    }
+
+    for (final action in const <String>['opened', 'review_requested']) {
+      test(
+        'resolves _getReconciler inside PR lock on $action when disabled',
+        () async {
+          final events = <String>[];
+          final uninjectedWebhook = buildTrackingWebhook(
+            events: events,
+            wantLgtmFlags: WantLgtmFlags(enabled: false),
+          );
+          tester.message = generateGithubWebhookMessage(
+            action: action,
+            number: prNumber,
+            slug: slug,
+            headSha: headSha,
+          );
+
+          final response = await tester.post(uninjectedWebhook);
+          expect(response, same(Response.emptyOk));
+          expect(
+            events,
+            containsAllInOrder(<String>[
+              'lock_acquired:pr_lock_flutter_flutter_$prNumber',
+              'wantLgtmState_read',
+              'lock_released:pr_lock_flutter_flutter_$prNumber',
+            ]),
+          );
+        },
+      );
+    }
+
+    test(
+      'isolates _getReconciler failure so opened webhook still returns ok',
+      () async {
+        final events = <String>[];
+        final uninjectedWebhook = buildTrackingWebhook(
+          events: events,
+          wantLgtmFlags: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/flutter'],
+          ),
+          throwOnGraphQLClient: true,
+        );
+        tester.message = generateGithubWebhookMessage(
+          action: 'opened',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+        );
+
+        final response = await tester.post(uninjectedWebhook);
+        expect(response, same(Response.emptyOk));
+        expect(
+          events,
+          containsAllInOrder(<String>[
+            'lock_acquired:pr_lock_flutter_flutter_$prNumber',
+            'createGitHubGraphQLClient',
+            'lock_released:pr_lock_flutter_flutter_$prNumber',
+          ]),
+        );
+      },
+    );
   });
 
   group('pull_request_review routing to WANT_LGTM reconciler', () {
