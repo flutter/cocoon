@@ -304,7 +304,7 @@ void main() {
     });
   });
 
-  group('markArtifactsAsComplete', () {
+  group('completeArtifacts', () {
     setUp(() {
       firestoreService.putDocument(
         ContentAwareHashBuilds(

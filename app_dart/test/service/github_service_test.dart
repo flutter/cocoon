@@ -71,25 +71,28 @@ void main() {
     });
   });
 
-  test('listCommits decodes all relevant fields of each commit', () async {
-    shas = <String>['1'];
-    final commits = await githubService.listBranchedCommits(
-      slug,
-      branch,
-      lastCommitTimestampMills,
-    );
-    expect(commits, hasLength(1));
-    final commit = commits.single;
-    expect(commit.sha, shas.single);
-    expect(commit.author, isNotNull);
-    expect(commit.author!.login, authorLogin);
-    expect(commit.author!.avatarUrl, authorAvatarUrl);
-    expect(commit.commit, isNotNull);
-    expect(commit.commit!.message, commitMessage);
-    expect(commit.commit!.committer, isNotNull);
-    expect(commit.commit!.committer!.name, authorName);
-    expect(commit.commit!.committer!.email, authorEmail);
-  });
+  test(
+    'listBranchedCommits decodes all relevant fields of each commit',
+    () async {
+      shas = <String>['1'];
+      final commits = await githubService.listBranchedCommits(
+        slug,
+        branch,
+        lastCommitTimestampMills,
+      );
+      expect(commits, hasLength(1));
+      final commit = commits.single;
+      expect(commit.sha, shas.single);
+      expect(commit.author, isNotNull);
+      expect(commit.author!.login, authorLogin);
+      expect(commit.author!.avatarUrl, authorAvatarUrl);
+      expect(commit.commit, isNotNull);
+      expect(commit.commit!.message, commitMessage);
+      expect(commit.commit!.committer, isNotNull);
+      expect(commit.commit!.committer!.name, authorName);
+      expect(commit.commit!.committer!.email, authorEmail);
+    },
+  );
 
   test('searchIssuesAndPRs encodes query properly', () async {
     final mockGitHub = MockGitHub();

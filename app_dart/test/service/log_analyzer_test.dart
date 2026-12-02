@@ -22,15 +22,15 @@ void main() {
   });
 
   group('GenkitLogAnalyzer', () {
-    test('throws state error when no plugins registered', () async {
+    test('throws GenkitException when no plugins registered', () async {
       final ai = Genkit(plugins: []);
       final analyzer = GenkitLogAnalyzer(
         ai,
         modelName: 'gemini-3-flash-preview',
       );
 
-      // Expect a StateError or similar when trying to use a model without the plugin.
-      // Genkit throws StateError when looking up a model that isn't registered.
+      // Expect a GenkitException when trying to use a model without the plugin.
+      // Genkit throws it when looking up a model that isn't registered.
       expect(
         () => analyzer.analyze(prompt: 'test'),
         throwsA(isA<GenkitException>()),
