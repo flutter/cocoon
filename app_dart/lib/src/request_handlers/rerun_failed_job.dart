@@ -18,8 +18,10 @@ import 'rerun_validation.dart';
 /// POST: /api/rerun-failed-job
 ///
 /// Parameters:
-///   owner: (string in body) mandatory. The GitHub repository owner.
-///   repo: (string in body) mandatory. The GitHub repository name.
+///   owner: (string in body) optional. The GitHub repository owner.
+///     Defaults to 'flutter'.
+///   repo: (string in body) optional. The GitHub repository name.
+///     Defaults to 'flutter'.
 ///   pr: (int in body) mandatory. The Pull Request number.
 ///   job_name: (string in body) mandatory. The name of the job to re-run.
 final class RerunFailedJob extends ApiRequestHandler {

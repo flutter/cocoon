@@ -20,7 +20,7 @@ import '../service/firestore/unified_check_run.dart';
 /// GET: /api/public/get-presubmit-guard-summaries
 ///
 /// Parameters:
-///   repo: (string in query) required. The repository name (e.g., 'flutter').
+///   repo: (string in query) optional. The repository name (e.g., 'flutter').
 ///   pr: (int in query) required. The pull request number.
 ///   owner: (string in query) optional. The repository owner (e.g., 'flutter').
 ///
@@ -38,7 +38,7 @@ import '../service/firestore/unified_check_run.dart';
 ///  }
 /// ]
 ///
-/// Response: Status 400 Bad Request
+/// Response: Status 404 Not Found
 /// {
 ///   "error": "No guards found for PR 123456 in flutter/flutter"
 /// }

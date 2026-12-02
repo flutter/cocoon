@@ -8,7 +8,6 @@ import 'package:cocoon_common/is_release_branch.dart';
 import 'package:cocoon_common/task_status.dart';
 import 'package:meta/meta.dart';
 
-import '../../model/firestore/task.dart' as fs;
 import '../../model/task_ref.dart';
 import '../../service/luci_build_service.dart';
 import '../../service/scheduler/policy.dart';
@@ -17,7 +16,7 @@ import 'backfill_grid.dart';
 /// Defines an interface for determining what tasks to backfill in which order.
 ///
 /// _Backfilling_ is the act of incrementally, and in batch via a cron job,
-/// (slowly) scheduling tasks marked [fs.Task.statusNew] (waiting for backfill),
+/// (slowly) scheduling tasks marked [TaskStatus.waitingForBackfill],
 /// potentially skipping certain tasks.
 ///
 /// For example, in the following dashboard "grid":
@@ -52,7 +51,9 @@ abstract base class BackfillStrategy {
 /// - [LuciBuildService.kRerunPriority] > other priorities;
 /// - Both high and low priority targets are shuffled (using [List.shuffle])
 ///
-/// [^1]: As determined by [BatchPolicy.kBatchSize] tasks after a given task
+/// [^1]: The newest completed task for the same target is a failure and is
+/// older than the task to backfill, however far back (it is not limited to
+/// [BatchPolicy.kBatchSize] tasks).
 final class DefaultBackfillStrategy extends BackfillStrategy {
   /// Creates a default backfiller strategy.
   ///
@@ -156,7 +157,7 @@ final class DefaultBackfillStrategy extends BackfillStrategy {
         continue;
       }
 
-      // Returns true for failed tasks, and false for successful.
+      // Returns the index for a failed task, and null for a successful one.
       if (task.status.isFailure) {
         return i;
       } else {

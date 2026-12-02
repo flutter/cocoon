@@ -228,6 +228,7 @@ final class RerunProdTask extends ApiRequestHandler {
       documentWrites.add(
         g.Write(currentDocument: g.Precondition(exists: false), update: task),
       );
+      wasMarkedNew.add(task.taskName);
     }
 
     await Future.wait([

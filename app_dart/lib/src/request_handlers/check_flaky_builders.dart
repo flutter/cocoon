@@ -166,7 +166,7 @@ final class CheckFlakyBuilders extends ApiRequestHandler {
         result.add(_BuilderInfo(name: test.testName, existingIssue: issue));
       } else {
         log.debug(
-          'Skipping ${test.testName}, issue #${issue.id} ($slug) is reporting as '
+          'Skipping ${test.testName}, issue #${issue.number} ($slug) is reporting as '
           'non-closed state: ${issue.state}',
         );
       }

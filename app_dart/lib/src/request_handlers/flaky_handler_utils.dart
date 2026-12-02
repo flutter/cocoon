@@ -263,7 +263,7 @@ Future<Issue> fileFlakyIssue({
   final issueBuilder = IssueBuilder(
     statistic: builderDetail.statistic,
     ownership: builderDetail.ownership,
-    threshold: kDefaultFlakyRatioThreshold,
+    threshold: threshold,
     bringup: bringup,
   );
   return gitHub.createIssue(

@@ -40,9 +40,8 @@ import '../service/firestore/unified_check_run.dart';
 ///       "jobs": {
 ///         "Linux web_canvaskit_tests_0": "Succeeded",
 ///         "Mac_arm64 build_tests_2_5": "Failed",
-///         "Windows tool_integration_tests_5_10": "In progress",
-///         "Linux web_canvaskit_tests_1": "Pending",
-///         "Mac_arm64 build_tests_3_5": "Infra failure",
+///         "Windows tool_integration_tests_5_10": "In Progress",
+///         "Mac_arm64 build_tests_3_5": "Infra Failure",
 ///         "Windows tool_integration_tests_7_10": "Cancelled",
 ///         "Windows tool_integration_tests_6_10": "New",
 ///         "Windows tool_integration_tests_9_10": "Skipped",
@@ -82,7 +81,8 @@ final class GetPresubmitGuard extends PublicApiRequestHandler {
 
   /// Handles the HTTP GET request.
   ///
-  /// Requires [kRepoParam] and [kShaParam] query parameters.
+  /// Requires the [kShaParam] query parameter; [kRepoParam] and [kOwnerParam]
+  /// are optional and default to 'flutter'.
   /// Returns a JSON response with the aggregated presubmit guard data.
   @override
   Future<Response> get(Request request) async {

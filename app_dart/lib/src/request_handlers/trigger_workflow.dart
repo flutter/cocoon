@@ -20,7 +20,6 @@ final class TriggerWorkflow extends ApiRequestHandler {
   @visibleForTesting
   static const String refParam = 'ref';
 
-  // Intentionally kept at 'engine' as there may be scripts out there.
   @visibleForTesting
   static const String workflowParam = 'workflow';
 
@@ -43,7 +42,7 @@ final class TriggerWorkflow extends ApiRequestHandler {
     // The external package has no API for this:
     // https://docs.github.com/en/rest/actions/workflows?apiVersion=2022-11-28#create-a-workflow-dispatch-event
     //
-    // Also: we need to call `request` directly because the body is empty.
+    // Also: we need to call `request` directly because the response is empty.
     final response = await gh.request(
       'POST',
       '/repos/flutter/flutter/actions/workflows/$workflow/dispatches',
