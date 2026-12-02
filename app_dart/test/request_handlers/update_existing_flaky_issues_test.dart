@@ -36,7 +36,7 @@ void main() {
     setUp(() {
       final request = FakeHttpRequest(
         queryParametersValue: <String, dynamic>{
-          FileFlakyIssueAndPR.kThresholdKey: kThreshold,
+          UpdateExistingFlakyIssue.kThresholdKey: kThreshold,
         },
       );
 
@@ -445,7 +445,7 @@ void main() {
                   .single
               as Map<String, dynamic>;
 
-      // Verify comment is created correctly.
+      // Verify issue is assigned correctly.
       final captured = verify(
         mockIssuesService.edit(captureAny, captureAny, captureAny),
       ).captured;
@@ -522,7 +522,7 @@ void main() {
                   .single
               as Map<String, dynamic>;
 
-      // Verify issue is created correctly.
+      // Verify comment is created correctly.
       var captured = verify(
         mockIssuesService.createComment(captureAny, captureAny, captureAny),
       ).captured;

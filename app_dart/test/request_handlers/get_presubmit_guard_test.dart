@@ -384,12 +384,12 @@ void main() {
   );
 
   test(
-    'correctly handles task reruns within tasks collection by adjusting counts and status transitions',
+    'correctly handles task reruns within tasks collection by using the latest attempt status',
     () async {
       const sha = 'abc';
 
       // Note: In production, task reruns and attempts are processed purely within the tasks collection.
-      // We simulate multiple attempts of 'task1' and 'task2' here.
+      // We simulate two attempts of 'task1' and one attempt of 'task2' here.
 
       // Attempt 1 of task1 fails.
       final task1Attempt1 = generateFirestoreTask(
@@ -479,7 +479,7 @@ void main() {
       final result = (await getResponse())!;
       expect(result.prNum, 0);
       // Since bringup_task is failed but has bringup: true, it does not affect overall status.
-      // With 0 non-bringup builds, guardStatus remains Succeeded.
+      // The only non-bringup task succeeded, so guardStatus is Succeeded.
       expect(result.guardStatus, GuardStatus.succeeded);
       expect(result.stages.length, 1);
 

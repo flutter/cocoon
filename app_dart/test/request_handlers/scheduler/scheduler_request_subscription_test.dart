@@ -40,7 +40,7 @@ void main() {
     tester = SubscriptionTester(request: FakeHttpRequest());
   });
 
-  test('throws exception when BatchRequest cannot be decoded', () async {
+  test('throws exception when the message has no data', () async {
     tester.message = const PushMessage();
     expect(() => tester.post(handler), throwsA(isA<BadRequestException>()));
   });

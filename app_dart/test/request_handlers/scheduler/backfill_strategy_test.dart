@@ -20,7 +20,7 @@ void main() {
   useTestLoggerPerTest();
 
   group('DefaultBackfillStrategy', () {
-    // Pick a deterministic seed, because shuffling is involved.
+    // Use a fake Random so that shuffling is deterministic.
     final strategy = DefaultBackfillStrategy(_FakeRandom());
 
     final commits = [
@@ -189,12 +189,12 @@ void main() {
         //           Linux TASK_0            Linux TASK_1          Linux TASK_2
         (commits[0], [taskNew       (0, 0),  taskNew    (0, 1),    taskNew    (0, 2)]), // kBatchSize = 6
         (commits[1], [taskNew       (1, 0),  taskNew    (1, 1),    taskNew    (1, 2)]), // < 1
-        (commits[1], [taskNew       (2, 0),  taskNew    (2, 1),    taskNew    (2, 2)]), // < 2
-        (commits[1], [taskNew       (3, 0),  taskNew    (3, 1),    taskNew    (3, 2)]), // < 4
-        (commits[1], [taskNew       (4, 0),  taskNew    (4, 1),    taskNew    (4, 2)]), // < 4
-        (commits[1], [taskNew       (5, 0),  taskNew    (5, 1),    taskFailed (5, 2)]), // < 5
-        (commits[1], [taskNew       (6, 0),  taskFailed (6, 1),    taskNew    (6, 2)]), // < 6
-        (commits[1], [taskFailed    (7, 0),  taskNew    (7, 1),    taskNew    (7, 2)]), // < 7
+        (commits[2], [taskNew       (2, 0),  taskNew    (2, 1),    taskNew    (2, 2)]), // < 2
+        (commits[3], [taskNew       (3, 0),  taskNew    (3, 1),    taskNew    (3, 2)]), // < 3
+        (commits[4], [taskNew       (4, 0),  taskNew    (4, 1),    taskNew    (4, 2)]), // < 4
+        (commits[5], [taskNew       (5, 0),  taskNew    (5, 1),    taskFailed (5, 2)]), // < 5
+        (commits[6], [taskNew       (6, 0),  taskFailed (6, 1),    taskNew    (6, 2)]), // < 6
+        (commits[7], [taskFailed    (7, 0),  taskNew    (7, 1),    taskNew    (7, 2)]), // < 7
       ], postsubmitTargets: [
         targets[0],
         targets[1],
