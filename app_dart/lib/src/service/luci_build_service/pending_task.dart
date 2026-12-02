@@ -21,7 +21,7 @@ final class PendingTask {
     required this.currentAttempt,
   });
 
-  /// Target that is represented by [task].
+  /// Target that is represented by [taskName].
   final Target target;
 
   /// Task that, when executed, faithfully cares out the request in [target].
