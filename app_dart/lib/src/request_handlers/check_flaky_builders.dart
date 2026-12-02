@@ -166,15 +166,18 @@ final class CheckFlakyBuilders extends ApiRequestHandler {
         continue;
       }
 
-      final issue = (await gitHub.getIssue(
+      final issue = await gitHub.getIssue(
         Config.flutterSlug,
         issueNumber: int.parse(match.namedGroup('id')!),
-      ))!;
+      );
+      if (issue == null) {
+        continue;
+      }
       if (issue.state.toLowerCase() == 'closed') {
         result.add(_BuilderInfo(name: test.testName, existingIssue: issue));
       } else {
         log.debug(
-          'Skipping ${test.testName}, issue #${issue.id} (${Config.flutterSlug}) is reporting as '
+          'Skipping ${test.testName}, issue #${issue.number} (${Config.flutterSlug}) is reporting as '
           'non-closed state: ${issue.state}',
         );
       }
