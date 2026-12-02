@@ -68,14 +68,6 @@ updates:
     labels:
       - "autosubmit"
   - package-ecosystem: "pub"
-    directory: "/test_utilities"
-    schedule:
-      interval: "weekly"
-      time: "01:00" # 1 AM MTV
-      timezone: "America/Los_Angeles"
-    labels:
-      - "autosubmit"
-  - package-ecosystem: "pub"
     directory: "/licenses"
     schedule:
       interval: "weekly"
