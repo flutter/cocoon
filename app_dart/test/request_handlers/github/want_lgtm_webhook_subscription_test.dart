@@ -207,6 +207,7 @@ void main() {
   late MockIssuesService issuesService;
   late MockPullRequestsService pullRequestsService;
   late MockPullRequestLabelProcessor pullRequestLabelProcessor;
+  late MockGithubChecksUtil mockGithubChecksUtil;
   late _FakeWantLgtmReconciler fakeReconciler;
   late SubscriptionTester tester;
   late GithubWebhookSubscription webhook;
@@ -221,6 +222,7 @@ void main() {
     issuesService = MockIssuesService();
     pullRequestsService = MockPullRequestsService();
     pullRequestLabelProcessor = MockPullRequestLabelProcessor();
+    mockGithubChecksUtil = MockGithubChecksUtil();
     fakeReconciler = _FakeWantLgtmReconciler();
 
     config = FakeConfig(
@@ -259,6 +261,17 @@ void main() {
         mergeGroupEvent: anyNamed('mergeGroupEvent'),
       ),
     ).thenAnswer((_) async => true);
+    when(
+      mockGithubChecksUtil.updateCheckRun(
+        any,
+        any,
+        any,
+        status: anyNamed('status'),
+        conclusion: anyNamed('conclusion'),
+        detailsUrl: anyNamed('detailsUrl'),
+        output: anyNamed('output'),
+      ),
+    ).thenAnswer((_) async {});
 
     tester = SubscriptionTester(request: FakeHttpRequest());
     webhook = GithubWebhookSubscription(
@@ -275,6 +288,7 @@ void main() {
             required PullRequest pullRequest,
           }) => pullRequestLabelProcessor,
       wantLgtmReconciler: fakeReconciler,
+      githubChecksUtil: mockGithubChecksUtil,
     );
   });
 
@@ -306,19 +320,153 @@ void main() {
       });
     }
 
-    test('ignores action closed without invoking reconciler', () async {
-      tester.message = generateGithubWebhookMessage(
-        action: 'closed',
-        number: prNumber,
-        slug: slug,
-        headSha: headSha,
-        merged: false,
-      );
+    test(
+      'waives in_progress check run to neutral on GitHub and Firestore on closed event',
+      () async {
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: 'stored_check_run_sha',
+            checkRunId: 9001,
+            checkRunStatus: 'in_progress',
+            checkRunTitle: 'Waiting on alice',
+            directive: 'alice',
+          ),
+        );
 
-      final response = await tester.post(webhook);
-      expect(response, same(Response.emptyOk));
-      expect(fakeReconciler.prCalls, isEmpty);
-    });
+        tester.message = generateGithubWebhookMessage(
+          action: 'closed',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+          merged: false,
+        );
+
+        final response = await tester.post(webhook);
+        expect(response, same(Response.emptyOk));
+        expect(fakeReconciler.prCalls, isEmpty);
+
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            config,
+            slug,
+            argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 9001)),
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.neutral,
+            detailsUrl: 'https://github.com/flutter/flutter/pull/$prNumber',
+            output: anyNamed('output'),
+          ),
+        ).called(1);
+
+        final state = await WantLgtmState.fromFirestoreOrNull(
+          firestoreService: firestore,
+          slug: slug,
+          pr: prNumber,
+        );
+        expect(state?.headSha, 'stored_check_run_sha');
+        expect(state?.checkRunStatus, 'completed');
+        expect(state?.checkRunConclusion, 'neutral');
+        expect(state?.checkRunTitle, 'WANT_LGTM: waived (PR closed)');
+        expect(state?.directive, isNull);
+      },
+    );
+
+    test(
+      'skips GitHub check run update on closed event when state is already completed',
+      () async {
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 9002,
+            checkRunStatus: 'completed',
+            checkRunConclusion: 'success',
+            checkRunTitle: 'WANT_LGTM: satisfied',
+          ),
+        );
+
+        tester.message = generateGithubWebhookMessage(
+          action: 'closed',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+          merged: false,
+        );
+
+        final response = await tester.post(webhook);
+        expect(response, same(Response.emptyOk));
+        verifyNever(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: anyNamed('detailsUrl'),
+            output: anyNamed('output'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'isolates GitHub error when waiving WANT_LGTM check run on closed event',
+      () async {
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 9003,
+            checkRunStatus: 'in_progress',
+            checkRunTitle: 'Waiting on alice',
+          ),
+        );
+        when(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: anyNamed('detailsUrl'),
+            output: anyNamed('output'),
+          ),
+        ).thenThrow(Exception('GitHub 500'));
+
+        tester.message = generateGithubWebhookMessage(
+          action: 'closed',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+          merged: false,
+        );
+
+        final response = await tester.post(webhook);
+        expect(response, same(Response.emptyOk));
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            config,
+            slug,
+            argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 9003)),
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.neutral,
+            detailsUrl: 'https://github.com/flutter/flutter/pull/$prNumber',
+            output: anyNamed('output'),
+          ),
+        ).called(1);
+
+        final state = await WantLgtmState.fromFirestoreOrNull(
+          firestoreService: firestore,
+          slug: slug,
+          pr: prNumber,
+        );
+        expect(state?.checkRunStatus, 'in_progress');
+        expect(state?.checkRunConclusion, isNull);
+      },
+    );
   });
 
   group('pull_request lazy reconciler resolution', () {
@@ -354,7 +502,6 @@ void main() {
     for (final action in const <String>[
       'labeled',
       'unlabeled',
-      'closed',
       'dequeued',
       'assigned',
       'unassigned',
@@ -381,7 +528,46 @@ void main() {
           expect(events, isNot(contains('createGitHubGraphQLClient')));
         },
       );
+    }
 
+    test(
+      'disabled repo reads WANT_LGTM state only inside PR lock on closed',
+      () async {
+        final events = <String>[];
+        final uninjectedWebhook = buildTrackingWebhook(
+          events: events,
+          wantLgtmFlags: WantLgtmFlags(enabled: false),
+        );
+        tester.message = generateGithubWebhookMessage(
+          action: 'closed',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+          merged: false,
+        );
+
+        final response = await tester.post(uninjectedWebhook);
+        expect(response, same(Response.emptyOk));
+        expect(
+          events,
+          containsAllInOrder(<String>[
+            'lock_acquired:pr_lock_flutter_flutter_$prNumber',
+            'wantLgtmState_read',
+            'lock_released:pr_lock_flutter_flutter_$prNumber',
+          ]),
+        );
+        expect(events, isNot(contains('createGitHubGraphQLClient')));
+      },
+    );
+
+    for (final action in const <String>[
+      'labeled',
+      'unlabeled',
+      'closed',
+      'dequeued',
+      'assigned',
+      'unassigned',
+    ]) {
       test('enabled repo skips GraphQL client creation on $action', () async {
         final events = <String>[];
         final uninjectedWebhook = buildTrackingWebhook(
