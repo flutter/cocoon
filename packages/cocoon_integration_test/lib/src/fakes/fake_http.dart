@@ -628,8 +628,12 @@ class FakeHttpHeaders implements HttpHeaders {
   void remove(String name, Object value) {
     _checkSealed();
     name = name.toLowerCase();
-    if (_values.containsKey(name)) {
-      _values[name]!.remove('$value');
+    final values = _values[name];
+    if (values != null) {
+      values.remove('$value');
+      if (values.isEmpty) {
+        _values.remove(name);
+      }
     }
   }
 
