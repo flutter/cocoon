@@ -12,7 +12,7 @@ import 'context.dart';
 /// as part of the [AuthenticatedContext].
 typedef ClientContextProvider = ClientContext Function();
 
-/// Signature for a function that returns an [HttpClient].
+/// Signature for a function that returns an [http.Client].
 ///
 /// This is used by [AuthenticationProvider] to provide the HTTP client that
 /// will be used (if necessary) to verify OAuth ID tokens (JWT tokens).
