@@ -17,7 +17,17 @@ SALT_VERSION='3006.9'
 function install_salt() {
   OS="$(uname)"
   if [[ "$OS" == 'Darwin' ]]; then
-    ARCH="$(uname -m)"
+    # Determine which physical hardware we're on. If this script is run under
+    # Rosetta (for example, when run from an x86_64 salt-minion), `uname -m`
+    # will report x86_64 even on Apple Silicon.
+    #
+    # `hw.optional.arm64` is 1 on Apple Silicon even under Rosetta.
+    # This sysctl value doesn't exist on Intel Macs.
+    if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" == '1' ]]; then
+      ARCH='arm64'
+    else
+      ARCH='x86_64'
+    fi
     curl -L "https://packages.broadcom.com/artifactory/saltproject-generic/macos/$SALT_VERSION/salt-$SALT_VERSION-py3-$ARCH.pkg" -o /tmp/salt.pkg
     sudo installer -pkg /tmp/salt.pkg -target /
   elif [[ "$OS" == 'Linux' ]]; then
