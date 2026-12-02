@@ -79,7 +79,7 @@ final class BackfillGrid {
       throw ArgumentError.value(
         task,
         'task',
-        'No commit for task "${task.name}',
+        'No commit for task "${task.name}"',
       );
     }
     return commit;
@@ -95,7 +95,7 @@ final class BackfillGrid {
       throw ArgumentError.value(
         task,
         'task',
-        'No target for task "${task.name}',
+        'No target for task "${task.name}"',
       );
     }
     final commit = _commitsBySha[task.commitSha];
@@ -103,7 +103,7 @@ final class BackfillGrid {
       throw ArgumentError.value(
         task,
         'task',
-        'No commit for task "${task.name}',
+        'No commit for task "${task.name}"',
       );
     }
     return BackfillTask._from(

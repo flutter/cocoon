@@ -90,7 +90,7 @@ void main() {
         expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
       });
 
-      test('repositroy is not `flutter/flutter`', () async {
+      test('repository is not `flutter/flutter`', () async {
         final job = workflowJobTemplate(
           repositoryFullName: 'flutter/fubar',
         ).toWorkflowJob();
@@ -126,7 +126,7 @@ void main() {
         },
       );
 
-      test('head_bracnh is not `gh-readonly-queue', () async {
+      test('head_branch is not `gh-readonly-queue`', () async {
         final job = workflowJobTemplate(headBranch: 'master').toWorkflowJob();
         expect(await cahs.hashFromWorkflowJobEvent(job), isNull);
       });

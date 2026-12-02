@@ -80,7 +80,7 @@ void main() {
     });
   });
 
-  group('resert as retry', () {
+  group('reset as retry', () {
     test('success', () {
       final task = generateFirestoreTask(
         1,
