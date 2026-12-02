@@ -47,15 +47,19 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     required this.firestore,
     this.issueService,
     @visibleForTesting WantLgtmReconciler? wantLgtmReconciler,
+    @visibleForTesting
+    GithubChecksUtil githubChecksUtil = const GithubChecksUtil(),
     super.authProvider,
     this.pullRequestLabelProcessorProvider = PullRequestLabelProcessor.new,
     @visibleForTesting DateTime Function() now = DateTime.now,
     // Gets the initial github events from this sub after the webhook uploads them.
   }) : _wantLgtmReconciler = wantLgtmReconciler,
+       _githubChecksUtil = githubChecksUtil,
        _now = now,
        super(subscriptionName: 'github-webhooks-sub');
 
   final WantLgtmReconciler? _wantLgtmReconciler;
+  final GithubChecksUtil _githubChecksUtil;
   final DateTime Function() _now;
 
   /// Cocoon scheduler to trigger tasks against changes from GitHub.
@@ -511,7 +515,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       pullRequest: pr,
       reason: (!pr.merged!) ? 'Pull request closed' : 'Pull request merged',
     );
-    await _markWantLgtmClosedInFirestore(pr);
+    await _waiveWantLgtmOnClose(pr);
 
     if (!pr.merged!) {
       return const ProcessCheckRunResult.success();
@@ -537,10 +541,14 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     );
   }
 
-  /// Marks any open `in_progress` [WantLgtmState] for [pr] as `'closed'` in
-  /// Firestore without calling GitHub's Check Runs API so closed PRs do not
-  /// accumulate in rollback sweeps if the repository is later disabled.
-  Future<void> _markWantLgtmClosedInFirestore(PullRequest pr) async {
+  /// Waives any open `in_progress` `WANT_LGTM` check run for [pr] to neutral on
+  /// GitHub and in Firestore.
+  ///
+  /// Only calls GitHub when Firestore has an `in_progress` [WantLgtmState].
+  /// Completing the check run keeps closed pull requests out of rollback
+  /// sweeps. It also avoids a stuck check run if the pull request reopens after
+  /// disabling `wantLgtm`.
+  Future<void> _waiveWantLgtmOnClose(PullRequest pr) async {
     final slug = pr.base?.repo?.slug();
     final prNumber = pr.number;
     if (slug == null || prNumber == null || prNumber <= 0) {
@@ -553,13 +561,23 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
         pr: prNumber,
       );
       if (state != null && state.checkRunStatus == 'in_progress') {
-        state.checkRunStatus = 'closed';
-        state.updatedAt = _now().toUtc();
-        await state.save(firestore);
+        final checkWriter = WantLgtmCheckWriter(
+          config: config,
+          githubChecksUtil: _githubChecksUtil,
+          firestoreService: firestore,
+        );
+        await checkWriter.writeWaivedCheckRun(
+          slug: slug,
+          prNumber: prNumber,
+          checkRunId: state.checkRunId,
+          headSha: pr.head?.sha ?? state.headSha,
+          reason: 'PR closed',
+          existingState: state,
+        );
       }
     } catch (e, s) {
       log.error(
-        'Error marking WANT_LGTM closed in Firestore for $slug #$prNumber: $e\n$s',
+        'Error waiving WANT_LGTM check run on close for $slug #$prNumber: $e\n$s',
       );
     }
   }
@@ -623,7 +641,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       graphQLClient: WantLgtmGraphQLClient(graphQLClient),
       checkWriter: WantLgtmCheckWriter(
         config: config,
-        githubChecksUtil: const GithubChecksUtil(),
+        githubChecksUtil: _githubChecksUtil,
         firestoreService: firestore,
       ),
       firestoreService: firestore,

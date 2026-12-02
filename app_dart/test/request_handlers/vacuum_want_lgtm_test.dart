@@ -71,7 +71,7 @@ void main() {
   });
 
   test(
-    'sweeps disabled repo in_progress runs and skips enabled and closed states',
+    'sweeps disabled repo in_progress runs and skips enabled and completed states',
     () async {
       firestore.putDocuments([
         WantLgtmState.initialize(
@@ -85,10 +85,11 @@ void main() {
         WantLgtmState.initialize(
           slug: flutterSlug,
           pr: 102,
-          headSha: 'sha_closed',
+          headSha: 'sha_completed',
           checkRunId: 7003,
-          checkRunStatus: 'closed',
-          checkRunTitle: 'Waiting on carol',
+          checkRunStatus: 'completed',
+          checkRunConclusion: 'neutral',
+          checkRunTitle: 'WANT_LGTM: waived (PR closed)',
         ),
         WantLgtmState.initialize(
           slug: cocoonSlug,
@@ -112,12 +113,13 @@ void main() {
       expect(flutterState?.checkRunStatus, 'completed');
       expect(flutterState?.checkRunConclusion, 'neutral');
 
-      final closedState = await WantLgtmState.fromFirestoreOrNull(
+      final completedState = await WantLgtmState.fromFirestoreOrNull(
         firestoreService: firestore,
         slug: flutterSlug,
         pr: 102,
       );
-      expect(closedState?.checkRunStatus, 'closed');
+      expect(completedState?.checkRunStatus, 'completed');
+      expect(completedState?.checkRunConclusion, 'neutral');
 
       final cocoonState = await WantLgtmState.fromFirestoreOrNull(
         firestoreService: firestore,

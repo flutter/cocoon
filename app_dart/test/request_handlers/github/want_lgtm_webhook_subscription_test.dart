@@ -207,6 +207,7 @@ void main() {
   late MockIssuesService issuesService;
   late MockPullRequestsService pullRequestsService;
   late MockPullRequestLabelProcessor pullRequestLabelProcessor;
+  late MockGithubChecksUtil mockGithubChecksUtil;
   late _FakeWantLgtmReconciler fakeReconciler;
   late SubscriptionTester tester;
   late GithubWebhookSubscription webhook;
@@ -221,6 +222,7 @@ void main() {
     issuesService = MockIssuesService();
     pullRequestsService = MockPullRequestsService();
     pullRequestLabelProcessor = MockPullRequestLabelProcessor();
+    mockGithubChecksUtil = MockGithubChecksUtil();
     fakeReconciler = _FakeWantLgtmReconciler();
 
     config = FakeConfig(
@@ -259,6 +261,17 @@ void main() {
         mergeGroupEvent: anyNamed('mergeGroupEvent'),
       ),
     ).thenAnswer((_) async => true);
+    when(
+      mockGithubChecksUtil.updateCheckRun(
+        any,
+        any,
+        any,
+        status: anyNamed('status'),
+        conclusion: anyNamed('conclusion'),
+        detailsUrl: anyNamed('detailsUrl'),
+        output: anyNamed('output'),
+      ),
+    ).thenAnswer((_) async {});
 
     tester = SubscriptionTester(request: FakeHttpRequest());
     webhook = GithubWebhookSubscription(
@@ -275,6 +288,7 @@ void main() {
             required PullRequest pullRequest,
           }) => pullRequestLabelProcessor,
       wantLgtmReconciler: fakeReconciler,
+      githubChecksUtil: mockGithubChecksUtil,
     );
   });
 
@@ -307,7 +321,7 @@ void main() {
     }
 
     test(
-      'marks in_progress state closed in Firestore without invoking reconciler on closed event',
+      'waives in_progress check run to neutral on GitHub and Firestore on closed event',
       () async {
         firestore.putDocument(
           WantLgtmState.initialize(
@@ -317,6 +331,7 @@ void main() {
             checkRunId: 9001,
             checkRunStatus: 'in_progress',
             checkRunTitle: 'Waiting on alice',
+            directive: 'alice',
           ),
         );
 
@@ -332,12 +347,112 @@ void main() {
         expect(response, same(Response.emptyOk));
         expect(fakeReconciler.prCalls, isEmpty);
 
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            config,
+            slug,
+            argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 9001)),
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.neutral,
+            detailsUrl: 'https://github.com/flutter/flutter/pull/$prNumber',
+            output: anyNamed('output'),
+          ),
+        ).called(1);
+
         final state = await WantLgtmState.fromFirestoreOrNull(
           firestoreService: firestore,
           slug: slug,
           pr: prNumber,
         );
-        expect(state?.checkRunStatus, 'closed');
+        expect(state?.checkRunStatus, 'completed');
+        expect(state?.checkRunConclusion, 'neutral');
+        expect(state?.checkRunTitle, 'WANT_LGTM: waived (PR closed)');
+        expect(state?.directive, isNull);
+      },
+    );
+
+    test(
+      'skips GitHub check run update on closed event when state is already completed',
+      () async {
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 9002,
+            checkRunStatus: 'completed',
+            checkRunConclusion: 'success',
+            checkRunTitle: 'WANT_LGTM: satisfied',
+          ),
+        );
+
+        tester.message = generateGithubWebhookMessage(
+          action: 'closed',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+          merged: false,
+        );
+
+        final response = await tester.post(webhook);
+        expect(response, same(Response.emptyOk));
+        verifyNever(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: anyNamed('detailsUrl'),
+            output: anyNamed('output'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'isolates GitHub error when waiving WANT_LGTM check run on closed event',
+      () async {
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 9003,
+            checkRunStatus: 'in_progress',
+            checkRunTitle: 'Waiting on alice',
+          ),
+        );
+        when(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: anyNamed('detailsUrl'),
+            output: anyNamed('output'),
+          ),
+        ).thenThrow(Exception('GitHub 500'));
+
+        tester.message = generateGithubWebhookMessage(
+          action: 'closed',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+          merged: false,
+        );
+
+        final response = await tester.post(webhook);
+        expect(response, same(Response.emptyOk));
+
+        final state = await WantLgtmState.fromFirestoreOrNull(
+          firestoreService: firestore,
+          slug: slug,
+          pr: prNumber,
+        );
+        expect(state?.checkRunStatus, 'in_progress');
+        expect(state?.checkRunConclusion, isNull);
       },
     );
   });
