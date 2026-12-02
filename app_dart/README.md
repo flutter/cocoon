@@ -143,7 +143,7 @@ Cocoon auto deployment has been set up via
 [Google Cloud Build](https://console.cloud.google.com/cloud-build/triggers?project=flutter-dashboard)
 daily on Workdays.
 
-#### [Manual-deploy(go/cocoon-cloud-build#manual-deploy)
+#### [Manual-deploy](go/cocoon-cloud-build#manual-deploy)
 
 * Using the cloud build
 
