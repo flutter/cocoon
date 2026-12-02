@@ -101,7 +101,7 @@ final class UnifiedCheckRun {
     }
 
     final logCrumb =
-        'reInitializeFailedChecks(${slug.fullName}, $prNum, $guardCheckRunId)';
+        'reInitializeFailedJobs(${slug.fullName}, $prNum, $guardCheckRunId)';
 
     log.info('$logCrumb Re-Running failed checks.');
     final transaction = await firestoreService.beginTransaction();
@@ -380,7 +380,7 @@ final class UnifiedCheckRun {
     required int checkRunId,
   }) async {
     final filterMap = <String, Object>{
-      PresubmitJob.fieldCheckRunId: checkRunId,
+      '${PresubmitJob.fieldCheckRunId} =': checkRunId,
     };
     final docs = await firestoreService.query(
       PresubmitJob.collectionId,
@@ -542,12 +542,12 @@ final class UnifiedCheckRun {
     return [...documents.map(PresubmitJob.fromDocument)];
   }
 
-  /// Mark a [jobName] for a given [stage] with [conclusion].
+  /// Mark the job in [state] with its status for the stage in [guardId].
   ///
   /// Returns a [PresubmitGuardConclusion] record or throws. If the check_run was
   /// both valid and recorded successfully, the record's `remaining` value
-  /// signals how many more tests are running. Returns the record (valid: false)
-  /// otherwise.
+  /// signals how many more tests are running. Otherwise the record's `result`
+  /// is not [PresubmitGuardConclusionResult.ok].
   static Future<PresubmitGuardConclusion> markConclusion({
     required FirestoreService firestoreService,
     required PresubmitGuardId guardId,

@@ -20,7 +20,7 @@ import 'commit.dart' as fs;
 
 const String kTaskCollectionId = 'tasks';
 
-/// Represents the [documentName] of a Firestore document.
+/// Represents the [documentId] of a Firestore document.
 @immutable
 final class TaskId extends AppDocumentId<Task> {
   TaskId({
@@ -37,7 +37,7 @@ final class TaskId extends AppDocumentId<Task> {
     }
   }
 
-  /// Parse the inverse of [TaskId.documentName].
+  /// Parse the inverse of [TaskId.documentId].
   factory TaskId.parse(String documentName) {
     final result = tryParse(documentName);
     if (result == null) {
@@ -48,7 +48,7 @@ final class TaskId extends AppDocumentId<Task> {
     return result;
   }
 
-  /// Tries to parse the inverse of [TaskId.documentName].
+  /// Tries to parse the inverse of [TaskId.documentId].
   ///
   /// If could not be parsed, returns `null`.
   static TaskId? tryParse(String documentName) {
@@ -98,7 +98,7 @@ final class TaskId extends AppDocumentId<Task> {
 ///
 /// This documents layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/commits/
+///  /projects/flutter-dashboard/databases/cocoon/tasks/
 ///    document: <this.commitSha>_<this.taskName>_<this.attempt>
 ///
 /// See also: [TaskId].
@@ -137,8 +137,6 @@ final class Task extends AppDocument<Task> {
   );
 
   /// Lookup [Task] from Firestore.
-  ///
-  /// `documentName` follows `/projects/{project}/databases/{database}/documents/{document_path}`
   static Future<Task> fromFirestore(
     FirestoreService firestoreService,
     AppDocumentId<Task> id,
@@ -239,7 +237,7 @@ final class Task extends AppDocument<Task> {
   /// created.
   ///
   /// This is _not_ when the task first started running, as tasks start out in
-  /// the 'New' state until they've been picked up by an [Agent].
+  /// the 'New' state until they've been queued to run.
   int get createTimestamp =>
       int.parse(fields[fieldCreateTimestamp]!.integerValue!);
 
@@ -264,10 +262,7 @@ final class Task extends AppDocument<Task> {
   /// The sha of the task commit.
   String get commitSha => fields[fieldCommitSha]!.stringValue!;
 
-  /// The number of attempts that have been made to run this task successfully.
-  ///
-  /// New tasks that have not yet been picked up by an [Agent] will have zero
-  /// attempts.
+  /// Which run (or re-run) attempt, starting at 1, this task represents.
   int get currentAttempt {
     // TODO(matanlurey): Simplify this when existing documents are backfilled.
     if (fields.containsKey(fieldAttempt)) {
@@ -376,7 +371,7 @@ final class Task extends AppDocument<Task> {
     setStatus(build.status.toTaskStatus());
   }
 
-  /// Returns an immutable reference to the commit modeled by `this`.
+  /// Returns an immutable reference to the task modeled by `this`.
   ///
   /// Changes to `this` are not reflected on the result.
   TaskRef toRef() {

@@ -21,7 +21,7 @@ const String kGithubBuildStatusUpdatesField = 'updates';
 ///
 /// This documents layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/commits/
+///  /projects/flutter-dashboard/databases/cocoon/githubBuildStatuses/
 ///    document: <this.head>
 /// ```
 final class GithubBuildStatus extends AppDocument<GithubBuildStatus> {

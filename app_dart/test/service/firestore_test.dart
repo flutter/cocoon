@@ -85,6 +85,21 @@ void main() {
       expect(notFound, isNull);
     });
 
+    test('queryRecentTasks returns at most limit tasks', () async {
+      firestore.putDocuments([
+        for (var i = 1; i <= 3; i++)
+          generateFirestoreTask(
+            i,
+            name: 'Linux A',
+            commitSha: 'sha$i',
+            created: DateTime.fromMillisecondsSinceEpoch(i * 1000),
+          ),
+      ]);
+
+      final tasks = await firestore.queryRecentTasks(name: 'Linux A', limit: 2);
+      expect(tasks.map((t) => t.commitSha), ['sha3', 'sha2']);
+    });
+
     test('batchGetDocuments returns found and missing documents', () async {
       final doc1 = Document(
         name: firestore.resolveDocumentName('tasks', 'task1'),
