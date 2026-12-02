@@ -29,8 +29,8 @@ class BaseCommitDateAllowed extends Validation {
       slug,
     );
 
-    // If the base_commit_expiration is empty then the validation is turned off
-    // and the base commit creation date is ignored.
+    // If stale_pr_protection_in_days_for_base_refs is empty then the
+    // validation is turned off and the base commit creation date is ignored.
     if (repositoryConfiguration.stalePrProtectionInDaysForBaseRefs.isEmpty) {
       log.info('PR base commit creation date validation turned off');
       return ValidationResult(

@@ -24,7 +24,7 @@ class DiscordNotification {
 
     final response = await client.post(
       targetUri!,
-      headers: defaultHeaders,
+      headers: headers,
       body: jsonMessageString,
     );
 

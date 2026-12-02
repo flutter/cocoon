@@ -15,7 +15,7 @@ import 'request_handler.dart';
 ///  * All requests must be authenticated per [CronAuthProvider].
 @immutable
 abstract class AuthenticatedRequestHandler extends RequestHandler {
-  /// Creates a new [ApiRequestHandler].
+  /// Creates a new [AuthenticatedRequestHandler].
   const AuthenticatedRequestHandler({
     required super.config,
     required this.cronAuthProvider,
