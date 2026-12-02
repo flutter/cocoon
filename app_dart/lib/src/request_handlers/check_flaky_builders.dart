@@ -12,6 +12,7 @@ import '../../ci_yaml.dart';
 import '../../protos.dart' as pb;
 import '../foundation/utils.dart';
 import '../request_handling/api_request_handler.dart';
+import '../request_handling/exceptions.dart';
 import '../request_handling/request_handler.dart';
 import '../request_handling/response.dart';
 import '../service/big_query.dart';
@@ -40,8 +41,6 @@ final class CheckFlakyBuilders extends ApiRequestHandler {
   }) : _bigQuery = bigQuery,
        _testSuppression = testSuppression;
 
-  static const String kRepoKey = 'repo';
-
   final BigQueryService _bigQuery;
   final TestSuppression _testSuppression;
 
@@ -67,7 +66,11 @@ final class CheckFlakyBuilders extends ApiRequestHandler {
       kCiYamlPath,
       ref: Config.defaultBranch(slug),
     );
-    final ci = loadYaml(ciContent) as YamlMap?;
+    final ci = loadYaml(ciContent);
+    if (ci is! YamlMap) {
+      log.error('Empty or invalid .ci.yaml file for $slug.');
+      throw InternalServerError('Empty or invalid .ci.yaml file for $slug.');
+    }
     final unCheckedSchedulerConfig = pb.SchedulerConfig()
       ..mergeFromProto3Json(ci);
     final ciYaml = CiYamlSet(

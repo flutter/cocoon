@@ -33,7 +33,6 @@ final class UpdateExistingFlakyIssue extends ApiRequestHandler {
        _ciYamlFetcher = ciYamlFetcher;
 
   static const String kThresholdKey = 'threshold';
-  static const String kRepoKey = 'repo';
   static const int kFreshPeriodForOpenFlake = 7; // days
 
   final BigQueryService _bigQuery;

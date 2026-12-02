@@ -12,6 +12,7 @@ import 'package:cocoon_service/cocoon_service.dart';
 import 'package:cocoon_service/src/model/proto/internal/scheduler.pb.dart'
     as pb;
 import 'package:cocoon_service/src/request_handlers/flaky_handler_utils.dart';
+import 'package:cocoon_service/src/request_handling/exceptions.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
 import 'package:cocoon_service/src/service/github_service.dart';
 import 'package:github/github.dart';
@@ -534,9 +535,7 @@ targets:
     scheduler: luci
 ''';
         final packagesRequest = FakeHttpRequest(
-          queryParametersValue: <String, dynamic>{
-            CheckFlakyBuilders.kRepoKey: 'flutter/packages',
-          },
+          queryParametersValue: <String, dynamic>{kRepoKey: 'flutter/packages'},
         );
         tester = ApiRequestHandlerTester(request: packagesRequest);
 
@@ -625,6 +624,28 @@ targets:
                 .hasRepository('flutter/packages')
                 .hasIsSuppressed(isFalse),
           ]),
+        );
+      },
+    );
+
+    test(
+      'Throws InternalServerError when .ci.yaml is empty or invalid',
+      () async {
+        when(
+          mockRepositoriesService.getContents(
+            Config.flutterSlug,
+            kCiYamlPath,
+            ref: 'master',
+          ),
+        ).thenAnswer(
+          (_) async => RepositoryContents(
+            file: GitHubFile(content: gitHubEncode('not a map')),
+          ),
+        );
+
+        await expectLater(
+          tester.get(handler),
+          throwsA(isA<InternalServerError>()),
         );
       },
     );

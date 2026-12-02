@@ -14,6 +14,7 @@ import '../../ci_yaml.dart';
 import '../../protos.dart' as pb;
 import '../foundation/utils.dart';
 import '../request_handling/api_request_handler.dart';
+import '../request_handling/exceptions.dart';
 import '../request_handling/request_handler.dart';
 import '../request_handling/response.dart';
 import '../service/big_query.dart';
@@ -40,7 +41,6 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
        _testSuppression = testSuppression;
 
   static const String kThresholdKey = 'threshold';
-  static const String kRepoKey = 'repo';
 
   final BigQueryService _bigQuery;
   final TestSuppression _testSuppression;
@@ -56,15 +56,16 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
       repo: slug.name,
       branch: Config.defaultBranch(slug),
     );
-    final ci =
-        loadYaml(
-              await gitHub.getFileContent(
-                slug,
-                kCiYamlPath,
-                ref: Config.defaultBranch(slug),
-              ),
-            )
-            as YamlMap?;
+    final ciContent = await gitHub.getFileContent(
+      slug,
+      kCiYamlPath,
+      ref: Config.defaultBranch(slug),
+    );
+    final ci = loadYaml(ciContent);
+    if (ci is! YamlMap) {
+      log.error('Empty or invalid .ci.yaml file for $slug.');
+      throw InternalServerError('Empty or invalid .ci.yaml file for $slug.');
+    }
     final unCheckedSchedulerConfig = pb.SchedulerConfig()
       ..mergeFromProto3Json(ci);
     final ciYaml = CiYamlSet(
@@ -112,7 +113,7 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
           statistic: statistic,
           existingIssue: nameToExistingIssue[statistic.name],
           existingPullRequest: nameToExistingPR[statistic.name],
-          isMarkedFlaky: _getIsMarkedFlaky(statistic.name, ci!),
+          isMarkedFlaky: _getIsMarkedFlaky(statistic.name, ci),
           type: type,
           ownership: ownership,
         ),

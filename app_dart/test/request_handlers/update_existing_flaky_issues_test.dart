@@ -652,7 +652,7 @@ void main() {
         final packagesRequest = FakeHttpRequest(
           queryParametersValue: <String, dynamic>{
             UpdateExistingFlakyIssue.kThresholdKey: kThreshold,
-            UpdateExistingFlakyIssue.kRepoKey: 'flutter/packages',
+            kRepoKey: 'flutter/packages',
           },
         );
         tester = ApiRequestHandlerTester(request: packagesRequest);
