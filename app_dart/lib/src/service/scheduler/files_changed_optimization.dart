@@ -106,7 +106,7 @@ final class FilesChangedOptimizer {
     r'^(DEPS|engine/.*|bin/internal/content_aware_hash\.(ps1|sh))$',
   );
 
-  static final _configPaths = RegExp(p.posix.join(r'.(github|vscode)', r'.*'));
+  static final _configPaths = RegExp(p.posix.join(r'\.(github|vscode)', r'.*'));
 
   static bool _isWithinConfigDirectory(String path) {
     return path.startsWith(_configPaths);
