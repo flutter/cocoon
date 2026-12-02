@@ -45,7 +45,7 @@ void main() {
     );
   });
 
-  test('does nothing and logs if no builds are founds by a PR', () async {
+  test('does nothing and logs if no builds are found by a PR', () async {
     when(mockBuildBucketClient.batch(any)).thenAnswer((i) async {
       expect(i.positionalArguments, [
         isA<bbv2.BatchRequest>().having((b) => b.requests, 'requests', [

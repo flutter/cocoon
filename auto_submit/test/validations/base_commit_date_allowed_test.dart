@@ -71,7 +71,7 @@ void main() {
   });
 
   test(
-    'Pull request is valid then base is earlier than 7 days with config override',
+    'Pull request is valid when base is earlier than 7 days with config override',
     () async {
       const org = 'flutter';
       const repo = 'flutter';
@@ -111,7 +111,7 @@ void main() {
   );
 
   test(
-    'Pull request is valid then branch is not that configured for validation',
+    'Pull request is valid when branch is not that configured for validation',
     () async {
       const org = 'flutter';
       const repo = 'flutter';
@@ -192,7 +192,7 @@ void main() {
   });
 
   test(
-    'Pull request is validation ignored if no base commit date is found',
+    'Pull request validation is ignored if no base commit date is found',
     () async {
       const org = 'flutter';
       const repo = 'flutter';

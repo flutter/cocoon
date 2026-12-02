@@ -541,7 +541,7 @@ class Scheduler {
       }
     }
     log.info(
-      'Finished triggering builds for: pr ${pullRequest.number}, commit $sha, branch ${pullRequest.head!.ref} and slug $slug}',
+      'Finished triggering builds for: pr ${pullRequest.number}, commit $sha, branch ${pullRequest.head!.ref} and slug $slug',
     );
   }
 
