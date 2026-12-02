@@ -570,7 +570,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
           slug: slug,
           prNumber: prNumber,
           checkRunId: state.checkRunId,
-          headSha: pr.head?.sha ?? state.headSha,
+          headSha: state.headSha,
           reason: 'PR closed',
           existingState: state,
         );

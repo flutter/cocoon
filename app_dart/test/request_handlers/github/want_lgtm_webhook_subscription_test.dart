@@ -327,7 +327,7 @@ void main() {
           WantLgtmState.initialize(
             slug: slug,
             pr: prNumber,
-            headSha: headSha,
+            headSha: 'stored_check_run_sha',
             checkRunId: 9001,
             checkRunStatus: 'in_progress',
             checkRunTitle: 'Waiting on alice',
@@ -364,6 +364,7 @@ void main() {
           slug: slug,
           pr: prNumber,
         );
+        expect(state?.headSha, 'stored_check_run_sha');
         expect(state?.checkRunStatus, 'completed');
         expect(state?.checkRunConclusion, 'neutral');
         expect(state?.checkRunTitle, 'WANT_LGTM: waived (PR closed)');
@@ -445,6 +446,17 @@ void main() {
 
         final response = await tester.post(webhook);
         expect(response, same(Response.emptyOk));
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            config,
+            slug,
+            argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 9003)),
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.neutral,
+            detailsUrl: 'https://github.com/flutter/flutter/pull/$prNumber',
+            output: anyNamed('output'),
+          ),
+        ).called(1);
 
         final state = await WantLgtmState.fromFirestoreOrNull(
           firestoreService: firestore,
