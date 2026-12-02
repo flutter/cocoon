@@ -475,20 +475,13 @@ class FirestoreService with FirestoreQueries {
     return (comparisonOject as String).toValue();
   }
 
-  /// Validates Cloud Firestore's `NOT_IN` query limitation (non-empty [List] of
-  /// at most 10 comparison values) when [operator] is `'not-in'` or
-  /// [kFieldFilterOpNotIn].
-  static void validateNotInOrFail(
-    String operator,
-    Object? value, [
-    String? filterString,
-  ]) {
-    // Cloud Firestore limits `NOT_IN` filters to 1..10 comparison values.
-    if ((operator == 'not-in' || operator == kFieldFilterOpNotIn) &&
-        (value is! List || value.isEmpty || value.length > 10)) {
+  /// Validates Cloud Firestore's `NOT_IN` query limit: [value] must be a
+  /// non-empty [List] of at most 10 comparison values.
+  static void validateNotInValue(Object? value, [String? filterString]) {
+    if (value is! List || value.isEmpty || value.length > 10) {
       throw ArgumentError.value(
         value,
-        filterString ?? operator,
+        filterString ?? kFieldFilterOpNotIn,
         'not-in requires a non-empty List of at most 10 elements.',
       );
     }
@@ -510,7 +503,9 @@ class FirestoreService with FirestoreQueries {
       if (op == null) {
         throw ArgumentError("Invalid filter comparison in '$filterString'.");
       }
-      validateNotInOrFail(op, comparisonOject, filterString);
+      if (op == kFieldFilterOpNotIn) {
+        validateNotInValue(comparisonOject, filterString);
+      }
 
       final value = _getValueFromFilter(comparisonOject);
       filters.add(

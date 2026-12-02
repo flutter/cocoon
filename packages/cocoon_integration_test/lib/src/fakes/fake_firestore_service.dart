@@ -623,7 +623,9 @@ abstract base class _FakeInMemoryFirestoreService
   static void _validateFilterMap(Map<String, Object> filters) {
     for (final MapEntry(key: fieldAndOp, value: value) in filters.entries) {
       final [..., operator] = fieldAndOp.trim().split(' ');
-      FirestoreService.validateNotInOrFail(operator, value, fieldAndOp);
+      if (operator == 'not-in') {
+        FirestoreService.validateNotInValue(value, fieldAndOp);
+      }
     }
   }
 
