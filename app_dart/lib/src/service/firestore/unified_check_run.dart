@@ -627,7 +627,7 @@ final class UnifiedCheckRun {
       if (state.status == TaskStatus.waitingForBackfill) {
         status = state.status;
         valid = true;
-        // If job is in progress, we should update apropriate checks with start
+        // If job is in progress, we should update appropriate checks with start
         // time and their status to that [TaskStatus] only if the job is not
         // completed.
       } else if (state.status == TaskStatus.inProgress) {

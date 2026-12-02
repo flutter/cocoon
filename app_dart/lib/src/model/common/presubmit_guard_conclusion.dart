@@ -27,7 +27,7 @@ enum PresubmitGuardConclusionResult {
   ///
   /// * The Firestore document is missing.
   /// * The contents of the Firestore document are inconsistent.
-  /// * An unexpected error happend while trying to read from/write to Firestore.
+  /// * An unexpected error happened while trying to read from/write to Firestore.
   ///
   /// When this happens, it's best to stop the current transaction, report the
   /// error to the logs, and have someone investigate the issue.

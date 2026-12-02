@@ -21,7 +21,7 @@ import 'want_lgtm_flags.dart';
 
 part 'dynamic_config.g.dart';
 
-/// Flags for the service that can be updated dynamically with out a restart.
+/// Flags for the service that can be updated dynamically without a restart.
 ///
 /// Normally, this object is from [Config.flags], and is updated in the
 /// background automatically by [DynamicConfigUpdater], where the latest copy
@@ -63,7 +63,7 @@ final class DynamicConfig {
   @JsonKey()
   final CiYamlFlags ciYaml;
 
-  /// Whether to close the MQ guard right after LUCI presubmit compleated
+  /// Whether to close the MQ guard right after LUCI presubmit completed
   /// instead of doing that as part of the `check_run` GitHub event handling.
   @JsonKey()
   final bool closeMqGuardAfterPresubmit;

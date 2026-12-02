@@ -21,7 +21,7 @@ class ApproverService {
     return ApproverService(config);
   }
 
-  /// Get the auto approval accounts from the configuration is any are supplied.
+  /// Get the auto approval accounts from the configuration if any are supplied.
   Future<Set<String>> getAutoApprovalAccounts(
     github.RepositorySlug slug,
   ) async {

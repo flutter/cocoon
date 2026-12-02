@@ -7,11 +7,11 @@ import 'package:yaml/yaml.dart';
 import '../exception/configuration_exception.dart';
 
 /// The RepositoryConfiguration stores the pertinent information that autosubmit
-/// will need when submiting and validating pull requests for a particular
+/// will need when submitting and validating pull requests for a particular
 /// repository.
 class RepositoryConfiguration {
-  // Autosubmit configuration keys as found in the both the global and local
-  // yaml configuraiton files.
+  // Autosubmit configuration keys as found in both the global and local
+  // yaml configuration files.
   static const String allowConfigOverrideKey = 'allow_config_override';
   static const String defaultBranchKey = 'default_branch';
   static const String autoApprovalAccountsKey = 'auto_approval_accounts';

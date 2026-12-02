@@ -13,7 +13,7 @@ import 'mergeable.dart';
 import 'test_exemption.dart';
 import 'validation.dart';
 
-/// The [ValidationFilter] allows us to pick and choose and the validations to
+/// The [ValidationFilter] allows us to pick and choose the validations to
 /// run on a particular type of pull request.
 abstract class ValidationFilter {
   factory ValidationFilter({

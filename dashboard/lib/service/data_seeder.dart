@@ -916,7 +916,7 @@ Additionally, if the change to the default padding is intended to be global acro
     } else if (scenario == Scenario.redTree && commitIndex == 0) {
       status = TaskStatus.failed;
     } else {
-      // The [statusesProbability] list is an list of proportional
+      // The [statusesProbability] list is a list of proportional
       // weights to give each of the values in _statuses when randomly
       // determining the status. So e.g. if one is 150, another 50, and
       // the rest 0, then the first has a 75% chance of being picked,
@@ -1051,7 +1051,7 @@ Additionally, if the change to the default padding is intended to be global acro
     'packages': _commitsPackages,
   };
 
-  // These commits from from flutter/cocoon
+  // These commits are from flutter/cocoon
   static const List<String> _commitsCocoon = <String>[
     '2fd76f920a38e4384248173d05ee482d5aeaf4c5',
     '2d22b5e85f986f3fa2cf1bfaf085905c2182c270',
