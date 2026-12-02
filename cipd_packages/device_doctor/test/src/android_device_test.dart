@@ -578,7 +578,7 @@ void main() {
       processManager = MockProcessManager();
     });
 
-    test('returns success when adb power service is killed', () async {
+    test('returns success when adb server is killed', () async {
       process = FakeProcess(0);
       when(
         processManager.start(<Object>[

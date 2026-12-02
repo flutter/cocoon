@@ -21,26 +21,27 @@ const List<String> supportedOptions = <String>[
 const List<String> supportedDeviceOS = <String>['ios', 'android'];
 const String defaultOutputPath = '.output';
 
-/// These values will be initialized in `_checkArgs` function,
-/// and used in `main` function.
+/// These values are initialized from the parsed command-line arguments and
+/// used in the `main` function.
 String? _action;
 String? _deviceOS;
 File? _output;
 
 /// Manage `healthcheck`, `prepare, `recovery`, and `properties` for devices.
 ///
-/// For `healthcheck`, if no device is found or any health check fails an stderr will be logged,
-/// and an exception will be thrown.
+/// For `healthcheck`, the result of each health check is written as JSON to
+/// the output file (see `--output`). If no device is found, the
+/// `attached_device` check is reported as failed.
 ///
 /// For `recovery`, it will do cleanup, reboot, etc. to try bringing device back to a working state.
 ///
 /// For `prepare`, it will prepare the device before running tasks, like kill running processes, etc.
 ///
-/// For `properties`, it will return device properties/dimensions, like manufacture, base_buildid, etc.
+/// For `properties`, it will return device properties/dimensions, like product_brand, build_id, etc.
 ///
 /// Usage:
 /// ```
-/// dart main.dart --action <healthcheck|recovery> --deviceOS <android|ios>
+/// dart main.dart --action <healthcheck|prepare|recovery|properties> --device-os <android|ios>
 /// ```
 Future<void> main(List<String> args) async {
   final parser = ArgParser();
@@ -62,6 +63,7 @@ Future<void> main(List<String> args) async {
       allowed: supportedOptions,
       allowedHelp: {
         'healthcheck': 'Check device health status.',
+        'prepare': 'Prepare device before running tasks.',
         'recovery': 'Clean up and reboot device.',
         'properties': 'Return device properties/dimensions.',
       },
