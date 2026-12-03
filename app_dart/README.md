@@ -83,7 +83,7 @@ To update the Protocol Buffer generated code:
    ```
 
    (you can remove the `*.pbenum.dart` files too, except for protobuffers that actually define enums,
-   like `build_status_response.proto`)
+   like `scheduler.proto`)
 
 ### Generating cloud datastore indexes
 
@@ -103,7 +103,7 @@ $ gcloud datastore indexes create index.yaml
 dart run tool/local_server.dart
 ```
 
-If you see Serving requests at 0.0.0.0:8080 the dev server is working.
+If you see `Serving requests at http://localhost:8080/` the dev server is working.
 
 #### Using Docker
 
@@ -114,8 +114,8 @@ your path, then you can use the following commands to build, run, stop,
 and kill a local development instance.
 
 ```sh
-# Build the docker image
-$ docker build -t local .
+# Build the docker image (run from the repository root)
+$ docker build -t local -f Dockerfile.app_dart .
 
 # Start the local container, clearing the console buffer and tailing the logs
 $ container_id="$(docker run -d -p 8080:8080 local)" && \
