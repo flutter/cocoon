@@ -13,7 +13,8 @@ import 'package:cocoon_common/task_status.dart';
 /// 4. New (waitingForBackfill)
 /// 5. Cancelled
 /// 6. Skipped
-/// 7. Succeeded
+/// 7. Neutral
+/// 8. Succeeded
 int compareTasks(
   String nameA,
   TaskStatus statusA,

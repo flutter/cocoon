@@ -43,19 +43,24 @@ The GitHub workflow that checks this should upload the golden failures as annota
 to review. You can also verify locally with:
 
 ```shell
+# -b: BIND your folder instead of copying - this is how you get failures/ out.
+# --container-architecture linux/amd64: required for mac
 gh act \
-  -b \ # BIND your folder instead of copying - this is how you get failures/ out.
-  --container-architecture linux/amd64 \ # required for mac
+  -b \
+  --container-architecture linux/amd64 \
   --container-options="--tty" \
   --workflows ".github/workflows/dashboard_tests.yaml"
 ```
 
 To just accept the changes:
 ```shell
+# -b: BIND your folder instead of copying - this is how you get updates out.
+# --env UPDATE_GOLDENS=true: Use this to pass --update-goldens.
+# --container-architecture linux/amd64: required for mac
 gh act \
-  -b \ # BIND your folder instead of copying - this is how you get updates out.
-  --env UPDATE_GOLDENS=true \            # Use this to pass --update-goldens.
-  --container-architecture linux/amd64 \ # required for mac
+  -b \
+  --env UPDATE_GOLDENS=true \
+  --container-architecture linux/amd64 \
   --container-options="--tty" \
   --workflows ".github/workflows/dashboard_tests.yaml"
 ```

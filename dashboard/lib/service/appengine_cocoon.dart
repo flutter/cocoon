@@ -77,7 +77,7 @@ class AppEngineCocoonService implements CocoonService {
       queryParameters: queryParameters,
     );
 
-    /// This endpoint returns JSON [List<Agent>, List<CommitStatus>]
+    /// This endpoint returns JSON {"Commits": List<CommitStatus>}
     final response = await _client.get(getStatusUrl);
 
     if (response.statusCode != HttpStatus.ok) {
@@ -140,7 +140,8 @@ class AppEngineCocoonService implements CocoonService {
       queryParameters: queryParameters,
     );
 
-    /// This endpoint returns JSON {AnticipatedBuildStatus: [BuildStatus]}
+    /// This endpoint returns a JSON-encoded [BuildStatusResponse]:
+    /// {"buildStatus": "success"|"failure", "failingTasks": List<String>}
     final response = await _client.get(getBuildStatusUrl);
 
     if (response.statusCode != HttpStatus.ok) {
@@ -168,7 +169,7 @@ class AppEngineCocoonService implements CocoonService {
   Future<CocoonResponse<List<Branch>>> fetchFlutterBranches() async {
     final getBranchesUrl = apiEndpoint('/api/public/get-release-branches');
 
-    /// This endpoint returns JSON {"Branches": List<String>}
+    /// This endpoint returns JSON [{"reference": String, "channel": String}]
     final response = await _client.get(getBranchesUrl);
 
     if (response.statusCode != HttpStatus.ok) {

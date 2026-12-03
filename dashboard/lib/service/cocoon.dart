@@ -65,7 +65,7 @@ abstract class CocoonService {
     String? reason,
   });
 
-  /// Schedule the provided [task] to be re-run.
+  /// Schedule the task named [taskName] at [commitSha] to be re-run.
   Future<CocoonResponse<bool>> rerunTask({
     required String? idToken,
     required String taskName,
@@ -123,7 +123,7 @@ abstract class CocoonService {
 
   /// Updates the suppression status of a test.
   ///
-  /// [suppress] true means "suppress" (block tree), false means "unsuppress" (include test).
+  /// [suppress] true means "suppress" (unblock tree), false means "unsuppress" (include test).
   Future<CocoonResponse<void>> updateTestSuppression({
     required String idToken,
     required String repo,

@@ -29,7 +29,7 @@ class DataSeeder {
       return;
     }
 
-    // Use a fixed seed for reproducibility in tests, matching DevelopmentCocoonService
+    // Seed from [now] for reproducibility in tests
     now ??= DateTime.now();
     final random = math.Random(now.millisecondsSinceEpoch);
 
@@ -584,7 +584,6 @@ class DataSeeder {
       prCheckRuns.add(_createPrCheckRuns(guard));
     }
 
-    // Add some checks with multiple attempts for testing fetchPresubmitJobDetails
     _server.firestore.putDocuments(guards);
     _server.firestore.putDocuments(checks);
     _server.firestore.putDocuments(prCheckRuns);
@@ -847,7 +846,7 @@ Additionally, if the change to the default padding is intended to be global acro
 
     for (var index = 0; index < commitCount; index += 1) {
       final commitTimestamp = baseTimestamp - ((index + 1) * commitGap);
-      // Use the same random sequence as DevelopmentCocoonService
+      // Seed the per-commit random sequence from the commit timestamp
       final commitRandom = math.Random(commitTimestamp);
 
       // Generate a stable and unique SHA for each commit
@@ -933,7 +932,7 @@ Additionally, if the change to the default padding is intended to be global acro
           15
         else
           1,
-        if (taskIndex % 20 == 0) 30,
+        if (taskIndex % 20 == 0) 30 else 0, // TaskStatus.skipped
         1, // TaskStatus.cancelled
       ];
 

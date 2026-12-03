@@ -9,24 +9,22 @@ import '../logic/qualified_task.dart';
 
 import 'task_box.dart';
 
-/// Header icon for all [Task]s that map to the same [Task.stageName]
-/// and [Task.name].
+/// Header icon for all [Task]s that map to the same [QualifiedTask].
 ///
 /// Intended to be used in the first row of [TaskGrid]. Shows an
-/// icon based on [qualifiedTask.stage], defaulting to [Icons.help] if
+/// icon based on [QualifiedTask.task], defaulting to [Icons.help] if
 /// it can't be mapped. On tap, shows the task.
 class TaskIcon extends StatelessWidget {
   const TaskIcon({super.key, required this.qualifiedTask, this.onTap});
 
-  /// [Task] to get information from.
+  /// [QualifiedTask] to get information from.
   final QualifiedTask qualifiedTask;
 
   /// Callback when the icon is tapped.
   final void Function(BuildContext)? onTap;
 
-  /// A lookup table for matching [stageName] to [Image].
-  ///
-  /// [stageName] is based on the backend.
+  /// Returns the icon for [qualifiedTask], chosen by matching substrings of
+  /// its task name, and colored white when [brightness] is [Brightness.dark].
   Widget stageIconForBrightness(Brightness brightness) {
     // Pass this as the `color` for Image's that are black and white icons.
     // This only works in the CanvasKit implementation currently, not in DOM. If

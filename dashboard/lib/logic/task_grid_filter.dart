@@ -34,7 +34,7 @@ class TaskGridFilter extends FilterPropertySource {
   }
 
   /// Modifies this filter based on the values in the map. If the map is null, no changes are
-  /// made. All keys in the [valueMap] must match one of the field names of the filter properties.
+  /// made. Keys in the [valueMap] that match none of the filter property field names are ignored.
   void applyMap(Map<String, String>? valueMap) {
     if (valueMap != null) {
       for (final mapEntry in valueMap.entries) {
@@ -194,7 +194,7 @@ class TaskGridFilter extends FilterPropertySource {
   }
 
   /// Check the values in the [QualifiedTask] for compatibility with the
-  /// properties of this filter and return [true] iff the commit column should be displayed.
+  /// properties of this filter and return [true] iff the task column should be displayed.
   bool matchesTask(QualifiedTask qualifiedTask) {
     if (!_taskProperty.matches(qualifiedTask.task)) {
       return false;
@@ -244,7 +244,7 @@ class TaskGridFilter extends FilterPropertySource {
   /// filter.toMap(); // {"showAndroid": "false"}
   ///
   /// // Assume filter has showAndroid (default=true, current=true)
-  /// filter.toMap({"showAndroid": "false"}) // {}
+  /// filter.toMap(initialMap: {"showAndroid": "false"}); // {}
   /// ```
   Map<String, String> toMap({Map<String, String>? initialMap}) {
     final result = <String, String>{...?initialMap};

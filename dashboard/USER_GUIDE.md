@@ -16,7 +16,7 @@ currently not accepting new commits. Check on Discord [#tree-status](https://dis
 for discussion about tree closures.
 
 Tree closures occur when the latest results for a test have returned as
-failing. Logs are found by clicking a task box then clicking "view logs."
+failing. Logs are found by clicking a task box then clicking "OPEN LOG FOR BUILD".
 
 
 ### Why is a task stuck on "new task" status?
