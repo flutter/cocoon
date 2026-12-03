@@ -16,7 +16,7 @@ import '../model/google/token_info.dart';
 /// Handles fully validating a Firebase JWT (json web token).
 ///
 /// This class validates a JWT was signed correctly by maintaining a
-/// [JsonWebKeyStore] with the up to date public signing keys from Firestore.
+/// [JsonWebKeyStore] with the up to date public signing keys from Firebase.
 /// It then verifies the claims as required by
 /// https://firebase.google.com/docs/auth/admin/verify-id-tokens#verify_id_tokens_using_a_third-party_jwt_library
 interface class FirebaseJwtValidator {
@@ -143,10 +143,9 @@ interface class FirebaseJwtValidator {
     }
   }
 
-  /// Attempts to download PEMs from Firebase and return that json array as bytes.
+  /// Attempts to download PEMs from Firebase and return that json object as bytes.
   ///
-  /// The side effect of this running is the [_keyStore] is refreshed with the
-  /// new keys.
+  /// [maybeRefreshKeyStore] uses the (cached) result to rebuild [_keyStore].
   Future<Uint8List> _downloadPEMs() async {
     final response = await _client.get(
       Uri.parse(

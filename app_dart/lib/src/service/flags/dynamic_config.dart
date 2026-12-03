@@ -105,7 +105,7 @@ final class DynamicConfig {
     required this.wantLgtm,
   });
 
-  /// Creates [DynamicConfig] flags from a [json] object.
+  /// Creates [DynamicConfig] flags from the provided fields.
   ///
   /// Any omitted fields default to the values in [defaultInstance].
   factory DynamicConfig({

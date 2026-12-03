@@ -149,7 +149,7 @@ interface class Config extends DynamicallyUpdatedConfig {
     return defaultBranches[slug] ?? kDefaultBranchName;
   }
 
-  /// Memorystore subcache name to store [CocoonConfig] values in.
+  /// Memorystore subcache name to store [Config] values in.
   static const String configCacheName = 'config';
 
   /// Default properties when rerunning a prod build.

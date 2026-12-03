@@ -110,7 +110,7 @@ class BigQueryService {
   /// A [TabledataResource] with an authenticated client.
   TabledataResource get tabledata => _defaultTabledata;
 
-  /// Return the top [limit] number of current builder statistic.
+  /// Return the statistic of each builder over its latest [limit] builds.
   ///
   /// See getBuilderStatisticQuery to get the detail information about the table
   /// schema
@@ -179,7 +179,7 @@ class BigQueryService {
     return result;
   }
 
-  /// Return the list of current builder statistic.
+  /// Returns up to [limit] of the most recent build records for [builder].
   ///
   /// See getBuilderStatisticQuery to get the detail information about the table
   /// schema
