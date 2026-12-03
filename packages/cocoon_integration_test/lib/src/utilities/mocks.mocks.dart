@@ -5686,13 +5686,19 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
           as _i13.Future<void>);
 
   @override
-  _i13.Future<void> processWorkflowJob(_i36.WorkflowJobEvent? event) =>
+  _i13.Future<_i39.ProcessCheckRunResult> processWorkflowJob(
+    _i36.WorkflowJobEvent? event,
+  ) =>
       (super.noSuchMethod(
             Invocation.method(#processWorkflowJob, [event]),
-            returnValue: _i13.Future<void>.value(),
-            returnValueForMissingStub: _i13.Future<void>.value(),
+            returnValue: _i13.Future<_i39.ProcessCheckRunResult>.value(
+              _i19.dummyValue<_i39.ProcessCheckRunResult>(
+                this,
+                Invocation.method(#processWorkflowJob, [event]),
+              ),
+            ),
           )
-          as _i13.Future<void>);
+          as _i13.Future<_i39.ProcessCheckRunResult>);
 
   @override
   _i13.Future<List<_i27.Target>> getMergeGroupTargetsForStage(

@@ -36,6 +36,7 @@ import '../../service/scheduler/process_check_run_result.dart';
 // breakages across Cocoon.
 final class GithubWebhookSubscription extends SubscriptionHandler {
   static const _estimatedGitOnBorgMaximumSyncDuration = Duration(minutes: 15);
+  static const _maxWorkflowJobRetryDuration = Duration(minutes: 15);
 
   /// Creates a subscription for processing GitHub webhooks.
   GithubWebhookSubscription({
@@ -129,22 +130,50 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
           await commitService.handleCreateGithubRequest(createEvent);
         }
       case 'workflow_job':
-        try {
-          final job = workflow_job.WorkflowJobEvent.fromJson(
-            json.decode(webhook.payload) as Map<String, Object?>,
-          );
-          log.debug('workflow_job: $job');
-          await scheduler.processWorkflowJob(job);
-        } catch (e, s) {
-          log.warn(
-            'Failed to parse workflow_job event: ${webhook.payload}',
-            e,
-            s,
-          );
-        }
+        final result = await _handleWorkflowJob(
+          webhook.payload,
+          messagePublishedOn: DateTime.tryParse(message.publishTime ?? ''),
+        );
+        return result.toResponse();
     }
 
     return Response.emptyOk;
+  }
+
+  /// Handles a GitHub `workflow_job` webhook, returning HTTP 503 for retriable
+  /// results within [_maxWorkflowJobRetryDuration] and intentionally ACKing
+  /// (HTTP 200 + warning) once expired or when `publishTime` is missing.
+  @useResult
+  Future<ProcessCheckRunResult> _handleWorkflowJob(
+    String rawRequest, {
+    required DateTime? messagePublishedOn,
+  }) async {
+    final workflow_job.WorkflowJobEvent job;
+    try {
+      job = workflow_job.WorkflowJobEvent.fromJson(
+        json.decode(rawRequest) as Map<String, Object?>,
+      );
+    } catch (e, s) {
+      log.warn('Failed to parse workflow_job event: $rawRequest', e, s);
+      return const ProcessCheckRunResult.success();
+    }
+
+    log.debug('workflow_job: $job');
+    final result = await scheduler.processWorkflowJob(job);
+    if (result case RetrySoonErrorResult(message: final retryMessage)) {
+      if (messagePublishedOn == null) {
+        log.warn(
+          '$retryMessage (missing or unparseable publishTime; not retrying)',
+        );
+        return const ProcessCheckRunResult.success();
+      }
+      final duration = _now().difference(messagePublishedOn);
+      if (duration >= _maxWorkflowJobRetryDuration) {
+        log.warn('$retryMessage (exceeded retry window after $duration)');
+        return const ProcessCheckRunResult.success();
+      }
+    }
+    return result;
   }
 
   /// Handles a GitHub webhook with the event type "pull_request".
