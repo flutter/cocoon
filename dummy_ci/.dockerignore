@@ -1,0 +1,6 @@
+.dart_tool/
+build/
+test/
+tool/
+README.md
+.DS_Store
