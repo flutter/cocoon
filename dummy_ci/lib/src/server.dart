@@ -11,6 +11,11 @@ import 'package:meta/meta.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
+import 'cache/ttl_cache.dart';
+import 'config/dummy_ci_config.dart';
+import 'handlers/jwks_handler.dart';
+import 'service/cloud_kms_service.dart';
+
 /// Minimal blank HTML document served at `GET /`.
 @visibleForTesting
 const String kBlankRootHtml =
@@ -18,10 +23,22 @@ const String kBlankRootHtml =
     '<title>Dummy CI</title></head><body></body></html>';
 
 /// Creates the root Shelf [Handler] for the `dummy_ci` Cloud Run service.
-Handler createDummyCiHandler({String? projectId}) {
+Handler createDummyCiHandler({
+  required DummyCiConfig config,
+  required CloudKmsService cloudKms,
+  String? projectId,
+  Clock? clock,
+}) {
+  final jwksHandler = JwksHandler(
+    config: config,
+    cloudKms: cloudKms,
+    clock: clock,
+  );
+
   final router = Router()
     ..get('/', _handleRoot)
-    ..get('/healthz', _handleHealthz);
+    ..get('/healthz', _handleHealthz)
+    ..get('/api/v1/jwks', jwksHandler.call);
 
   return const Pipeline()
       .addMiddleware(createLoggingMiddleware(projectId: projectId))
