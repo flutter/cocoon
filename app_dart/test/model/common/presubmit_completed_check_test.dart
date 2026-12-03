@@ -17,7 +17,7 @@ import 'package:test/test.dart';
 void main() {
   useTestLoggerPerTest();
 
-  group('PresubmitCompletedCheck', () {
+  group('PresubmitCompletedJob', () {
     const sha = 'abc';
     final slug = RepositorySlug('flutter', 'flutter');
 
