@@ -25,8 +25,7 @@ void main(List<String> arguments) async {
     ..addOption(
       'repo',
       abbr: 'r',
-      help:
-          'The repository slug or name (e.g., flutter/flutter or flutter/packages)',
+      help: 'The repository slug (e.g., flutter/flutter or flutter/packages)',
     )
     ..addMultiOption(
       'required-tests',
@@ -37,9 +36,8 @@ void main(List<String> arguments) async {
     ..addOption(
       'wait-interval',
       abbr: 'i',
-      defaultsTo: '60',
       help:
-          'Time in seconds between polling checks (clamped to a range of 30 to 600 seconds)',
+          'Time in seconds between polling checks (clamped to a range of 30 to 600 seconds; defaults to 60)',
     )
     ..addFlag(
       'help',

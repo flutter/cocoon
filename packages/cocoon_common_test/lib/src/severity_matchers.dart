@@ -35,7 +35,7 @@ final atLeastError = atLeastSeverity(Severity.error);
 
 /// Returns a matcher that matches a severity of at _most_ [severity].
 ///
-/// `atLeastSeverity(Severity.warning)` would match [Severity.warning] and
+/// `atMostSeverity(Severity.warning)` would match [Severity.warning] and
 /// [Severity.info], but not [Severity.error].
 ///
 /// The inverse of this matcher is [atLeastSeverity].
@@ -81,7 +81,7 @@ final class _CompareSeverity extends Matcher {
     if (item is! Severity) {
       return false;
     }
-    return switch (_baseline.compareTo(item)) {
+    return switch (item.compareTo(_baseline)) {
       > 0 => _compareAtLeast,
       < 0 => !_compareAtLeast,
       _ => true,

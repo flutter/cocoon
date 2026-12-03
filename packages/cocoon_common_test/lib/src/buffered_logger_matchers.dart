@@ -16,7 +16,7 @@ import 'severity_matchers.dart';
 /// ```dart
 /// // Has a single log message with a specific message:
 /// bufferedLoggerOf(equals([
-///   logThat(equals('A big bad thing happened!'))
+///   logThat(message: equals('A big bad thing happened!'))
 /// ]))
 /// ```
 ///
@@ -25,7 +25,7 @@ import 'severity_matchers.dart';
 /// ```dart
 /// // Has at least one log message containing the phrase 'DATABASE'
 /// bufferedLoggerOf(contains(
-///   logThat(contains('DATABASE'))
+///   logThat(message: contains('DATABASE'))
 /// ))
 /// ```
 Matcher bufferedLoggerOf(Matcher that) => _BufferedLoggerOf(that);
