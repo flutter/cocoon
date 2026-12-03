@@ -14,10 +14,13 @@ It is hosted on Google Cloud Run in GCP project `flutter-dashboard-dev`
 
 ## Local Development
 
+Run the local development server with in-memory fakes (no GCP credentials
+required):
+
 ```bash
 cd dummy_ci
 dart pub get
-PORT=8080 dart run bin/server.dart
+PORT=8080 dart run tool/local_server.dart
 ```
 
 Verify the server is running:
@@ -25,6 +28,7 @@ Verify the server is running:
 ```bash
 curl -i http://localhost:8080/
 curl -i http://localhost:8080/healthz
+curl -i http://localhost:8080/api/v1/jwks
 ```
 
 Run checks and tests:
