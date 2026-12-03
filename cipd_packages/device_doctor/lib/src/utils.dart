@@ -144,7 +144,7 @@ Iterable<String> grep(Pattern pattern, {required String? from}) {
   });
 }
 
-/// Write [results] to [filePath].
+/// Write [results] to [file].
 void writeToFile(String results, File file) {
   if (file.existsSync()) {
     try {
@@ -161,7 +161,7 @@ void writeToFile(String results, File file) {
 
 /// Return Mac binary path.
 ///
-/// For M1 bots, binaries like `ideviceinstaller` are installed under `kM1BrewBinPath`,
+/// For M1 bots, binaries like `ideviceinstaller` are installed under `kM1BrewBinPaths`,
 /// where they are not visible in `$PATH` by default.
 Future<String> getMacBinaryPath(
   String name, {

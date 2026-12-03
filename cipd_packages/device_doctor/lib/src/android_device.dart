@@ -147,7 +147,7 @@ class AndroidDeviceDiscovery implements DeviceDiscovery {
     return results;
   }
 
-  /// Checks and returns the device properties, like manufacturer, base_buildid, etc.
+  /// Checks and returns the device properties, like product_brand, build_id, etc.
   ///
   /// It supports multiple devices, but here we are assuming only one device is attached.
   @override
@@ -249,8 +249,8 @@ class AndroidDeviceDiscovery implements DeviceDiscovery {
   @visibleForTesting
   /// The health check for Android device screen on.
   ///
-  /// An Android device screen is on when both `mHoldingWakeLockSuspendBlocker` and
-  /// `mHoldingDisplaySuspendBlocker` are true.
+  /// An Android device screen is on when `mHoldingDisplaySuspendBlocker` is
+  /// true.
   Future<HealthCheckResult> screenOnCheck({
     ProcessManager? processManager,
   }) async {
@@ -353,7 +353,7 @@ class AndroidDeviceDiscovery implements DeviceDiscovery {
         'system',
         'accelerometer_rotation',
       ], processManager: processManager);
-      // The output of `screensaver_enabled` is `0` when screensaver mode is off.
+      // The output of `accelerometer_rotation` is `0` when screen rotation is off.
       if (result == '0') {
         healthCheckResult = HealthCheckResult.success(kScreenRotationCheckKey);
       } else {
@@ -434,7 +434,7 @@ class AndroidDeviceDiscovery implements DeviceDiscovery {
       }
     } on BuildFailedException catch (error) {
       healthCheckResult = HealthCheckResult.failure(
-        kScreenSaverCheckKey,
+        kBatteryLevelCheckKey,
         error.toString(),
       );
     }
@@ -513,7 +513,7 @@ class AndroidDevice implements Device {
     }
     final packages = <String>[];
 
-    // Listen to the stdout and stderr streams
+    // Collect the package names from the command output.
     const LineSplitter().convert(result.stdout as String).forEach((data) {
       final packageMatch = RegExp(r'package:(.+)$').firstMatch(data);
       if (packageMatch != null) {
@@ -530,7 +530,7 @@ class AndroidDevice implements Device {
         print('STDERR: ${r.stderr}');
         print('STDOUT: ${r.stdout}');
       } else {
-        print('Uninstalling package $p : STDOUT(${r.stdout})');
+        print('Clearing package $p : STDOUT(${r.stdout})');
       }
     }
   }
@@ -549,7 +549,7 @@ class AndroidDevice implements Device {
     }
     final packages = <String>[];
 
-    // Listen to the stdout and stderr streams
+    // Collect the package names from the command output.
     const LineSplitter().convert(result.stdout as String).forEach((data) {
       final packageMatch = RegExp(r'package:(.+)$').firstMatch(data);
       if (packageMatch != null) {
@@ -624,7 +624,7 @@ class AndroidDevice implements Device {
       processManager: processManager,
     );
 
-    // Skip uninstalling process when no device is available or no application exists.
+    // Skip killing processes when no device is available or none are running.
     if (result == 'adb: no devices/emulators found' || result.isEmpty) {
       stdout.write('no process is running');
       return true;
@@ -652,7 +652,7 @@ class AndroidDevice implements Device {
         stdout.write('adb stop process: $process');
       }
     } on BuildFailedException catch (error) {
-      stderr.write('uninstall applications fails: $error');
+      stderr.write('kill processes fails: $error');
       return false;
     }
     return true;

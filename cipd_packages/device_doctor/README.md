@@ -57,7 +57,7 @@ cipd create -in build                   \
 `device_doctor` is the executable binary, and can be called
 
 ```bash
-/path/to/device_doctor --action <healthcheck|recovery|properties> --device-os <android|ios>
+/path/to/device_doctor --action <healthcheck|prepare|recovery|properties> --device-os <android|ios>
 ```
 
 Use `/path/to/device_doctor --help` to learn more.
