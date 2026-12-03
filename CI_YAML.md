@@ -26,7 +26,7 @@ enabled_branches:
 platform_properties:
   linux:
     properties:
-      # os will be inherited by all Linux targets, but it can be overrided at the target level
+      # os will be inherited by all Linux targets, but it can be overridden at the target level
       os: Linux
 
 targets:
@@ -207,7 +207,7 @@ clobber: "true"
     <td>config_name</td>
     <td>The config name of the targets. It is used for <a href="https://flutter.googlesource.com/recipes/+/refs/heads/main/recipes/engine_v2">`Engine V2 recipes`</a>,
 and is a one-on-one map to the config files located under <a href="https://github.com/flutter/engine/tree/main/ci/builders">`ci/builders`</a>. This is
-not needed for targets using none `Engine V2 recipes`.
+not needed for targets using non-`Engine V2 recipes`.
     </td>
     <td>N/A</td>
     <td>string</td>
@@ -353,8 +353,8 @@ gclient_variables: >-
 ``` yaml
 ignore_cache_paths: >-
   [
-    "buibuilder/src/flutter/prebuilts/SDKs",
-    "builder/src/flutter/prebuilts/Library"lder"
+    "builder/src/flutter/prebuilts/SDKs",
+    "builder/src/flutter/prebuilts/Library"
   ]
 ```
 </td>
@@ -491,9 +491,9 @@ test_timeout_secs: "2700"
         properties:
           build_host: "true"
           dependencies: >-
-          [
-              {"dependency": "open_jdk", "version": "11"}
-          ]
+            [
+                {"dependency": "open_jdk", "version": "11"}
+            ]
         timeout: 60
       ```
     - Send PR, wait for the checks to go green (**the change takes effect on both presubmit and postsubmit as cocoon scheduling**
@@ -505,7 +505,7 @@ test_timeout_secs: "2700"
    3. Local LUCI runs need to wait
    4. Package cache needs to wait for roll out
 
-**Note:** updates on other entries except `properties` will not take effect immediately. Ths PR needs
+**Note:** updates on other entries except `properties` will not take effect immediately. This PR needs
 to be landed first to wait for changes propagated in infrastructure.
 
 #### Update target platform
@@ -549,7 +549,7 @@ Add a new config:
 After validating the new target passes, lands the clean up change by removing the config of old target
 `Linux_android web_size__compile_test` and removing the `bringup: true` for the new target.
 
-Note: this change may affect benchmark metrics. Notify the metrics sherrif to monitor potential regression.
+Note: this change may affect benchmark metrics. Notify the metrics sheriff to monitor potential regression.
 
 ### External Tests
 

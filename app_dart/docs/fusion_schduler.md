@@ -26,7 +26,7 @@ note over cocoon: pubsub loop here
 cocoon ->> cocoon: cancel presubmits
 cocoon ->> github: createCheckRun('ci.yaml validation')
 
-cocoon ->> cocoon: getPresubmitTargets('/.ci/yaml')
+cocoon ->> cocoon: getPresubmitTargets('/.ci.yaml')
 cocoon ->> cocoon: getTriggerList([targets], [filters?])
 cocoon ->> luci: scheduleTryBuilds(filteredTargets)
 
@@ -64,7 +64,7 @@ cocoon ->> cocoon: cancel presubmits
 cocoon ->> github: createCheckRun('ci.yaml validation')
 
 alt is engine build
-cocoon ->> cocoon: getEngineBuilds('/engine/src/flutter/.ci/yaml')
+cocoon ->> cocoon: getEngineBuilds('/engine/src/flutter/.ci.yaml')
 cocoon ->> github: createCheckRun('engine sentinel')
 cocoon ->> luci: scheduleTryBuilds(engineBuilds)
 deactivate cocoon
@@ -80,7 +80,7 @@ end
 cocoon -->> github: githubChecksService.allCheckRuns()
 alt all completed successful
     cocoon ->> github: updateCheckRun('engine sentinel', success)
-    cocoon ->> cocoon: getPresubmitTargets('/.ci/yaml') &&<br/> getPresubmitTargets('/engine/src/flutter/.ci/yaml')
+    cocoon ->> cocoon: getPresubmitTargets('/.ci.yaml') &&<br/> getPresubmitTargets('/engine/src/flutter/.ci.yaml')
     cocoon ->> cocoon: getTriggerList([targets], [filters?])
     cocoon ->> luci: scheduleTryBuilds(filteredTargets - engineBuilds)
 
