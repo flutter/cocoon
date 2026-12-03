@@ -322,6 +322,7 @@ void main() {
   test(
     'In merge queue, build not rescheduled if ci.yaml fails validation.',
     () async {
+      ciYamlFetcher.failCiYamlValidation = true;
       when(
         mockGithubChecksService.updateCheckStatus(
           build: anyNamed('build'),

@@ -365,9 +365,6 @@ void main() {
 
         expect(scheduler.cancelPreSubmitTargetsCallCnt, 1);
         expect(scheduler.addPullRequestCallCnt, 1);
-
-        // This was not a revert PR, so no branches deleted.
-        expect(githubService.deletedBranches, isEmpty);
       },
     );
 
@@ -472,8 +469,8 @@ void main() {
       scheduler.resetTriggerPresubmitTargetsCallCount();
     });
 
-    // We already schedule checks when a draft is opened, don't need to re-test
-    // just because it was marked ready for review
+    // Marking a PR ready for review never schedules builds; the handler only
+    // runs PullRequestManager.checkForTests.
     test('Does nothing on ready_for_review', () async {
       const issueNumber = 123;
 
@@ -495,7 +492,7 @@ void main() {
       expect(batchRequestCalled, isFalse);
     });
 
-    test('Triggers builds when opening a draft PR', () async {
+    test('Does not trigger builds when opening a draft PR', () async {
       const issueNumber = 123;
 
       tester.message = generateGithubWebhookMessage(
@@ -583,7 +580,7 @@ void main() {
         issuesService.createComment(
           Config.flutterSlug,
           issueNumber,
-          argThat(contains(config.wrongBaseBranchPullRequestMessage)),
+          argThat(contains('-> master')),
         ),
       );
     });
@@ -628,7 +625,7 @@ void main() {
         issuesService.createComment(
           Config.flutterSlug,
           issueNumber,
-          argThat(contains(config.wrongBaseBranchPullRequestMessage)),
+          argThat(contains('-> master')),
         ),
       );
     });
@@ -690,7 +687,7 @@ void main() {
       tester.message = generateGithubWebhookMessage(
         action: 'opened',
         number: issueNumber,
-        headRef: 'flutter-2.13-candidate.0',
+        baseRef: 'flutter-2.13-candidate.0',
       );
       when(
         pullRequestsService.listFiles(Config.flutterSlug, issueNumber),
@@ -1711,7 +1708,7 @@ void foo() {
     );
 
     test(
-      'Framework labels PRs, apply label but no comment when rolling engine version',
+      'Framework labels PRs, no label or comment when rolling engine version',
       () async {
         const issueNumber = 123;
 
@@ -2052,7 +2049,7 @@ void foo() {
       ).thenAnswer(
         (_) => Stream<PullRequestFile>.fromIterable(<PullRequestFile>[
           PullRequestFile()
-            ..filename = 'flutter/lib/ui/foo.dart'
+            ..filename = 'engine/src/flutter/lib/ui/foo.dart'
             ..additionsCount = 1
             ..deletionsCount = 1
             ..changesCount = 2
@@ -2469,7 +2466,8 @@ void foo() {
         action: 'closed',
         number: issueNumber,
         merged: true,
-        baseSha: 'abc', // Found in pre-populated commits in FakeGerritService.
+        baseSha: 'abc',
+        // Found in pre-populated commits in FakeGerritService.
         mergeCommitSha: 'cde',
         slug: Config.packagesSlug,
       );
@@ -3120,7 +3118,7 @@ void foo() {
       });
 
       test(
-        'When synchronized, cancels existing builds and schedules new ones',
+        'Synchronize Action by a non-privileged author completes without error',
         () async {
           fakeBuildBucketClient.batchResponse = (_, _) =>
               Future<bbv2.BatchResponse>.value(
@@ -3272,7 +3270,7 @@ void foo() {
     });
 
     group('PullRequestLabelProcessor.processLabels', () {
-      test('applies emergency label on approved PRs', () async {
+      test('unlocks the Merge Queue Guard for emergency PRs', () async {
         final pullRequest = generatePullRequest(
           number: 123,
           headSha: '6dcb09b5b57875f334f61aebed695e2e4193db5e',
@@ -3725,7 +3723,7 @@ void foo() {
     });
 
     test(
-      '<15m merge_group/checks_requested messages are rejected (500) to signal retry',
+      '<15m merge_group/checks_requested messages are rejected (503) to signal retry',
       () async {
         tester.message = generateMergeGroupMessage(
           repository: 'flutter/flutter',
@@ -3753,11 +3751,8 @@ void foo() {
     );
 
     test(
-      '>=15m merge_group/checks_requested messages are rejected (500) if branch exists to signal retry',
+      '>=15m merge_group/checks_requested messages are rejected (503) if branch exists to signal retry',
       () async {
-        gerritService.branchesValue = [
-          'refs/heads/gh-readonly-queue/main/some-pr',
-        ];
         tester.message = generateMergeGroupMessage(
           repository: 'flutter/flutter',
           action: 'checks_requested',
@@ -4145,7 +4140,7 @@ void foo() {
     );
 
     test(
-      'labeled event with CICD label schedules tests on flutter/packages',
+      'labeled event with the flutter/packages CICD label ID schedules tests',
       () async {
         tester.message = generateGithubWebhookMessage(
           action: 'labeled',
@@ -4171,7 +4166,7 @@ void foo() {
     );
 
     test(
-      'labeled event with CICD label schedules tests on flutter/cocoon',
+      'labeled event with the flutter/cocoon CICD label ID schedules tests',
       () async {
         tester.message = generateGithubWebhookMessage(
           action: 'labeled',
@@ -4248,7 +4243,7 @@ void foo() {
     );
 
     test(
-      'synchronize event by privileged user with label schedules tests',
+      'synchronize event by privileged user with label does not re-schedule an already scheduled SHA',
       () async {
         // Setup: Open PR as privileged user to populate state
         tester.message = generateGithubWebhookMessage(

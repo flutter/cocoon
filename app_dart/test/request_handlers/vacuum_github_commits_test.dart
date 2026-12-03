@@ -156,5 +156,18 @@ void main() {
         hasLength(config.supportedRepos.length),
       ),
     );
+    expect(
+      firestore,
+      existsInStorage(fs.Commit.metadata, [
+        isCommit
+            .hasRepositoryPath('flutter/flutter')
+            .hasBranch('master')
+            .hasSha('1')
+            .hasCreateTimestamp(1)
+            .hasAuthor('Username')
+            .hasAvatar('http://example.org/avatar.jpg')
+            .hasMessage('commit message'),
+      ]),
+    );
   });
 }

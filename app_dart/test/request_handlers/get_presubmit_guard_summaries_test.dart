@@ -72,7 +72,7 @@ void main() {
     final slug = RepositorySlug('flutter', 'flutter');
     const prNum = 123;
 
-    // SHA1: Two stages, both succeeded.
+    // SHA1: Two guards, both succeeded.
     final guard1a = generatePresubmitGuard(
       slug: slug,
       prNum: prNum,
@@ -91,7 +91,7 @@ void main() {
       jobs: {'test2': TaskStatus.succeeded},
     );
 
-    // SHA2: One stage, failed.
+    // SHA2: One guard, failed.
     final guard2 = generatePresubmitGuard(
       slug: slug,
       prNum: prNum,

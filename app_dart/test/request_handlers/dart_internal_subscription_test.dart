@@ -166,7 +166,7 @@ void main() {
     );
   });
 
-  test('updates an existing task waiting for a build number', () async {
+  test('updates an in-progress task with the same build number', () async {
     // Insert into Firestore:
     firestore.putDocument(
       generateFirestoreTask(
