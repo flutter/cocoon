@@ -11,7 +11,7 @@
     *   **Cloud Build:** CI/CD for deploying Cocoon services.
     *   **Pub/Sub:** Messaging for decoupling GitHub webhooks and LUCI build updates.
     *   **Secret Manager:** Management of sensitive keys (GitHub tokens, webhook secrets).
-    *   **Memorystore (Redis):** Caching layer using `package:neat_cache`.
+    *   **Memorystore (Redis):** Caching layer using `package:redis`.
 
 ## Data Storage & Analytics
 *   **Cloud Firestore:** Primary NoSQL database for tracking commits, tasks, and tree status.

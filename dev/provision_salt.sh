@@ -13,7 +13,7 @@ LINUX_SALT_CLIENT_PATH="$HOME/salt-client"
 SALT_VERSION='3006.9'
 
 # Installs salt minion.
-# Pins the version to 2019.2.0 and Python 2 to be compatible with Fuchsia salt master.
+# Pins the version to $SALT_VERSION to be compatible with Fuchsia salt master.
 function install_salt() {
   OS="$(uname)"
   if [[ "$OS" == 'Darwin' ]]; then
