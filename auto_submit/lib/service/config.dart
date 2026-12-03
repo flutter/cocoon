@@ -57,7 +57,7 @@ class Config {
   static const String flutter = 'flutter';
   static const String flutterGcpProjectId = 'flutter-dashboard';
 
-  // List of environment variable keys related to the Github app authentication.
+  // Names of the secrets that are read from the Secret Manager.
   static const String kGithubKey = 'AUTO_SUBMIT_GITHUB_KEY_PEM';
   static const String kGithubAppId = 'AUTO_SUBMIT_GITHUB_APP_ID';
   static const String kWebHookKey = 'AUTO_SUBMIT_WEBHOOK_TOKEN';

@@ -161,6 +161,7 @@ class GithubService {
     final pullRequestStream = github.pullRequests.list(
       slug,
       pages: pages,
+      base: base,
       direction: direction,
       head: head,
       sort: sort,

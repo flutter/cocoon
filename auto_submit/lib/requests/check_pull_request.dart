@@ -131,7 +131,7 @@ class CheckPullRequest extends CheckRequest {
     String pubSubSubscription,
   ) async {
     final crumb =
-        '$CheckPullRequest(${pullRequest.repo?.fullName}/${pullRequest.number})';
+        '$CheckPullRequest(${pullRequest.base?.repo?.fullName}/${pullRequest.number})';
     log.info('$crumb: Processing PR: ${pullRequest.toJson()}');
 
     try {
@@ -153,7 +153,7 @@ class CheckPullRequest extends CheckRequest {
       log.error(
         '''$crumb: failed to process message.
 
-Pull request: https://github.com/${pullRequest.repo?.fullName}/${pullRequest.number}
+Pull request: https://github.com/${pullRequest.base?.repo?.fullName}/pull/${pullRequest.number}
 Parsed pull request: ${pullRequest.toJson()}
 ''',
         e,

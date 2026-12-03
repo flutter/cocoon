@@ -61,7 +61,7 @@ class CiSuccessful extends Validation {
       // Only validate tree status where base branch is the default branch.
       if (!isTreeStatusReporting(slug, prNumber, statuses)) {
         log.warn(
-          'Statuses were not ready for ${slug.fullName}/$prNumber, sha: $commit.',
+          'Statuses were not ready for ${slug.fullName}/$prNumber, sha: ${commit.oid}.',
         );
         return ValidationResult(
           false,
@@ -306,10 +306,10 @@ class CiSuccessful extends Validation {
         0;
   }
 
-  /// Perform stale check only on Engine related rolled PRs.
+  /// Perform stale check only on Engine to Framework rolled PRs.
   ///
-  /// This includes those rolled PRs from upstream to Engine repo and those
-  /// rolled PRs from Engine to Framework.
+  /// These are the PRs opened by `engine-flutter-autoroll` against
+  /// flutter/flutter.
   bool supportStale(Author author, github.RepositorySlug slug) {
     return isEngineToFrameworkRoller(author, slug);
   }

@@ -246,7 +246,7 @@ void main() {
               logThat(
                 message: stringContainsInOrder([
                   'CheckPullRequest(flutter/cocoon/0): failed to process message.',
-                  'Pull request: https://github.com/flutter/cocoon/0',
+                  'Pull request: https://github.com/flutter/cocoon/pull/0',
                 ]),
                 severity: equals(Severity.error),
                 error: isA<Error>().having(
@@ -268,12 +268,12 @@ void main() {
       final pullRequest1 = generatePullRequest(
         prNumber: 0,
         repoName: cocoonRepo,
-        state: 'close',
+        state: 'closed',
       );
       githubService.pullRequestData = pullRequest1;
       when(
         pullRequests.get(any, any),
-      ).thenAnswer((_) async => PullRequest(number: 0, state: 'close'));
+      ).thenAnswer((_) async => PullRequest(number: 0, state: 'closed'));
       for (var i = 0; i < 2; i++) {
         unawaited(pubsub.publish('auto-submit-queue-sub', pullRequest1));
       }
@@ -329,10 +329,6 @@ void main() {
           message: 'Pull request merged successfully',
         ),
       );
-
-      final expectedMergeRequestMap = <int, RepositorySlug>{};
-      expectedMergeRequestMap[0] = RepositorySlug('flutter', 'flutter');
-      expectedMergeRequestMap[1] = RepositorySlug('flutter', cocoonRepo);
 
       // this is the test.
       await checkPullRequest.get();
@@ -743,7 +739,7 @@ void main() {
         author: 'some_rando',
       );
       githubService.pullRequestData = pullRequest;
-      // 'octocat' is the pr author from generatePullRequest calls.
+      // 'some_rando' is both the pr author and the only reviewer.
       githubService.isTeamMemberMockMap['some_rando'] = true;
       unawaited(pubsub.publish(testTopic, pullRequest));
       checkPullRequest = CheckPullRequest(
@@ -769,7 +765,7 @@ void main() {
       await checkPullRequest.get();
       expectedOptions.add(flutterOption);
       verifyQueries(expectedOptions);
-      // Re-add to queue to poll for reviews
+      // The message is not acked, so it stays in the queue to be retried.
       assert(pubsub.messagesQueue.isNotEmpty);
     });
 
