@@ -29,6 +29,15 @@ void main() {
     expect(writes[0].currentDocument!.exists, false);
   });
 
+  test('kFieldMapRegExp parses every operator in kRelationMapping', () {
+    for (final operator in kRelationMapping.keys) {
+      final match = kFieldMapRegExp.firstMatch('field $operator');
+      expect(match, isNotNull, reason: 'No match for "$operator"');
+      expect(match!.group(1), 'field');
+      expect(match.group(2), operator);
+    }
+  });
+
   group('CommitAndTasks', () {
     test('withMostRecentTaskOnly returns the largest currentAttempt', () {
       final commit = CommitAndTasks(generateFirestoreCommit(1).toRef(), [
