@@ -43,5 +43,5 @@ class FailedJobsForRerun {
 
   @override
   String toString() =>
-      'FailedChecksForRerun("$dashboardChecks", "$stage", "$jobRetries")';
+      'FailedJobsForRerun("$dashboardChecks", "$stage", "$jobRetries")';
 }

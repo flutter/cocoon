@@ -69,7 +69,7 @@ void main() {
 
   group('Validate un-pinned version operation.', () {
     void validateUnPinnedVersion(String input) {
-      test('$input -> returns normally', () {
+      test('$input -> throws', () {
         expect(
           () => DependencyValidator.hasVersion(dependencyJsonString: input),
           throwsException,
@@ -88,10 +88,10 @@ void main() {
     test('filter bringup targets on release branches', () {
       final ciYaml = CiYamlSet(
         slug: Config.flutterSlug,
-        branch: Config.defaultBranch(Config.flutterSlug),
+        branch: 'flutter-2.4-candidate.3',
         yamls: {
           CiType.any: pb.SchedulerConfig(
-            enabledBranches: [Config.defaultBranch(Config.flutterSlug)],
+            enabledBranches: ['flutter-2.4-candidate.3'],
             targets: [
               pb.Target(name: 'Linux A'),
               pb.Target(
@@ -103,7 +103,7 @@ void main() {
         },
       );
       final targets = ciYaml.postsubmitTargets();
-      expect(targets.map((target) => target.name), containsAll(['Linux A']));
+      expect(targets.map((target) => target.name), ['Linux A']);
     });
 
     // Regression test for https://github.com/flutter/flutter/issues/169370.
@@ -176,7 +176,7 @@ void main() {
         final initialTargetNames = initialTargets
             .map((Target target) => target.name)
             .toList();
-        expect(initialTargetNames, containsAll(<String>['Linux A']));
+        expect(initialTargetNames, <String>['Linux A']);
       });
 
       test('handles github merge queue branch', () {
@@ -210,7 +210,7 @@ void main() {
         final initialTargetNames = initialTargets
             .map((Target target) => target.name)
             .toList();
-        expect(initialTargetNames, containsAll(<String>['Linux A']));
+        expect(initialTargetNames, <String>['Linux A']);
       });
 
       test('filter release_build targets from release candidate branches', () {
@@ -273,7 +273,7 @@ void main() {
         final initialTargetNames = initialTargets
             .map((target) => target.name)
             .toList();
-        expect(initialTargetNames, containsAll(<String>['Mac A']));
+        expect(initialTargetNames, <String>['Mac A']);
       });
 
       test(
@@ -329,6 +329,37 @@ void main() {
             validate: true,
           ),
           throwsA(isA<FormatException>()),
+        );
+      });
+
+      test('reports every validation error', () {
+        expect(
+          () => CiYaml(
+            type: CiType.any,
+            slug: Config.flutterSlug,
+            branch: Config.defaultBranch(Config.flutterSlug),
+            config: pb.SchedulerConfig(
+              enabledBranches: <String>[
+                Config.defaultBranch(Config.flutterSlug),
+              ],
+              targets: <pb.Target>[
+                pb.Target(name: 'Linux B'),
+                pb.Target(name: 'Linux C'),
+              ],
+            ),
+            totConfig: totCIYaml,
+            validate: true,
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('ERROR: Linux B is a new builder added'),
+                contains('ERROR: Linux C is a new builder added'),
+              ),
+            ),
+          ),
         );
       });
     });
