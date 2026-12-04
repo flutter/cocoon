@@ -32,7 +32,7 @@ final class BackfillGrid {
   /// Some automatic filtering is applied, removing targets/tasks where:
   /// - [postsubmitTargets] that does not use [BatchPolicy];
   /// - [postsubmitTargets] without a task;
-  /// - task that does have a matching [postsubmitTargets].
+  /// - task that does not have a matching [postsubmitTargets].
   factory BackfillGrid.from(
     Iterable<(CommitRef, List<TaskRef>)> grid, {
     required Iterable<Target> postsubmitTargets,

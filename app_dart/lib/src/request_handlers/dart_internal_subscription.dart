@@ -20,7 +20,7 @@ import '../request_handling/subscription_handler.dart';
 /// See [`dart-internal-build-results`](https://console.cloud.google.com/cloudpubsub/topic/detail/dart-internal-build-results?e=-13802955&invt=Abtx1A&mods=logs_tg_prod&project=flutter-dashboard).
 final class DartInternalSubscription extends SubscriptionHandler {
   /// Creates an endpoint for listening for dart-internal build results.
-  /// The message should contain a single buildbucket id
+  /// The message should contain a JSON-encoded [bbv2.BuildsV2PubSub]
   const DartInternalSubscription({
     required super.cache,
     required super.config,
@@ -40,7 +40,7 @@ final class DartInternalSubscription extends SubscriptionHandler {
       build = pubSub.build;
     } on FormatException catch (e) {
       // If we can't decode this message, it will never complete.
-      log.error('Could not decode dart-internal message: $message.data', e);
+      log.error('Could not decode dart-internal message: ${message.data}', e);
       throw const BadRequestException('Could not decode dart-internal message');
     }
 

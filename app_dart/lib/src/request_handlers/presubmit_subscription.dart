@@ -261,7 +261,7 @@ base class PresubmitSubscription extends SubscriptionHandler {
       );
       final availableBuilderList = ciYaml
           .presubmitTargets()
-          .map((Target e) => e..name)
+          .map((Target e) => e.name)
           .toList();
       log.warn('ciYaml presubmit targets found: $availableBuilderList');
       return 1;

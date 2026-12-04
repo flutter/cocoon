@@ -27,7 +27,7 @@ import 'backfill_strategy.dart';
 /// Targets that have a [BatchPolicy] need to have backfilling enabled to ensure that ToT is always being tested.
 @immutable
 final class BatchBackfiller extends ApiRequestHandler {
-  /// Creates a subscription for sending BuildBucket requests.
+  /// Creates a cron request handler that backfills postsubmit targets.
   const BatchBackfiller({
     required super.config,
     required super.authenticationProvider,
@@ -100,7 +100,7 @@ final class BatchBackfiller extends ApiRequestHandler {
       return;
     }
 
-    // Fetch and build a "grid" of List<(OpaqueCommit, List<OpaqueTask>>).
+    // Fetch and build a "grid" of List<(CommitRef, List<TaskRef>)>.
     final BackfillGrid grid;
     {
       log.debug(
@@ -236,7 +236,7 @@ final class BatchBackfiller extends ApiRequestHandler {
   ///
   /// [tupleLists] maintains the same tuple order as those in [backfill].
   /// Each element from [backfill] is encapsulated as a list in [tupleLists] to prepare for
-  /// [scheduler.luciBuildService.schedulePostsubmitBuilds].
+  /// [LuciBuildService.schedulePostsubmitBuilds].
   List<BackfillTask> _updateBackfill(
     List<BackfillTask> backfill,
     List<List<PendingTask>> tupleLists,

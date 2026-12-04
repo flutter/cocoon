@@ -26,7 +26,7 @@ import '../service/config.dart';
 ///    },
 ///    {
 ///        "reference":"flutter-3.4-candidate.5",
-///        "channel":"dev"
+///        "channel":"staging"
 ///    }
 ///]
 
