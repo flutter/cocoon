@@ -7,26 +7,34 @@ import 'dart:io';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:google_cloud/google_cloud.dart';
 import 'package:google_cloud_shelf/google_cloud_shelf.dart';
+import 'package:http/http.dart' as http;
 
 Future<void> main() async {
   configureLogging();
 
-  final config = DummyCiConfig.fromEnvironment(
-    Platform.environment,
-    requireUrls: false,
-  );
+  final config = DummyCiConfig.fromEnvironment(Platform.environment);
   final loggingProjectId = await _resolveProjectId();
+  final httpClient = http.Client();
   final cloudKms = await CloudKmsService.fromApplicationDefaultCredentials();
+  final taskStore = FirestoreTaskStore.fromConfig(config);
+  final taskScheduler =
+      await CloudTasksScheduler.fromApplicationDefaultCredentials(config);
 
   try {
     final handler = createDummyCiHandler(
       config: config,
       cloudKms: cloudKms,
+      taskStore: taskStore,
+      taskScheduler: taskScheduler,
+      httpClient: httpClient,
       projectId: loggingProjectId,
     );
     await serveHandler(handler);
   } finally {
+    taskScheduler.close();
+    await taskStore.close();
     cloudKms.close();
+    httpClient.close();
   }
 }
 

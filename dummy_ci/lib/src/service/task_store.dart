@@ -1,0 +1,98 @@
+// Copyright 2026 The Flutter Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+import 'package:google_cloud_firestore/google_cloud_firestore.dart';
+
+import '../config/dummy_ci_config.dart';
+import '../model/task_record.dart';
+
+/// Persistence interface for `dummy_ci` task documents.
+abstract interface class TaskStore {
+  /// Atomically creates [task] at document ID `task.uid`.
+  ///
+  /// Returns `true` if created, or `false` if a document with `task.uid`
+  /// already exists.
+  Future<bool> createIfAbsent(TaskRecord task);
+
+  /// Fetches the task document for [uid], or `null` if it does not exist.
+  Future<TaskRecord?> get(String uid);
+
+  /// Marks the task document [uid] as having its delayed Cloud Task scheduled.
+  Future<void> markTaskScheduled(String uid, {required DateTime updatedAt});
+
+  /// Releases underlying storage client resources.
+  Future<void> close();
+}
+
+/// Cloud Firestore implementation of [TaskStore] backed by
+/// `google_cloud_firestore`.
+final class FirestoreTaskStore implements TaskStore {
+  /// Creates a [FirestoreTaskStore] writing to [collectionName] on
+  /// [firestore].
+  FirestoreTaskStore({
+    required Firestore firestore,
+    required String collectionName,
+  }) : _firestore = firestore,
+       _collectionName = collectionName;
+
+  /// Creates a [FirestoreTaskStore] configured from [config].
+  factory FirestoreTaskStore.fromConfig(DummyCiConfig config) {
+    final firestore = Firestore(
+      settings: Settings(
+        projectId: config.projectId,
+        databaseId: config.firestoreDatabaseId,
+      ),
+    );
+    return FirestoreTaskStore(
+      firestore: firestore,
+      collectionName: config.firestoreTaskCollection,
+    );
+  }
+
+  final Firestore _firestore;
+  final String _collectionName;
+
+  DocumentReference<DocumentData> _doc(String uid) =>
+      _firestore.collection(_collectionName).doc(uid);
+
+  @override
+  Future<bool> createIfAbsent(TaskRecord task) async {
+    try {
+      await _doc(task.uid).create(task.toFirestoreMap());
+      return true;
+    } on FirestoreException catch (error) {
+      if (error.errorCode == FirestoreClientErrorCode.alreadyExists) {
+        return false;
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<TaskRecord?> get(String uid) async {
+    final snapshot = await _doc(uid).get();
+    if (!snapshot.exists) {
+      return null;
+    }
+    final data = snapshot.data();
+    if (data == null) {
+      return null;
+    }
+    return TaskRecord.fromFirestoreMap(data);
+  }
+
+  @override
+  Future<void> markTaskScheduled(
+    String uid, {
+    required DateTime updatedAt,
+  }) async {
+    await _doc(uid).update(<Object?, Object?>{
+      'task_scheduled': true,
+      'updated_at': updatedAt.toUtc(),
+    });
+  }
+
+  @override
+  Future<void> close() => _firestore.terminate();
+}

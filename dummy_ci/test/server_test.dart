@@ -7,8 +7,12 @@ import 'dart:io';
 
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
+
+import 'test_keys.dart';
 
 void main() {
   const rfcPublicPem =
@@ -17,11 +21,17 @@ void main() {
       '-----END PUBLIC KEY-----\n';
 
   group('createDummyCiHandler', () {
+    late DateTime now;
     late DummyCiConfig config;
     late FakeCloudKmsService cloudKms;
+    late FakeTaskStore taskStore;
+    late FakeTaskScheduler taskScheduler;
+    late TestEd25519KeyPair cocoonKey;
     late Handler handler;
 
     setUp(() {
+      now = DateTime.utc(2026, 12, 3, 12, 0, 0);
+      cocoonKey = TestEd25519KeyPair.rfc8037();
       config = DummyCiConfig(
         serviceBaseUrl: 'https://dummy-ci.example.run.app',
         cocoonJwksUrl: 'https://cocoon.example.com/api/v1/jwks',
@@ -32,7 +42,26 @@ void main() {
           '${config.jwksKmsKeyName}/cryptoKeyVersions/1',
           pem: rfcPublicPem,
         );
-      handler = createDummyCiHandler(config: config, cloudKms: cloudKms);
+      taskStore = FakeTaskStore();
+      taskScheduler = FakeTaskScheduler();
+
+      final mockHttp = MockClient((_) async {
+        return http.Response(
+          jsonEncode(<String, Object>{
+            'keys': <Map<String, Object>>[cocoonKey.publicJwk.toJson()],
+          }),
+          200,
+        );
+      });
+
+      handler = createDummyCiHandler(
+        config: config,
+        cloudKms: cloudKms,
+        taskStore: taskStore,
+        taskScheduler: taskScheduler,
+        httpClient: mockHttp,
+        clock: () => now,
+      );
     });
 
     test('GET / returns 200 OK with minimal blank HTML document', () async {
@@ -83,6 +112,39 @@ void main() {
       });
     });
 
+    test('POST /webhook routes to WebhookHandler', () async {
+      final nowSec = now.millisecondsSinceEpoch ~/ 1000;
+      final token = cocoonKey.signJwt(<String, Object?>{
+        'iss': config.cocoonIssuer,
+        'aud': config.webhookUrl,
+        'iat': nowSec,
+        'exp': nowSec + 300,
+        'version': 'v1',
+        'data': <String, Object?>{
+          'uid': 'routed-uid-1',
+          'slug': 'flutter/flutter',
+          'branch': 'main',
+          'pr': 7,
+          'sha': 'abc123',
+        },
+      });
+
+      final response = await handler(
+        Request(
+          'POST',
+          Uri.parse('http://localhost/webhook'),
+          body: token,
+          headers: const <String, String>{
+            HttpHeaders.contentTypeHeader: 'application/jwt',
+          },
+        ),
+      );
+
+      expect(response.statusCode, HttpStatus.ok);
+      expect(await taskStore.get('routed-uid-1'), isNotNull);
+      expect(taskScheduler.scheduledTasks, hasLength(1));
+    });
+
     test('unknown route returns 404 Not Found', () async {
       final response = await handler(
         Request('GET', Uri.parse('http://localhost/does-not-exist')),
@@ -95,6 +157,9 @@ void main() {
       final cloudHandler = createDummyCiHandler(
         config: config,
         cloudKms: cloudKms,
+        taskStore: taskStore,
+        taskScheduler: taskScheduler,
+        httpClient: MockClient((_) async => http.Response('{}', 200)),
         projectId: 'flutter-dashboard-dev',
       );
       final response = await cloudHandler(
