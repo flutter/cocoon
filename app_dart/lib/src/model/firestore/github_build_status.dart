@@ -22,13 +22,17 @@ const String kGithubBuildStatusUpdatesField = 'updates';
 /// This documents layout is currently:
 /// ```
 ///  /projects/flutter-dashboard/databases/cocoon/documents/githubBuildStatuses/
-///    document: <this.head>
+///    document: <this.head>_<this.prNumber>
 /// ```
 final class GithubBuildStatus extends AppDocument<GithubBuildStatus> {
   static AppDocumentId<GithubBuildStatus> documentIdFor({
     required String headSha,
+    required int prNumber,
   }) {
-    return AppDocumentId.fromDocumentId(headSha, runtimeMetadata: metadata);
+    return AppDocumentId.fromDocumentId(
+      '${headSha}_$prNumber',
+      runtimeMetadata: metadata,
+    );
   }
 
   @override
@@ -75,7 +79,10 @@ final class GithubBuildStatus extends AppDocument<GithubBuildStatus> {
           kDatabase,
           'documents',
           metadata.collectionId,
-          GithubBuildStatus.documentIdFor(headSha: head).documentId,
+          GithubBuildStatus.documentIdFor(
+            headSha: head,
+            prNumber: prNumber,
+          ).documentId,
         ),
       ),
     );
@@ -95,6 +102,13 @@ final class GithubBuildStatus extends AppDocument<GithubBuildStatus> {
   static const String statusFailure = 'failure';
 
   static const String statusNeutral = 'neutral';
+
+  /// The [status] of a pull request while a new status is being posted to it.
+  ///
+  /// It is recorded before posting, and never matches the status of the tree.
+  /// If the run stops before it records what it posted, the next run posts to
+  /// the pull request again.
+  static const String statusUnknown = 'unknown';
 
   int get prNumber =>
       int.parse(fields[kGithubBuildStatusPrNumberField]!.integerValue!);
