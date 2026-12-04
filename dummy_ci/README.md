@@ -53,12 +53,13 @@ Connect the `flutter/cocoon` repository (`main` branch) directly to Cloud Run in
 - **Authentication:** Allow unauthenticated invocations (endpoints perform application-level JWT/OIDC verification)
 - **Service account:** `dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com`
 - **Source:** Continuously deploy from a repository (`flutter/cocoon`, branch `^main$`)
-- **Build type:** `Dockerfile`
+- **Build type:** Google Cloud's buildpacks (auto-detects Dart via `pubspec.yaml` and compiles `bin/server.dart`)
 - **Build context directory:** `dummy_ci/`
-- **Dockerfile path:** `dummy_ci/Dockerfile`
 - **Included files filter:** `dummy_ci/**`
 
 ### Manual Source Deployment
+
+Deploy directly from source using Google Cloud's Dart buildpacks (built in GCP, no `Dockerfile` needed):
 
 ```bash
 gcloud run deploy dummy-ci \
