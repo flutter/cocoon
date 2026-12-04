@@ -21,6 +21,21 @@ abstract interface class TaskStore {
   /// Marks the task document [uid] as having its delayed Cloud Task scheduled.
   Future<void> markTaskScheduled(String uid, {required DateTime updatedAt});
 
+  /// Persists the terminal outcome for [uid] prior to invoking Cocoon's
+  /// callback endpoint so retries never re-roll a different status.
+  Future<void> saveTerminalOutcome(
+    String uid, {
+    required TaskStatus status,
+    required String? message,
+    required List<TaskDetail> details,
+    required DateTime completedAt,
+    required DateTime updatedAt,
+  });
+
+  /// Marks the terminal callback for [uid] as delivered (or permanently
+  /// settled).
+  Future<void> markCallbackDelivered(String uid, {required DateTime updatedAt});
+
   /// Releases underlying storage client resources.
   Future<void> close();
 }
@@ -89,6 +104,37 @@ final class FirestoreTaskStore implements TaskStore {
   }) async {
     await _doc(uid).update(<Object?, Object?>{
       'task_scheduled': true,
+      'updated_at': updatedAt.toUtc(),
+    });
+  }
+
+  @override
+  Future<void> saveTerminalOutcome(
+    String uid, {
+    required TaskStatus status,
+    required String? message,
+    required List<TaskDetail> details,
+    required DateTime completedAt,
+    required DateTime updatedAt,
+  }) async {
+    await _doc(uid).update(<Object?, Object?>{
+      'status': status.wireValue,
+      'message': message,
+      'details': <Map<String, Object>>[
+        for (final detail in details) detail.toJson(),
+      ],
+      'completed_at': completedAt.toUtc(),
+      'updated_at': updatedAt.toUtc(),
+    });
+  }
+
+  @override
+  Future<void> markCallbackDelivered(
+    String uid, {
+    required DateTime updatedAt,
+  }) async {
+    await _doc(uid).update(<Object?, Object?>{
+      'callback_delivered': true,
       'updated_at': updatedAt.toUtc(),
     });
   }
