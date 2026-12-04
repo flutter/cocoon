@@ -697,6 +697,8 @@ class PullRequestManager {
         filename.endsWith('pubspec.yaml') ||
         filename.endsWith('pubspec.yaml.tmpl') ||
         // Exempt categories.
+        filename.startsWith('.agents/') ||
+        filename.contains('/.agents/') ||
         filename.contains('.gemini/') ||
         filename.contains('.github/') ||
         filename.endsWith('.md') ||

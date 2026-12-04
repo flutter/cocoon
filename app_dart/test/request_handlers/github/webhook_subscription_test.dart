@@ -1558,6 +1558,92 @@ void main() {
       },
     );
 
+    test(
+      'Framework no comment or missing-tests label if only .agents/ changed',
+      () async {
+        const issueNumber = 123;
+        tester.message = generateGithubWebhookMessage(
+          action: 'opened',
+          number: issueNumber,
+        );
+        final slug = RepositorySlug('flutter', 'flutter');
+        const codePatch = '@@ -1,1 +1,2 @@\n+void main() {}\n';
+
+        when(pullRequestsService.listFiles(slug, issueNumber)).thenAnswer(
+          (_) => Stream<PullRequestFile>.fromIterable(<PullRequestFile>[
+            PullRequestFile()
+              ..filename =
+                  '.agents/skills/flutter-cherry-pick/scripts/flutter_cp.dart'
+              ..additionsCount = 1
+              ..patch = codePatch,
+            PullRequestFile()
+              ..filename = '.agents/agents/android-agent/config.yaml'
+              ..additionsCount = 1
+              ..patch = '@@ -1,1 +1,2 @@\n+model: gemini\n',
+            PullRequestFile()
+              ..filename = 'packages/foo/.agents/skills/bar/scripts/helper.dart'
+              ..additionsCount = 1
+              ..patch = codePatch,
+          ]),
+        );
+
+        await tester.post(webhook);
+
+        verifyNever(
+          issuesService.createComment(
+            slug,
+            issueNumber,
+            argThat(contains(config.missingTestsPullRequestMessageValue)),
+          ),
+        );
+        verifyNever(
+          issuesService.addLabelsToIssue(
+            slug,
+            issueNumber,
+            argThat(contains(kMissingTestsLabel)),
+          ),
+        );
+      },
+    );
+
+    test(
+      'Framework comments when non-exempt path resembles .agents/',
+      () async {
+        const issueNumber = 123;
+        tester.message = generateGithubWebhookMessage(
+          action: 'opened',
+          number: issueNumber,
+        );
+        final slug = RepositorySlug('flutter', 'flutter');
+
+        when(pullRequestsService.listFiles(slug, issueNumber)).thenAnswer(
+          (_) => Stream<PullRequestFile>.fromIterable(<PullRequestFile>[
+            PullRequestFile()
+              ..filename = 'foo.agents/skills/helper.dart'
+              ..additionsCount = 1
+              ..patch = '@@ -1,1 +1,2 @@\n+void main() {}\n',
+          ]),
+        );
+
+        await tester.post(webhook);
+
+        verify(
+          issuesService.createComment(
+            slug,
+            issueNumber,
+            argThat(contains(config.missingTestsPullRequestMessageValue)),
+          ),
+        ).called(1);
+        verify(
+          issuesService.addLabelsToIssue(
+            slug,
+            issueNumber,
+            argThat(contains(kMissingTestsLabel)),
+          ),
+        ).called(1);
+      },
+    );
+
     for (var extention in knownCommentCodeExtensions) {
       test(
         'Framework no comment if only comments changed .$extention',
