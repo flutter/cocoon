@@ -62,7 +62,7 @@ void main() {
     ).thenAnswer((_) => Future.value(mockGitHubComparison));
   });
 
-  test('listReviews retrieves all reviews of the pull request', () async {
+  test('getCommit retrieves the specified commit', () async {
     final commit = await githubService.getCommit(slug, sha);
     expect(commit.author!.login, 'octocat');
     expect(commit.url, 'testUrl');

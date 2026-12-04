@@ -82,7 +82,7 @@ void main() {
   });
 
   test(
-    'Omitted issues_repository assumes provided slug is for issues',
+    'Reads configuration without stale_pr_protection_in_days_for_base_refs',
     () async {
       const sampleConfig = '''
       default_branch: main
@@ -330,7 +330,7 @@ void main() {
     });
 
     test(
-      'base_commit_expiration overridden by local config if value is not empty',
+      'stale_pr_protection_in_days_for_base_refs overridden by local config if value is not empty',
       () {
         final localRepositoryConfiguration = RepositoryConfiguration(
           stalePrProtectionInDaysForBaseRefs: <String, int>{'foo/bar/buz': 3},
@@ -362,7 +362,7 @@ void main() {
     );
 
     test(
-      'base_commit_expiration is not overridden by local config if empty',
+      'stale_pr_protection_in_days_for_base_refs is not overridden by local config if empty',
       () {
         final localRepositoryConfiguration = RepositoryConfiguration();
         final globalRepositoryConfiguration = RepositoryConfiguration.fromYaml(

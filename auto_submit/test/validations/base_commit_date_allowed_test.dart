@@ -38,7 +38,7 @@ void main() {
     validator = BaseCommitDateAllowed(config: config);
   });
 
-  test('Pull request is valid then base_commit_expiration is empty', () async {
+  test('Pull request is valid when stale PR protection is empty', () async {
     const org = 'flutter';
     const repo = 'flutter';
 
