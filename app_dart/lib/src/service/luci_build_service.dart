@@ -237,7 +237,7 @@ class LuciBuildService {
   /// Schedules presubmit [targets] on BuildBucket for [pullRequest].
   ///
   /// [engineArtifacts] determines how framework tests download and use the Flutter engine by
-  /// providing `FLUTTER_PREBUILT_ENGINE_VERISON` if set. For builds that are not running
+  /// providing `FLUTTER_PREBUILT_ENGINE_VERSION` if set. For builds that are not running
   /// framework tests, provide [EngineArtifacts.noFrameworkTests].
   Future<List<Target>> scheduleTryBuilds({
     required List<Target> targets,
@@ -363,7 +363,7 @@ class LuciBuildService {
           case SpecifiedEngineArtifacts(:final commitSha, :final flutterRealm):
             properties.addAll({
               // If we've touched the engine, we must use the current git sha's uploaded engine artifacts.
-              // Otherwise, let the flutter tool find the previously built artfiacts (using content-aware hashing).
+              // Otherwise, let the flutter tool find the previously built artifacts (using content-aware hashing).
               // TODO(matanlurey): Review with jtmcdole to ensure this is correct.
               if (engineArtifacts.isBuiltFromSource)
                 'flutter_prebuilt_engine_version': commitSha,
@@ -529,7 +529,7 @@ class LuciBuildService {
     }
   }
 
-  /// Cancels all the current builds against the give [sha] with [reason].
+  /// Cancels all the current builds against the given [sha] with [reason].
   Future<void> cancelBuildsBySha({
     required String sha,
     required String reason,
@@ -1301,7 +1301,7 @@ class LuciBuildService {
         gitilesCommit: build.input.gitilesCommit,
         tags: build.tags,
         // Explicitly omitted. We don't want a custom callback, and instead will
-        // rely on the (automatic) callback that happens as part of the dart-interrnal
+        // rely on the (automatic) callback that happens as part of the dart-internal
         // LUCI configuration:
         // https://dart-internal.googlesource.com/dart-internal/+/ab97fef445a9e415b504b9398cd2406c9c42ea27/main.star#31
         notify: null,

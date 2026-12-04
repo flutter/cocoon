@@ -53,7 +53,7 @@ import 'scheduler/process_check_run_result.dart';
 
 /// Scheduler service to validate all commits to supported Flutter repositories.
 ///
-/// Scheduler responsibilties include:
+/// Scheduler responsibilities include:
 ///   1. Tracking commits in Cocoon
 ///   2. Ensuring commits are validated (via scheduling tasks against commits)
 ///   3. Retry mechanisms for tasks
@@ -1146,7 +1146,7 @@ defined in:
     );
   }
 
-  /// If [builderTriggerList] is specificed, return only builders that are contained in [presubmitTarget].
+  /// If [builderTriggerList] is specified, return only builders that are contained in [presubmitTarget].
   /// Otherwise, return [presubmitTarget].
   List<Target> filterTargets(
     List<Target> presubmitTarget,
@@ -1871,7 +1871,7 @@ $stacktrace
             final checkName = name;
             final fs.Task fsTask;
 
-            // Query the lastest run of the `checkName` againt commit `sha`.
+            // Query the latest run of the `checkName` against commit `sha`.
             final fsTasks = await _firestore.queryRecentTasks(
               limit: 1,
               commitSha: fsCommit.sha,
@@ -2080,7 +2080,7 @@ $stacktrace
     final EngineArtifacts engineArtifacts;
     if (isFusion) {
       // Fusion repos have presubmits split across two .ci.yaml files.
-      // /ci.yaml
+      // /.ci.yaml
       // /engine/src/flutter/.ci.yaml
       presubmitTargets = [
         ...await getPresubmitTargets(pullRequest),
@@ -2167,7 +2167,7 @@ enum _FlutterRepoTestsToRun {
   /// Run tests _of_ the engine, and tests in the framework (that use an engine).
   engineTestsAndFrameworkTests,
 
-  /// Run only tests in the framework (that use an engine), skpping engine tests.
+  /// Run only tests in the framework (that use an engine), skipping engine tests.
   frameworkTestsOnly,
 
   /// No tests.

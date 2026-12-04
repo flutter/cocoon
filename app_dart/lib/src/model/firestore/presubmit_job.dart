@@ -135,7 +135,7 @@ final class PresubmitJob extends AppDocument<PresubmitJob> {
     required String jobName,
     required int attemptNumber,
   }) {
-    // Document names cannot cannot have '/' in the document id.
+    // Document names cannot have '/' in the document id.
     final docId = documentIdFor(
       slug: slug,
       checkRunId: checkRunId,

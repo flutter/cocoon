@@ -79,7 +79,6 @@ base class PresubmitSubscription extends SubscriptionHandler {
 
     final build = buildsPubSub.build;
 
-    // Add build fields that are stored in a separate compressed buffer.
     // Add build fields that are stored in a separate compressed buffer if present.
     if (buildsPubSub.buildLargeFields.isNotEmpty) {
       build.mergeFromBuffer(

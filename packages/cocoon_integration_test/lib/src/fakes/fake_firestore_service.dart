@@ -91,7 +91,7 @@ abstract base class _FakeInMemoryFirestoreService
     );
   }
 
-  /// Resolves a full path a [Document.name] by a collection and document ID.
+  /// Resolves a full path (a [Document.name]) by a collection and document ID.
   String resolveDocumentName(String collectionId, String documentId) {
     return p.posix.join(
       'projects',
@@ -151,7 +151,7 @@ abstract base class _FakeInMemoryFirestoreService
   /// [Document.name] must be set, or this method fails.
   ///
   /// If [created] is set, it is used, otherwise [DateTime.now] is used for
-  /// a new document, and the _prevous_ [Document.createTime] is used for a
+  /// a new document, and the _previous_ [Document.createTime] is used for a
   /// pre-existing document.
   ///
   /// If [updated] is set, it is used, otherwise [DateTime.now] is used.
@@ -249,7 +249,7 @@ abstract base class _FakeInMemoryFirestoreService
   /// [Document.name] must be set, or this method fails.
   ///
   /// If [created] is set, it is used, otherwise [DateTime.now] is used for
-  /// a new document, and the _prevous_ [Document.createTime] is used for a
+  /// a new document, and the _previous_ [Document.createTime] is used for a
   /// pre-existing document.
   ///
   /// If [updated] is set, it is used, otherwise [DateTime.now] is used.
