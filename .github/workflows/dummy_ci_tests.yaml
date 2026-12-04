@@ -1,3 +1,10 @@
+# Runs formatting, static analysis, and unit tests for the standalone
+# `dummy_ci` package. This is a separate path-scoped workflow (mirroring
+# `app_dart_tests.yaml` and `dashboard_tests.yaml`) rather than part of
+# `packages_checks.yaml` because `dummy_ci` is intentionally outside the root
+# pub workspace (pure Dart, no Flutter dependency) and should not run on
+# unrelated Cocoon PRs. All `run` steps execute inside `dummy_ci/` via
+# `defaults.run.working-directory`.
 name: Test dummy_ci
 
 permissions:
@@ -26,7 +33,6 @@ jobs:
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           channel: stable
-          architecture: x64 # only needed for running locally (mac)
 
       - name: Checkout code
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -34,7 +40,7 @@ jobs:
           persist-credentials: false
 
       - name: Get packages
-        run: dart pub get
+        run: dart pub get --enforce-lockfile
 
       - name: Format check
         run: dart format --set-exit-if-changed .
