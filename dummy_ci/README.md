@@ -139,3 +139,53 @@ gcloud kms keys add-iam-policy-binding dummy-ci \
      --location=global \
      --project=flutter-dashboard-dev
    ```
+
+## Firestore & Cloud Tasks Provisioning
+
+### 1. Create the Named Firestore Database (`dummy-ci`)
+
+```bash
+gcloud firestore databases create \
+  --database=dummy-ci \
+  --location=us-central1 \
+  --type=firestore-native \
+  --project=flutter-dashboard-dev
+```
+
+Verify that `flutter-dashboard-dev@appspot.gserviceaccount.com` already has
+Firestore access (for example, `roles/datastore.user` or `roles/editor` on
+`flutter-dashboard-dev`):
+
+```bash
+gcloud projects get-iam-policy flutter-dashboard-dev \
+  --flatten="bindings[].members" \
+  --filter="bindings.members:serviceAccount:flutter-dashboard-dev@appspot.gserviceaccount.com" \
+  --format="table(bindings.role)"
+```
+
+### 2. Create the Cloud Tasks Delay Queue (`dummy-ci-delay-queue`)
+
+```bash
+gcloud tasks queues create dummy-ci-delay-queue \
+  --location=us-central1 \
+  --project=flutter-dashboard-dev
+```
+
+### 3. Grant Cloud Tasks & Self-ActAs IAM Bindings
+
+Grant the Cloud Run service account permission to enqueue tasks on
+`dummy-ci-delay-queue` and mint OIDC tokens as itself for `/complete-run`:
+
+```bash
+gcloud tasks queues add-iam-policy-binding dummy-ci-delay-queue \
+  --location=us-central1 \
+  --project=flutter-dashboard-dev \
+  --member="serviceAccount:flutter-dashboard-dev@appspot.gserviceaccount.com" \
+  --role="roles/cloudtasks.enqueuer"
+
+gcloud iam service-accounts add-iam-policy-binding \
+  flutter-dashboard-dev@appspot.gserviceaccount.com \
+  --project=flutter-dashboard-dev \
+  --member="serviceAccount:flutter-dashboard-dev@appspot.gserviceaccount.com" \
+  --role="roles/iam.serviceAccountUser"
+```

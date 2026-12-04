@@ -6,15 +6,21 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:google_cloud_shelf/google_cloud_shelf.dart';
+import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
+import 'auth/cocoon_jwt_verifier.dart';
+import 'auth/jwks_client.dart';
 import 'cache/ttl_cache.dart';
 import 'config/dummy_ci_config.dart';
 import 'handlers/jwks_handler.dart';
+import 'handlers/webhook_handler.dart';
 import 'service/cloud_kms_service.dart';
+import 'service/task_scheduler.dart';
+import 'service/task_store.dart';
 
 /// Minimal blank HTML document served at `GET /`.
 @visibleForTesting
@@ -26,19 +32,46 @@ const String kBlankRootHtml =
 Handler createDummyCiHandler({
   required DummyCiConfig config,
   required CloudKmsService cloudKms,
+  required TaskStore taskStore,
+  required TaskScheduler taskScheduler,
+  required http.Client httpClient,
+  CocoonJwtVerifier? cocoonJwtVerifier,
   String? projectId,
   Clock? clock,
 }) {
+  final effectiveJwtVerifier =
+      cocoonJwtVerifier ??
+      CocoonJwtVerifier(
+        jwksClient: JwksClient(
+          jwksUri: Uri.parse(config.cocoonJwksUrl),
+          httpClient: httpClient,
+          cacheTtl: config.jwksCacheTtl,
+          refreshCooldown: config.jwksRefreshCooldown,
+          clock: clock,
+        ),
+        expectedIssuer: config.cocoonIssuer,
+        clockSkew: config.jwtClockSkew,
+        clock: clock,
+      );
+
   final jwksHandler = JwksHandler(
     config: config,
     cloudKms: cloudKms,
+    clock: clock,
+  );
+  final webhookHandler = WebhookHandler(
+    config: config,
+    jwtVerifier: effectiveJwtVerifier,
+    taskStore: taskStore,
+    taskScheduler: taskScheduler,
     clock: clock,
   );
 
   final router = Router()
     ..get('/', _handleRoot)
     ..get('/healthz', _handleHealthz)
-    ..get('/api/v1/jwks', jwksHandler.call);
+    ..get('/api/v1/jwks', jwksHandler.call)
+    ..post('/webhook', webhookHandler.call);
 
   return const Pipeline()
       .addMiddleware(createLoggingMiddleware(projectId: projectId))
