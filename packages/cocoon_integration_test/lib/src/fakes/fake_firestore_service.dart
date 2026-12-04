@@ -134,7 +134,7 @@ abstract base class _FakeInMemoryFirestoreService
     return _clone(document);
   }
 
-  /// Returns the document that ends with [relativePath].
+  /// Returns the document specified by [collectionId]/[documentId].
   ///
   /// The document must exist.
   Document peekDocumentByPath(String collectionId, String documentId) {
@@ -656,11 +656,11 @@ abstract base class _FakeInMemoryFirestoreService
           continue;
         case '@>':
           // ARRAY_CONTAINS check
-          if (fieldValue?.arrayValue == null) return false;
-          return fieldValue?.arrayValue?.values?.any(
-                (test) => _equals(test, value),
-              ) ??
-              false;
+          final array = fieldValue?.arrayValue?.values;
+          if (array == null || !array.any((test) => _equals(test, value))) {
+            return false;
+          }
+          continue;
       }
 
       if (fieldValue == null) {
@@ -742,14 +742,15 @@ abstract base class _FakeInMemoryFirestoreService
 /// A fake implementation of [FirestoreService].
 final class FakeFirestoreService extends _FakeInMemoryFirestoreService {}
 
-/// Checks that the models described by [metadata] match storage of [matcher].
+/// Checks that the models described by [metadata] in storage match
+/// [matcherOrCollection].
 ///
 /// ## Example
 ///
 /// ```dart
 /// expect(
 ///   fakeFirestoreService,
-///   inStorage(Task.metadata, hasLength(1)),
+///   existsInStorage(Task.metadata, hasLength(1)),
 /// );
 /// ```
 Matcher existsInStorage<T extends AppDocument<T>>(

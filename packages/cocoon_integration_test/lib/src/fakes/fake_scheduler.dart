@@ -69,7 +69,10 @@ class FakeScheduler extends Scheduler {
     required PullRequest pullRequest,
     String reason = 'Newer commit available',
   }) async {
-    await super.cancelPreSubmitTargets(pullRequest: pullRequest);
+    await super.cancelPreSubmitTargets(
+      pullRequest: pullRequest,
+      reason: reason,
+    );
     cancelPreSubmitTargetsCallCnt++;
   }
 
@@ -86,7 +89,11 @@ class FakeScheduler extends Scheduler {
     String reason = 'Newer commit available',
     List<String>? builderTriggerList,
   }) async {
-    await super.triggerPresubmitTargets(pullRequest: pullRequest);
+    await super.triggerPresubmitTargets(
+      pullRequest: pullRequest,
+      reason: reason,
+      builderTriggerList: builderTriggerList,
+    );
     triggerPresubmitTargetsCnt++;
   }
 

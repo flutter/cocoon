@@ -21,7 +21,9 @@ class FakeEntry extends Entry<Uint8List> {
 
   @override
   Future<Uint8List?> set(Uint8List? value, [Duration? ttl]) async {
-    value = value;
+    if (value != null) {
+      this.value = value;
+    }
 
     return value;
   }

@@ -60,7 +60,6 @@ abstract class FakeTransport {
   bool get persistentConnection => false;
 }
 
-// TODO(tvolkert): `implements Stream<Uint8List>` once HttpClientResponse does the same
 abstract class FakeInbound extends FakeTransport implements Stream<Uint8List> {
   FakeInbound(String? body)
     : _body = body == null ? _Body.empty() : _Body.utf8(body);
@@ -629,8 +628,12 @@ class FakeHttpHeaders implements HttpHeaders {
   void remove(String name, Object value) {
     _checkSealed();
     name = name.toLowerCase();
-    if (_values.containsKey('$value')) {
-      _values[name]!.remove('$value');
+    final values = _values[name];
+    if (values != null) {
+      values.remove('$value');
+      if (values.isEmpty) {
+        _values.remove(name);
+      }
     }
   }
 

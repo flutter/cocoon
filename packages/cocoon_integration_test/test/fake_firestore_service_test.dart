@@ -46,6 +46,8 @@ void main() {
       );
 
       newDoc.fields!['Hello'] = 'Changed'.toValue();
+      final peeked = firestore.tryPeekDocumentByName(newDoc.name!)!;
+      peeked.fields!['Hello'] = 'Changed'.toValue();
 
       expect(
         firestore.tryPeekDocumentByName(newDoc.name!),
@@ -933,7 +935,7 @@ void main() {
       });
 
       test('1 field', () async {
-        for (var i = 4; i >= 1; i--) {
+        for (var i = 1; i <= 4; i++) {
           firestore.putDocument(
             g.Document(
               name: firestore.resolveDocumentName('items', '$i'),
