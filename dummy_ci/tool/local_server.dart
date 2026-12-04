@@ -50,6 +50,8 @@ Future<void> main() async {
   print('  GET  $baseUrl/healthz');
   print('  GET  $baseUrl/api/v1/jwks (kid=${jwk.kid})');
   print('  POST $baseUrl/webhook');
+  print('  GET  $baseUrl/status?uid=<uid>');
+  print('  GET  $baseUrl/logs/<uid>/<testName>');
 
   final httpClient = http.Client();
   try {
