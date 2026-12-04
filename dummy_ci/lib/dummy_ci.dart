@@ -7,6 +7,8 @@ export 'src/auth/jwks_client.dart';
 export 'src/cache/ttl_cache.dart';
 export 'src/config/dummy_ci_config.dart';
 export 'src/handlers/jwks_handler.dart';
+export 'src/handlers/logs_handler.dart';
+export 'src/handlers/status_handler.dart';
 export 'src/handlers/webhook_handler.dart';
 export 'src/model/ed25519_jwk.dart';
 export 'src/model/task_record.dart';

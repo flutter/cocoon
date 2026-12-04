@@ -143,6 +143,43 @@ void main() {
       expect(response.statusCode, HttpStatus.ok);
       expect(await taskStore.get('routed-uid-1'), isNotNull);
       expect(taskScheduler.scheduledTasks, hasLength(1));
+
+      // Verify GET /status?uid=routed-uid-1 returns the persisted task.
+      final statusToken = cocoonKey.signJwt(<String, Object?>{
+        'iss': config.cocoonIssuer,
+        'aud': config.statusUrl,
+        'iat': nowSec,
+        'exp': nowSec + 300,
+        'data': <String, Object?>{'uid': 'routed-uid-1'},
+      });
+      final statusResponse = await handler(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=routed-uid-1'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader: 'Bearer $statusToken',
+          },
+        ),
+      );
+      expect(statusResponse.statusCode, HttpStatus.ok);
+      final statusJson =
+          jsonDecode(await statusResponse.readAsString())
+              as Map<String, Object?>;
+      expect(statusJson['status'], 'in_progress');
+
+      // Verify GET /logs/<uid>/<testName> serves synthetic plain-text log.
+      final logsResponse = await handler(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/logs/routed-uid-1/device_1_test_suite_1'),
+        ),
+      );
+      expect(logsResponse.statusCode, HttpStatus.ok);
+      expect(
+        logsResponse.headers[HttpHeaders.contentTypeHeader],
+        'text/plain; charset=utf-8',
+      );
+      expect(await logsResponse.readAsString(), contains('routed-uid-1'));
     });
 
     test('unknown route returns 404 Not Found', () async {
