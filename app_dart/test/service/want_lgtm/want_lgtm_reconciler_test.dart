@@ -335,16 +335,16 @@ void main() {
     );
 
     test(
-      'recreates check run when PR is reopened even if headSha matches existingState',
+      'recreates check run when PR is reopened after pre-close neutral waiver',
       () async {
         final existingState = WantLgtmState.initialize(
           slug: slug,
           pr: prNumber,
           headSha: headSha,
           checkRunId: 555010,
-          checkRunStatus: 'in_progress',
-          checkRunTitle: 'Waiting on alice',
-          directive: 'alice',
+          checkRunStatus: 'completed',
+          checkRunConclusion: 'neutral',
+          checkRunTitle: 'WANT_LGTM: waived (PR closed)',
         );
         firestoreService.putDocument(existingState);
 
@@ -403,6 +403,42 @@ void main() {
             detailsUrl: anyNamed('detailsUrl'),
           ),
         );
+      },
+    );
+
+    test(
+      'reopened retry does not recreate an already in_progress check run for the same headSha',
+      () async {
+        final existingState = WantLgtmState.initialize(
+          slug: slug,
+          pr: prNumber,
+          headSha: headSha,
+          checkRunId: 555099,
+          checkRunStatus: 'in_progress',
+          checkRunTitle: 'Waiting on alice',
+          directive: 'alice',
+        );
+        firestoreService.putDocument(existingState);
+
+        fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+          return createFakeQueryResult(
+            data: createSnapshotResponse(
+              state: 'OPEN',
+              body: 'WANT_LGTM=alice',
+              headRefOid: headSha,
+            ),
+          );
+        };
+
+        final result = await reconciler.reconcilePullRequest(
+          slug,
+          prNumber,
+          triggerReason: 'reopened',
+        );
+        expect(result, isA<WantLgtmReconcileSuccess>());
+        final success = result as WantLgtmReconcileSuccess;
+        expect(success.state.checkRunId, 555099);
+        verifyZeroInteractions(mockGithubChecksUtil);
       },
     );
 
