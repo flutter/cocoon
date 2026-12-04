@@ -185,25 +185,39 @@ class Scheduler {
 
   /// Processes postsubmit tasks.
   Future<void> _addCommit(fs.Commit commit) async {
-    if (!_config.supportedRepos.contains(commit.slug)) {
+    final canonicalSlug = _config.supportedRepos.lookup(commit.slug);
+    if (canonicalSlug == null) {
       log.debug('Skipping ${commit.sha} as repo is not supported');
       return;
     }
-    final contentHash = await _contentAwareHash.getHashByCommitSha(commit.sha);
+    final canonicalCommit = commit.repositoryPath == canonicalSlug.fullName
+        ? commit
+        : fs.Commit(
+            createTimestamp: commit.createTimestamp,
+            sha: commit.sha,
+            author: commit.author,
+            avatar: commit.avatar,
+            repositoryPath: canonicalSlug.fullName,
+            branch: commit.branch,
+            message: commit.message,
+          );
+    final contentHash = await _contentAwareHash.getHashByCommitSha(
+      canonicalCommit.sha,
+    );
 
     final _TaskCommitScheduling scheduling;
-    if (Config.defaultBranch(commit.slug) == commit.branch) {
+    if (Config.defaultBranch(canonicalSlug) == canonicalCommit.branch) {
       scheduling = _TaskCommitScheduling.defaultUseTargetSchedulingPolicy;
     } else {
       scheduling = _TaskCommitScheduling.nonDefaultBranchSkipTestsByDefault;
     }
 
     final ciYaml = await _ciYamlFetcher.getCiYamlByCommit(
-      commit.toRef(),
+      canonicalCommit.toRef(),
       postsubmit: true,
     );
     final targets = ciYaml.postsubmitTargets();
-    final isFusion = commit.slug == Config.flutterSlug;
+    final isFusion = canonicalSlug == Config.flutterSlug;
     if (isFusion) {
       final fusionPostTargets = ciYaml.postsubmitTargets(
         type: CiType.fusionEngine,
@@ -213,7 +227,9 @@ class Scheduler {
     }
 
     final tasks = [
-      ...targets.map((t) => fs.Task.initialFromTarget(t, commit: commit)),
+      ...targets.map(
+        (t) => fs.Task.initialFromTarget(t, commit: canonicalCommit),
+      ),
     ];
     final toBeScheduled = <PendingTask>[];
     for (var target in targets) {
@@ -230,7 +246,7 @@ class Scheduler {
       }
       final priority = await target.schedulerPolicy.triggerPriority(
         taskName: task.taskName,
-        commitSha: commit.sha,
+        commitSha: canonicalCommit.sha,
         recentTasks: await _firestore.queryRecentTasks(name: task.taskName),
       );
       if (priority != null) {
@@ -248,21 +264,21 @@ class Scheduler {
     }
 
     log.info(
-      'Initial targets created for $commit: '
+      'Initial targets created for $canonicalCommit: '
       '${targets.map((t) => '"${t.name}"').join(', ')}',
     );
-    await _addCommitFirestore(commit, tasks);
+    await _addCommitFirestore(canonicalCommit, tasks);
 
     log.info(
-      'Immediately scheduled tasks for $commit: '
+      'Immediately scheduled tasks for $canonicalCommit: '
       '${toBeScheduled.map((t) => '"${t.taskName}"').join(', ')}',
     );
     await _batchScheduleBuilds(
-      commit.toRef(),
+      canonicalCommit.toRef(),
       toBeScheduled,
       contentHash: contentHash,
     );
-    await _uploadToBigQuery(commit);
+    await _uploadToBigQuery(canonicalCommit);
   }
 
   Future<void> _addCommitFirestore(

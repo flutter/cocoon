@@ -11,6 +11,9 @@ part of 'dynamic_config.dart';
 DynamicConfig _$DynamicConfigFromJson(Map<String, dynamic> json) =>
     DynamicConfig(
       backfillerCommitLimit: (json['backfillerCommitLimit'] as num?)?.toInt(),
+      ciEnabledRepos: (json['ciEnabledRepos'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList(),
       ciYaml: json['ciYaml'] == null
           ? null
           : CiYamlFlags.fromJson(json['ciYaml'] as Map<String, dynamic>?),
@@ -41,6 +44,7 @@ DynamicConfig _$DynamicConfigFromJson(Map<String, dynamic> json) =>
 Map<String, dynamic> _$DynamicConfigToJson(DynamicConfig instance) =>
     <String, dynamic>{
       'backfillerCommitLimit': instance.backfillerCommitLimit,
+      'ciEnabledRepos': instance.ciEnabledRepos,
       'contentAwareHashing': instance.contentAwareHashing.toJson(),
       'ciYaml': instance.ciYaml.toJson(),
       'closeMqGuardAfterPresubmit': instance.closeMqGuardAfterPresubmit,

@@ -222,6 +222,35 @@ void main() {
         expect(firestore, existsInStorage(fs.Commit.metadata, isEmpty));
       });
 
+      test(
+        'canonicalizes mixed-case flutter commit before loading ci.yaml and persisting',
+        () async {
+          config.supportedBranchesValue = <String>['master'];
+          ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionCiYaml);
+          final mixedCaseCommit = fs.Commit(
+            createTimestamp: 1,
+            sha: 'mixed1',
+            author: 'Username',
+            avatar: 'http://example.org/avatar.jpg',
+            repositoryPath: 'Flutter/Flutter',
+            branch: 'master',
+            message: 'commit message',
+          );
+
+          await scheduler.addCommits([mixedCaseCommit]);
+
+          expect(
+            firestore,
+            existsInStorage(fs.Commit.metadata, [
+              isCommit
+                  .hasRepositoryPath('flutter/flutter')
+                  .hasSha('mixed1')
+                  .hasBranch('master'),
+            ]),
+          );
+        },
+      );
+
       test('schedules cocoon based targets', () async {
         final luciBuildService = MockLuciBuildService();
         when(

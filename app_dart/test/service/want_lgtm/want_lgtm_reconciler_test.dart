@@ -53,11 +53,7 @@ void main() {
       'skia-flutter-autoroll',
     };
     config.dynamicConfig = DynamicConfig(
-      wantLgtm: WantLgtmFlags(
-        enabled: true,
-        useForAllRepos: false,
-        enabledRepos: ['flutter/flutter'],
-      ),
+      wantLgtm: WantLgtmFlags(enabled: true, enabledRepos: ['flutter/flutter']),
     );
   });
 
@@ -99,11 +95,7 @@ void main() {
 
     test('skips when rollout flag is disabled and no existing state', () async {
       config.dynamicConfig = DynamicConfig(
-        wantLgtm: WantLgtmFlags(
-          enabled: false,
-          useForAllRepos: false,
-          enabledRepos: [],
-        ),
+        wantLgtm: WantLgtmFlags(enabled: false, enabledRepos: []),
       );
 
       final result = await reconciler.reconcilePullRequest(slug, prNumber);

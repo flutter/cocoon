@@ -89,16 +89,13 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// The [http.Client] to use for requests.
   http.Client get httpClient => _httpClient;
 
-  /// List of Github presubmit supported repos.
+  /// List of Github presubmit supported repos, backed by dynamic
+  /// `ciEnabledRepos` configuration.
   ///
   /// This adds support for the `waiting for tree to go green label` to the repo.
   ///
   /// Relies on the GitHub Checks API being enabled for this repo.
-  Set<gh.RepositorySlug> get supportedRepos => <gh.RepositorySlug>{
-    cocoonSlug,
-    flutterSlug,
-    packagesSlug,
-  };
+  Set<gh.RepositorySlug> get supportedRepos => flags.ciEnabledRepoSlugs;
 
   /// Repositories that have all tasks scheduled immediately upon merge.
   ///
@@ -139,14 +136,14 @@ interface class Config extends DynamicallyUpdatedConfig {
 
   /// The tip of tree branch for [slug].
   static String defaultBranch(gh.RepositorySlug slug) {
-    final defaultBranches = <gh.RepositorySlug, String>{
-      cocoonSlug: 'main',
-      flutterSlug: 'master',
-      packagesSlug: 'main',
-      recipesSlug: 'main',
+    final defaultBranches = <String, String>{
+      cocoonSlug.fullName: 'main',
+      flutterSlug.fullName: 'master',
+      packagesSlug.fullName: 'main',
+      recipesSlug.fullName: 'main',
     };
 
-    return defaultBranches[slug] ?? kDefaultBranchName;
+    return defaultBranches[slug.fullName.toLowerCase()] ?? kDefaultBranchName;
   }
 
   /// Memorystore subcache name to store [CocoonConfig] values in.
@@ -428,7 +425,7 @@ interface class Config extends DynamicallyUpdatedConfig {
   };
 
   Future<String> generateGithubToken(gh.RepositorySlug slug) async {
-    final cacheKey = 'githubToken-${slug.fullName}';
+    final cacheKey = 'githubToken-${slug.fullName.toLowerCase()}';
 
     // 1. Fast path: check cache first without locking
     final cachedValue = await _cache.get(configCacheName, cacheKey);
@@ -472,10 +469,34 @@ interface class Config extends DynamicallyUpdatedConfig {
     return token!;
   }
 
+  static Object? _findAppInstallation(
+    Map<String, Object?> appInstallations,
+    gh.RepositorySlug slug,
+  ) {
+    if (appInstallations[slug.fullName] case final Object exact) {
+      return exact;
+    }
+    final normalized = slug.fullName.toLowerCase();
+    for (final entry in appInstallations.entries) {
+      if (entry.key.toLowerCase() == normalized) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
   Future<Uint8List> _generateGithubToken(gh.RepositorySlug slug) async {
     final appInstallations = await githubAppInstallations;
-    final appInstallation =
-        appInstallations[slug.fullName]['installation_id'] as String?;
+    final installation = _findAppInstallation(appInstallations, slug);
+    final appInstallation = installation is Map<String, Object?>
+        ? installation['installation_id'] as String?
+        : null;
+    if (appInstallation == null || appInstallation.isEmpty) {
+      throw StateError(
+        'Missing GitHub App installation_id for ${slug.fullName} '
+        'in APP_DART_GITHUBAPP_INSTALLATIONS',
+      );
+    }
     final jsonWebToken = generateGitHubJws(
       privateKeyPem: await githubPrivateKey,
       githubAppId: await githubAppId,

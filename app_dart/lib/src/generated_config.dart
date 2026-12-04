@@ -12,6 +12,12 @@ allowManualTreeClosures: true
 
 backfillerCommitLimit: 50
 
+# GitHub repositories onboarded to Flutter CI (.ci.yaml, LUCI, GoB).
+ciEnabledRepos:
+  - flutter/cocoon
+  - flutter/flutter
+  - flutter/packages
+
 ciYaml:
 
 contentAwareHashing:
@@ -51,6 +57,5 @@ orderedPresubmit:
 # Whether to block PR merge until all requested or explicit reviewers have approved.
 wantLgtm:
   enabled: false
-  useForAllRepos: false
   enabledRepos: []
 ''';

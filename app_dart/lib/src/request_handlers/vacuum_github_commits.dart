@@ -35,12 +35,13 @@ final class VacuumGithubCommits extends ApiRequestHandler {
     final Iterable<gh.RepositorySlug> repos;
     if (request.uri.queryParameters[_paramRepo] case final specific?) {
       final repo = gh.RepositorySlug.full(specific);
-      if (!config.supportedRepos.contains(repo)) {
+      final canonicalRepo = config.supportedRepos.lookup(repo);
+      if (canonicalRepo == null) {
         return Response.json({
           'error': 'repo not found: $repo',
         }, statusCode: 404);
       }
-      repos = [repo];
+      repos = [canonicalRepo];
     } else {
       repos = config.supportedRepos;
     }

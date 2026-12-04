@@ -8,6 +8,7 @@ import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/request_handling/exceptions.dart';
 import 'package:cocoon_service/src/service/config.dart';
+import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:cocoon_service/src/service/gerrit_service.dart';
 import 'package:github/github.dart';
 import 'package:http/http.dart' as http;
@@ -243,6 +244,38 @@ void main() {
         '00439ab49a991db42595f14078adb9811a6f60c6',
       );
       expect(attempts, 2);
+    });
+  });
+
+  group('findMirroredCommit', () {
+    test('matches mixed-case CI-enabled slug against supportedRepos', () async {
+      Uri? requestedUrl;
+      mockHttpClient = MockClient((request) async {
+        requestedUrl = request.url;
+        return http.Response(getCommitJson, HttpStatus.ok);
+      });
+      gerritService = GerritService(
+        config: FakeConfig(
+          dynamicConfig: DynamicConfig(
+            ciEnabledRepos: const <String>['flutter/flutter'],
+          ),
+        ),
+        authClient: mockHttpClient,
+        retryDelay: Duration.zero,
+      );
+
+      final commit = await gerritService.findMirroredCommit(
+        RepositorySlug('Flutter', 'Flutter'),
+        '7a702db7c1c8dc057d95e0d23849c885b3463ff3',
+      );
+      expect(commit, isNotNull);
+      expect(commit!.commit, '7a702db7c1c8dc057d95e0d23849c885b3463ff3');
+      expect(
+        requestedUrl,
+        Uri.parse(
+          'https://flutter-review.googlesource.com/projects/mirrors%2Fflutter/commits/7a702db7c1c8dc057d95e0d23849c885b3463ff3',
+        ),
+      );
     });
   });
 }

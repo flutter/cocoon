@@ -256,9 +256,6 @@ final class WantLgtmCheckWriter {
   /// disturb active repositories.
   Future<int> sweepInProgressRuns({bool dryRun = false}) async {
     final wantLgtmFlags = _config.flags.wantLgtm;
-    if (wantLgtmFlags.enabled && wantLgtmFlags.useForAllRepos) {
-      return 0;
-    }
     final states = await WantLgtmState.queryInProgress(
       firestoreService: _firestoreService,
       excludedSlugs: wantLgtmFlags.enabled

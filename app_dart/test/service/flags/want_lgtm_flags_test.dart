@@ -16,14 +16,12 @@ void main() {
     test('defaultInstance has expected defaults', () {
       const flags = WantLgtmFlags.defaultInstance;
       expect(flags.enabled, isFalse);
-      expect(flags.useForAllRepos, isFalse);
       expect(flags.enabledRepos, isEmpty);
     });
 
     test('isEnabledForRepo returns false when enabled is false', () {
       final flags = WantLgtmFlags(
         enabled: false,
-        useForAllRepos: true,
         enabledRepos: ['flutter/cocoon'],
       );
       expect(
@@ -36,31 +34,12 @@ void main() {
       );
     });
 
-    test(
-      'isEnabledForRepo returns true for any repo when useForAllRepos is true',
-      () {
-        final flags = WantLgtmFlags(
-          enabled: true,
-          useForAllRepos: true,
-          enabledRepos: [],
-        );
-        expect(
-          flags.isEnabledForRepo(RepositorySlug('flutter', 'cocoon')),
-          isTrue,
-        );
-        expect(
-          flags.isEnabledForRepo(RepositorySlug('flutter', 'flutter')),
-          isTrue,
-        );
-      },
-    );
-
-    test('isEnabledForRepo matches case-insensitively in enabledRepos', () {
+    test('isEnabledForRepo matches case-insensitively and canonicalizes', () {
       final flags = WantLgtmFlags(
         enabled: true,
-        useForAllRepos: false,
-        enabledRepos: ['flutter/Cocoon'],
+        enabledRepos: [' flutter/Cocoon ', 'FLUTTER/cocoon'],
       );
+      expect(flags.enabledRepos, ['flutter/cocoon']);
       expect(
         flags.isEnabledForRepo(RepositorySlug('flutter', 'cocoon')),
         isTrue,
@@ -75,23 +54,48 @@ void main() {
       );
     });
 
-    test('JSON round-trip preserves values', () {
+    test('rejects malformed repository slugs', () {
+      for (final bad in const [
+        '',
+        'flutter',
+        'flutter/',
+        '/rfc',
+        'flutter/rfc/extra',
+        'flutter / rfc',
+      ]) {
+        expect(
+          () => WantLgtmFlags(enabled: true, enabledRepos: [bad]),
+          throwsA(isA<FormatException>()),
+          reason: 'Expected FormatException for "$bad"',
+        );
+      }
+    });
+
+    test('JSON round-trip preserves values and ignores legacy keys', () {
       final flags = WantLgtmFlags(
         enabled: true,
-        useForAllRepos: false,
-        enabledRepos: ['flutter/cocoon', 'flutter/flutter'],
+        enabledRepos: ['flutter/cocoon', 'flutter/rfc'],
       );
-      final json = flags.toJson();
+      final json = <String, Object?>{...flags.toJson(), 'useForAllRepos': true};
       final decoded = WantLgtmFlags.fromJson(json);
 
       expect(decoded.enabled, isTrue);
-      expect(decoded.useForAllRepos, isFalse);
-      expect(decoded.enabledRepos, ['flutter/cocoon', 'flutter/flutter']);
+      expect(decoded.enabledRepos, ['flutter/cocoon', 'flutter/rfc']);
     });
   });
 
   group('DynamicConfig integration', () {
-    test('defaultInstance contains WantLgtmFlags.defaultInstance', () {
+    test('defaultInstance has default ciEnabledRepos and wantLgtm', () {
+      expect(DynamicConfig.defaultInstance.ciEnabledRepos, [
+        'flutter/cocoon',
+        'flutter/flutter',
+        'flutter/packages',
+      ]);
+      expect(DynamicConfig.defaultInstance.ciEnabledRepoSlugs, {
+        RepositorySlug('flutter', 'cocoon'),
+        RepositorySlug('flutter', 'flutter'),
+        RepositorySlug('flutter', 'packages'),
+      });
       expect(DynamicConfig.defaultInstance.wantLgtm.enabled, isFalse);
       expect(
         DynamicConfig.defaultInstance.isWantLgtmEnabledForRepo(
@@ -101,25 +105,59 @@ void main() {
       );
     });
 
-    test('parses wantLgtm from YAML', () {
+    test('parses ciEnabledRepos and wantLgtm from YAML', () {
       const yamlContent = '''
+ciEnabledRepos:
+  - flutter/Flutter
+  - flutter/cocoon
 wantLgtm:
   enabled: true
-  useForAllRepos: false
   enabledRepos:
     - flutter/cocoon
+    - flutter/rfc
 ''';
       final yaml = loadYaml(yamlContent) as YamlMap;
       final config = DynamicConfig.fromYaml(yaml);
 
+      expect(config.ciEnabledRepos, ['flutter/flutter', 'flutter/cocoon']);
+      expect(config.ciEnabledRepoSlugs, {
+        RepositorySlug('flutter', 'flutter'),
+        RepositorySlug('flutter', 'cocoon'),
+      });
+      expect(
+        identical(config.ciEnabledRepoSlugs, config.ciEnabledRepoSlugs),
+        isTrue,
+      );
+      expect(
+        config.ciEnabledRepoSlugs.contains(
+          RepositorySlug('Flutter', 'FLUTTER'),
+        ),
+        isTrue,
+      );
+      expect(
+        config.ciEnabledRepoSlugs.contains(RepositorySlug('flutter', 'rfc')),
+        isFalse,
+      );
       expect(config.wantLgtm.enabled, isTrue);
       expect(
-        config.isWantLgtmEnabledForRepo(RepositorySlug('flutter', 'cocoon')),
+        config.isWantLgtmEnabledForRepo(RepositorySlug('flutter', 'rfc')),
         isTrue,
       );
       expect(
         config.isWantLgtmEnabledForRepo(RepositorySlug('flutter', 'flutter')),
         isFalse,
+      );
+    });
+
+    test('rejects malformed ciEnabledRepos in YAML', () {
+      const yamlContent = '''
+ciEnabledRepos:
+  - not-a-slug
+''';
+      final yaml = loadYaml(yamlContent) as YamlMap;
+      expect(
+        () => DynamicConfig.fromYaml(yaml),
+        throwsA(isA<FormatException>()),
       );
     });
   });
