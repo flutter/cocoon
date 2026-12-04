@@ -95,7 +95,7 @@ void main() {
       );
     });
 
-    test('data should be true when given Succeeded', () async {
+    test('buildStatus should be success when given success', () async {
       final treeBuildStatus = await service.fetchTreeBuildStatus(
         repo: 'flutter',
       );
@@ -103,7 +103,7 @@ void main() {
       expect(treeBuildStatus.data!.buildStatus, BuildStatus.success);
     });
 
-    test('data should be false when given Failed', () async {
+    test('buildStatus should be failure when given failure', () async {
       service = AppEngineCocoonService(
         client: MockClient((Request request) async {
           return Response(jsonBuildStatusFalseResponse, 200);
@@ -315,7 +315,7 @@ void main() {
       );
     });
 
-    test('should return false if request failed', () async {
+    test('should have error if request failed', () async {
       service = AppEngineCocoonService(
         client: MockClient((Request request) async {
           return Response('', 500);
@@ -328,7 +328,11 @@ void main() {
           branch: 'master',
         ),
         completion(
-          isA<CocoonResponse<bool>>().having((r) => r.error, 'data', isNotNull),
+          isA<CocoonResponse<bool>>().having(
+            (r) => r.error,
+            'error',
+            isNotNull,
+          ),
         ),
       );
     });
@@ -390,7 +394,7 @@ void main() {
       );
     });
 
-    test('data should be expected list of branches', () async {
+    test('data should be expected list of repos', () async {
       final repos = await service.fetchRepos();
 
       expect(repos.data, <String>['flutter', 'cocoon', 'packages']);
@@ -664,7 +668,7 @@ void main() {
       expect(response.error, isNull);
     });
 
-    test('should set error in response if ID token is null', () async {
+    test('should set error in response if ID token is empty', () async {
       service = AppEngineCocoonService(
         client: MockClient((Request request) async {
           return Response('', 200);

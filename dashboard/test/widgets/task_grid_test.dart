@@ -407,7 +407,7 @@ void main() {
     );
   });
 
-  testWidgets('Cocoon and LUCI tasks share the same column', (
+  testWidgets('Tasks with the same builder name share the same column', (
     WidgetTester tester,
   ) async {
     await precacheTaskIcons(tester);
@@ -417,7 +417,7 @@ void main() {
     // ✓
     //
     // To construct the matrix from this diagram, each [CommitStatus] will have a [Task]
-    // that shares its name, but will have a different stage name.
+    // with the same builder name.
 
     final statuses = [
       CommitStatus(
@@ -559,56 +559,8 @@ void main() {
     expect(find.byIcon(Icons.priority_high), findsNothing);
   });
 
-  testWidgets('TaskGrid shows icon for isTestFlaky tasks', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: TaskGrid(
-            buildState: FakeBuildState(
-              authService: MockFirebaseAuthService(),
-              cocoonService: MockCocoonService(),
-            ),
-            commitStatuses: [
-              CommitStatus(
-                commit: generateCommitForTest(author: 'Cast'),
-                tasks: [
-                  generateTaskForTest(
-                    status: TaskStatus.succeeded,
-                    attempts: 2,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    expect(find.byIcon(Icons.priority_high), findsOneWidget);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: TaskGrid(
-            buildState: FakeBuildState(
-              authService: MockFirebaseAuthService(),
-              cocoonService: MockCocoonService(),
-            ),
-            commitStatuses: [
-              CommitStatus(
-                commit: generateCommitForTest(author: 'Cast'),
-                tasks: [generateTaskForTest(status: TaskStatus.succeeded)],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    expect(find.byIcon(Icons.priority_high), findsNothing);
-  });
-
   testWidgets(
-    'TaskGrid shows icon for isTestFlaky tasks with multiple attempts',
+    'TaskGrid shows icon for Task.isFlaky tasks with multiple attempts',
     (WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -655,7 +607,7 @@ void main() {
       final cells = latticeScrollView.cells;
       final myCells = cells.first;
       expect(myCells.length, 3);
-      myCells.removeAt(0); // the first element is the github author box.
+      myCells.removeAt(0); // the first element is the empty corner cell.
       expect(myCells[0].taskName, '1');
       expect(myCells[1].taskName, '2');
     },

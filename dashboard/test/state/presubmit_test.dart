@@ -154,7 +154,7 @@ void main() {
   );
 
   test(
-    'PresubmitState fetchCheckDetails updates checks and notifies listeners',
+    'PresubmitState fetchJobDetails updates jobs and notifies listeners',
     () async {
       final checks = [
         PresubmitJobResponse(
@@ -288,7 +288,6 @@ void main() {
         authService: mockAuthService,
       );
       localPresubmitState.syncUpdate({'pr': '123'});
-      // Wait for constructor fetch
       await Future<void>.delayed(Duration.zero);
       clearInteractions(mockCocoonService);
 
@@ -296,9 +295,9 @@ void main() {
       when(mockAuthService.isAuthenticated).thenReturn(true);
       localPresubmitState.onAuthChanged();
 
-      // onAuthChanged triggers _fetchRefreshUpdate -> fetchIfNeeded -> fetchAvailableShas
+      // onAuthChanged triggers _fetchRefreshUpdate -> fetchAvailableShas
       // which is async. We just need to wait for it to complete.
-      await localPresubmitState.fetchAvailableShas();
+      await Future<void>.delayed(Duration.zero);
 
       verify(
         mockCocoonService.fetchPresubmitGuardSummaries(
@@ -310,7 +309,7 @@ void main() {
   );
 
   test(
-    'PresubmitState refreshes on auth change when becoming unauthenticated',
+    'PresubmitState does not refresh on auth change when becoming unauthenticated',
     () async {
       when(mockAuthService.isAuthenticated).thenReturn(true);
       final localPresubmitState = PresubmitState(
@@ -382,7 +381,7 @@ void main() {
     ).called(1);
   });
   test(
-    'syncUpdate with null sha resets _lastFetchedPr to force re-fetch when pr is the same',
+    'update with null sha resets _lastFetchedPr to force re-fetch when pr is the same',
     () async {
       const summaries = [
         PresubmitGuardSummary(
