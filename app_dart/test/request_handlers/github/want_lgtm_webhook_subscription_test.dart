@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/mocks.dart';
@@ -18,7 +19,8 @@ import 'package:github/github.dart' hide Branch, CheckRun;
 import 'package:github/github.dart' as github show CheckRun;
 import 'package:googleapis/firestore/v1.dart'
     show BatchWriteRequest, BatchWriteResponse, CommitResponse, Document, Write;
-import 'package:graphql/client.dart' show GraphQLClient;
+import 'package:graphql/client.dart'
+    show GraphQLClient, QueryResult, QueryResultSource;
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
@@ -84,6 +86,101 @@ final class _TrackingConfig extends FakeConfig {
       throw StateError('Secret manager unavailable');
     }
     return super.createGitHubGraphQLClient();
+  }
+}
+
+final class _UnexpectedQueryFirestore extends Fake implements FirestoreService {
+  @override
+  Future<List<Document>> query(
+    String collectionId,
+    Map<String, Object> filterMap, {
+    int? limit,
+    Map<String, String>? orderMap,
+    String compositeFilterOp = kCompositeFilterOpAnd,
+    Transaction? transaction,
+  }) => throw StateError('Unexpected Firestore query on $collectionId');
+}
+
+final class _ContendedLockCacheService extends InMemoryCacheService {
+  @override
+  Future<bool> tryLock(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl, [
+    int retries = 5,
+  ]) async => false;
+}
+
+final class _FailOnceOnPrefixCacheService extends InMemoryCacheService {
+  _FailOnceOnPrefixCacheService(this.prefix);
+
+  final String prefix;
+  var _failed = false;
+
+  @override
+  Future<bool> tryLock(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl, [
+    int retries = 5,
+  ]) async {
+    if (!_failed && key.startsWith(prefix)) {
+      _failed = true;
+      return false;
+    }
+    return super.tryLock(key, block, ttl, retries);
+  }
+}
+
+final class _RecordingLockCacheService extends InMemoryCacheService {
+  _RecordingLockCacheService(this.acquiredKeys);
+
+  final List<String> acquiredKeys;
+  final Map<String, Duration> setTtls = <String, Duration>{};
+
+  @override
+  Future<bool> tryLock(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl, [
+    int retries = 5,
+  ]) {
+    acquiredKeys.add(key);
+    return super.tryLock(key, block, ttl, retries);
+  }
+
+  @override
+  Future<Uint8List?> set(
+    String subcacheName,
+    String key,
+    Uint8List? value, {
+    Duration ttl = const Duration(minutes: 1),
+  }) {
+    setTtls[key] = ttl;
+    return super.set(subcacheName, key, value, ttl: ttl);
+  }
+}
+
+final class _FailOnceReconciler extends _FakeWantLgtmReconciler {
+  var _failed = false;
+
+  @override
+  Future<WantLgtmReconcileResult> reconcilePullRequest(
+    RepositorySlug slug,
+    int prNumber, {
+    PullRequest? pullRequest,
+    String? triggerReason,
+  }) async {
+    if (!_failed) {
+      _failed = true;
+      throw StateError('transient WANT_LGTM failure');
+    }
+    return super.reconcilePullRequest(
+      slug,
+      prNumber,
+      pullRequest: pullRequest,
+      triggerReason: triggerReason,
+    );
   }
 }
 
@@ -208,6 +305,7 @@ void main() {
   late MockPullRequestsService pullRequestsService;
   late MockPullRequestLabelProcessor pullRequestLabelProcessor;
   late MockGithubChecksUtil mockGithubChecksUtil;
+  late IssueService issueService;
   late _FakeWantLgtmReconciler fakeReconciler;
   late SubscriptionTester tester;
   late GithubWebhookSubscription webhook;
@@ -223,6 +321,14 @@ void main() {
     pullRequestsService = MockPullRequestsService();
     pullRequestLabelProcessor = MockPullRequestLabelProcessor();
     mockGithubChecksUtil = MockGithubChecksUtil();
+    final guardedFirestore = _UnexpectedQueryFirestore();
+    issueService = IssueService(
+      firestore: guardedFirestore,
+      suppressionService: TestSuppression(
+        firestore: guardedFirestore,
+        cache: CacheService.inMemory(),
+      ),
+    );
     fakeReconciler = _FakeWantLgtmReconciler();
 
     config = FakeConfig(
@@ -281,6 +387,7 @@ void main() {
       gerritService: gerritService,
       commitService: commitService,
       firestore: firestore,
+      issueService: issueService,
       pullRequestLabelProcessorProvider:
           ({
             required Config config,
@@ -551,9 +658,9 @@ void main() {
         expect(
           events,
           containsAllInOrder(<String>[
-            'lock_acquired:pr_lock_flutter_flutter_$prNumber',
+            'lock_acquired:want_lgtm_lock_flutter_flutter_$prNumber',
             'wantLgtmState_read',
-            'lock_released:pr_lock_flutter_flutter_$prNumber',
+            'lock_released:want_lgtm_lock_flutter_flutter_$prNumber',
           ]),
         );
         expect(events, isNot(contains('createGitHubGraphQLClient')));
@@ -612,9 +719,9 @@ void main() {
           expect(
             events,
             containsAllInOrder(<String>[
-              'lock_acquired:pr_lock_flutter_flutter_$prNumber',
+              'lock_acquired:want_lgtm_lock_flutter_flutter_$prNumber',
               'wantLgtmState_read',
-              'lock_released:pr_lock_flutter_flutter_$prNumber',
+              'lock_released:want_lgtm_lock_flutter_flutter_$prNumber',
             ]),
           );
         },
@@ -645,9 +752,9 @@ void main() {
         expect(
           events,
           containsAllInOrder(<String>[
-            'lock_acquired:pr_lock_flutter_flutter_$prNumber',
+            'lock_acquired:want_lgtm_lock_flutter_flutter_$prNumber',
             'createGitHubGraphQLClient',
-            'lock_released:pr_lock_flutter_flutter_$prNumber',
+            'lock_released:want_lgtm_lock_flutter_flutter_$prNumber',
           ]),
         );
       },
@@ -685,7 +792,7 @@ void main() {
       expect(fakeReconciler.prCalls, isEmpty);
     });
 
-    test('throws InternalServerError on unsupported repository', () async {
+    test('returns 200 OK no-op on unconfigured repository', () async {
       final unsupported = RepositorySlug('flutter', 'unsupported_repo');
       tester.message = _createReviewMessage(
         action: 'submitted',
@@ -693,7 +800,8 @@ void main() {
         prNumber: prNumber,
       );
 
-      expect(tester.post(webhook), throwsA(isA<InternalServerError>()));
+      final response = await tester.post(webhook);
+      expect(response, same(Response.emptyOk));
       expect(fakeReconciler.prCalls, isEmpty);
     });
   });
@@ -826,12 +934,722 @@ void main() {
         expect(fakeReconciler.mgCalls, isEmpty);
       },
     );
+
+    test(
+      'checks_requested skips WANT_LGTM on CI repo while waiting for GoB mirror',
+      () async {
+        gerritService.commitsValue = const [];
+        tester.message = generateMergeGroupMessage(
+          action: 'checks_requested',
+          message: 'Checks requested for merge group',
+          repository: 'flutter/flutter',
+          headSha: headSha,
+          headRef: 'refs/heads/gh-readonly-queue/master/pr-42-deadbeef1234',
+        );
+
+        final response = await tester.post(webhook);
+        expect(response.statusCode, 503);
+        expect(fakeReconciler.mgCalls, isEmpty);
+      },
+    );
   });
+
+  GithubWebhookSubscription buildWebhook({
+    CacheService? cacheOverride,
+    WantLgtmReconciler? reconcilerOverride,
+  }) => GithubWebhookSubscription(
+    cache: cacheOverride ?? CacheService.inMemory(),
+    config: config,
+    scheduler: scheduler,
+    gerritService: gerritService,
+    commitService: commitService,
+    firestore: firestore,
+    issueService: issueService,
+    pullRequestLabelProcessorProvider:
+        ({
+          required Config config,
+          required GithubService githubService,
+          required PullRequest pullRequest,
+        }) => pullRequestLabelProcessor,
+    wantLgtmReconciler: reconcilerOverride ?? fakeReconciler,
+    githubChecksUtil: mockGithubChecksUtil,
+  );
+
+  group('WANT_LGTM-only repository routing (flutter/rfc)', () {
+    final rfcSlug = RepositorySlug('flutter', 'rfc');
+
+    setUp(() {
+      config.dynamicConfig = DynamicConfig(
+        wantLgtm: WantLgtmFlags(
+          enabled: true,
+          enabledRepos: const <String>['flutter/flutter', 'flutter/rfc'],
+        ),
+      );
+    });
+
+    for (final action in const <String>[
+      'opened',
+      'edited',
+      'reopened',
+      'synchronize',
+      'ready_for_review',
+      'review_requested',
+      'review_request_removed',
+    ]) {
+      test('pull_request $action runs WANT_LGTM without CI work', () async {
+        tester.message = generateGithubWebhookMessage(
+          action: action,
+          number: prNumber,
+          slug: rfcSlug,
+          headSha: headSha,
+        );
+
+        final response = await tester.post(webhook);
+        expect(response, same(Response.emptyOk));
+        expect(fakeReconciler.prCalls, hasLength(1));
+        expect(fakeReconciler.prCalls.single.slug, rfcSlug);
+        expect(fakeReconciler.prCalls.single.prNumber, prNumber);
+        expect(fakeReconciler.prCalls.single.triggerReason, action);
+        verifyNever(scheduler.createAwaitingCicdLabelCheckRun(any, any));
+        verifyNever(
+          scheduler.triggerPresubmitTargets(
+            pullRequest: anyNamed('pullRequest'),
+          ),
+        );
+        expect(firestore.documents, isEmpty);
+      });
+    }
+
+    test('pull_request labeled is a 200 OK no-op', () async {
+      tester.message = generateGithubWebhookMessage(
+        action: 'labeled',
+        number: prNumber,
+        slug: rfcSlug,
+        headSha: headSha,
+      );
+
+      final response = await tester.post(webhook);
+      expect(response, same(Response.emptyOk));
+      expect(fakeReconciler.prCalls, isEmpty);
+      verifyNever(scheduler.resolveAwaitingCicdLabelCheckRun(any, any));
+    });
+
+    test(
+      'pull_request closed waives open WANT_LGTM without CI or GoB',
+      () async {
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: rfcSlug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 5001,
+            checkRunStatus: 'in_progress',
+            checkRunTitle: 'Waiting on reviewer',
+          ),
+        );
+        when(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: anyNamed('detailsUrl'),
+            output: anyNamed('output'),
+          ),
+        ).thenAnswer((_) async {});
+
+        tester.message = generateGithubWebhookMessage(
+          action: 'closed',
+          number: prNumber,
+          slug: rfcSlug,
+          headSha: headSha,
+          merged: true,
+        );
+
+        final response = await tester.post(webhook);
+        expect(response, same(Response.emptyOk));
+        verifyNever(
+          scheduler.cancelPreSubmitTargets(
+            pullRequest: anyNamed('pullRequest'),
+            reason: anyNamed('reason'),
+          ),
+        );
+        verifyNever(scheduler.addPullRequest(any));
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            config,
+            rfcSlug,
+            argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 5001)),
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.neutral,
+            detailsUrl: 'https://github.com/flutter/rfc/pull/$prNumber',
+            output: anyNamed('output'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test('pull_request_review reconciles WANT_LGTM', () async {
+      tester.message = _createReviewMessage(
+        action: 'submitted',
+        slug: rfcSlug,
+        prNumber: prNumber,
+      );
+
+      final response = await tester.post(webhook);
+      expect(response, same(Response.emptyOk));
+      expect(fakeReconciler.prCalls, hasLength(1));
+      expect(fakeReconciler.prCalls.single.slug, rfcSlug);
+      expect(fakeReconciler.prCalls.single.triggerReason, 'review_submitted');
+    });
+
+    test(
+      'check_run routes WANT_LGTM rerequested and ignores other checks',
+      () async {
+        tester.message = _createCheckRunMessage(
+          action: 'rerequested',
+          checkName: Config.kWantLgtmCheckName,
+          slug: rfcSlug,
+          prNumber: prNumber,
+        );
+        expect(await tester.post(webhook), same(Response.emptyOk));
+        expect(fakeReconciler.prCalls, hasLength(1));
+
+        tester.message = _createCheckRunMessage(
+          action: 'rerequested',
+          checkName: 'github-actions-lint',
+          slug: rfcSlug,
+          prNumber: prNumber,
+        );
+        expect(await tester.post(webhook), same(Response.emptyOk));
+        verifyNever(scheduler.processCheckRun(any));
+      },
+    );
+
+    test(
+      'merge_group checks_requested waives WANT_LGTM without GoB and destroyed is no-op',
+      () async {
+        gerritService.commitsValue = const [];
+        tester.message = generateMergeGroupMessage(
+          action: 'checks_requested',
+          message: 'Checks requested for merge group',
+          repository: 'flutter/rfc',
+          headSha: headSha,
+          headRef: 'refs/heads/gh-readonly-queue/main/pr-7-deadbeef1234',
+        );
+
+        expect(await tester.post(webhook), same(Response.emptyOk));
+        expect(fakeReconciler.mgCalls, hasLength(1));
+        expect(fakeReconciler.mgCalls.single.slug, rfcSlug);
+        expect(fakeReconciler.mgCalls.single.prNumber, 7);
+        verifyNever(
+          scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: anyNamed('mergeGroupEvent'),
+          ),
+        );
+
+        tester.message = generateMergeGroupMessage(
+          action: 'destroyed',
+          message: 'Merge group destroyed',
+          repository: 'flutter/rfc',
+          headSha: headSha,
+          headRef: 'refs/heads/gh-readonly-queue/main/pr-7-deadbeef1234',
+          reason: 'dequeued',
+        );
+        expect(await tester.post(webhook), same(Response.emptyOk));
+        verifyNever(
+          scheduler.cancelDestroyedMergeGroupTargets(
+            headSha: anyNamed('headSha'),
+          ),
+        );
+      },
+    );
+
+    test('issues, create, and workflow_job are 200 OK no-ops', () async {
+      tester.message = _webhookPush('issues', <String, Object?>{
+        'action': 'closed',
+        'repository': _repoJson(rfcSlug),
+        'issue': <String, Object?>{
+          'number': 1,
+          'html_url': 'https://github.com/flutter/rfc/issues/1',
+        },
+      });
+      expect(await tester.post(webhook), same(Response.emptyOk));
+
+      tester.message = _webhookPush('create', <String, Object?>{
+        'ref': 'flutter-3.27-candidate.0',
+        'ref_type': 'branch',
+        'repository': _repoJson(rfcSlug),
+      });
+      expect(await tester.post(webhook), same(Response.emptyOk));
+      verifyNever(commitService.handleCreateGithubRequest(any));
+
+      tester.message = _webhookPush('create', <String, Object?>{
+        'ref': null,
+        'ref_type': 'branch',
+        'repository': _repoJson(slug),
+      });
+      expect(await tester.post(webhook), same(Response.emptyOk));
+      verifyNever(commitService.handleCreateGithubRequest(any));
+
+      when(
+        commitService.handleCreateGithubRequest(any),
+      ).thenAnswer((_) async {});
+      tester.message = _webhookPush('create', <String, Object?>{
+        'ref': 'flutter-3.27-candidate.0',
+        'ref_type': 'branch',
+        'repository': _repoJson(slug),
+      });
+      expect(await tester.post(webhook), same(Response.emptyOk));
+      verify(commitService.handleCreateGithubRequest(any)).called(1);
+
+      tester.message = _webhookPush('create', '{not valid json');
+      expect(await tester.post(webhook), same(Response.emptyOk));
+      verifyNever(commitService.handleCreateGithubRequest(any));
+
+      tester.message = _webhookPush('workflow_job', <String, Object?>{
+        'action': 'completed',
+        'repository': _repoJson(rfcSlug),
+        'workflow_job': <String, Object?>{
+          'id': 1,
+          'name': 'lint',
+          'head_sha': headSha,
+        },
+      });
+      expect(await tester.post(webhook), same(Response.emptyOk));
+      verifyNever(scheduler.processWorkflowJob(any));
+    });
+
+    test(
+      'workflow_job forwards CI-enabled repo and survives malformed payload',
+      () async {
+        when(
+          scheduler.processWorkflowJob(any),
+        ).thenAnswer((_) async => const ProcessCheckRunResult.success());
+        tester.message = _webhookPush('workflow_job', <String, Object?>{
+          'action': 'completed',
+          'repository': _repoJson(slug),
+          'workflow_job': <String, Object?>{
+            'id': 1,
+            'name': 'lint',
+            'head_sha': headSha,
+          },
+        });
+        expect(await tester.post(webhook), same(Response.emptyOk));
+        verify(scheduler.processWorkflowJob(any)).called(1);
+
+        tester.message = _webhookPush('workflow_job', '{not valid json');
+        expect(await tester.post(webhook), same(Response.emptyOk));
+      },
+    );
+
+    test(
+      'per-repo rollback returns 200 OK and still waives open in_progress PRs',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/flutter'],
+          ),
+        );
+
+        // New PR with no Firestore state: 200 OK no-op.
+        tester.message = generateGithubWebhookMessage(
+          action: 'opened',
+          number: prNumber,
+          slug: rfcSlug,
+          headSha: headSha,
+        );
+        expect(await tester.post(webhook), same(Response.emptyOk));
+        expect(fakeReconciler.prCalls, isEmpty);
+
+        // Existing PR with open in_progress state: still reaches reconciler to waive.
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: rfcSlug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 5002,
+            checkRunStatus: 'in_progress',
+            checkRunTitle: 'Waiting on reviewer',
+          ),
+        );
+        expect(await tester.post(webhook), same(Response.emptyOk));
+        expect(fakeReconciler.prCalls, hasLength(1));
+        expect(fakeReconciler.prCalls.single.slug, rfcSlug);
+      },
+    );
+
+    test('normalizes mixed-case slug in distributed lock key', () async {
+      final acquiredKeys = <String>[];
+      final recordingWebhook = buildWebhook(
+        cacheOverride: _RecordingLockCacheService(acquiredKeys),
+      );
+
+      tester.message = generateGithubWebhookMessage(
+        action: 'opened',
+        number: prNumber,
+        slug: RepositorySlug('Flutter', 'Rfc'),
+        headSha: headSha,
+      );
+      expect(await tester.post(recordingWebhook), same(Response.emptyOk));
+      expect(acquiredKeys, contains('want_lgtm_lock_flutter_rfc_$prNumber'));
+    });
+  });
+
+  group('WANT_LGTM lock, retry, and dedupe on CI repositories', () {
+    setUp(() {
+      config.dynamicConfig = DynamicConfig(
+        wantLgtm: WantLgtmFlags(
+          enabled: true,
+          enabledRepos: const <String>['flutter/flutter', 'flutter/rfc'],
+        ),
+      );
+    });
+
+    GithubWebhookSubscription buildRealReconcilerRetryWebhook({
+      required String snapshotHeadSha,
+    }) {
+      var nextCheckRunId = 9000;
+      when(
+        mockGithubChecksUtil.createCheckRun(
+          any,
+          any,
+          any,
+          any,
+          status: anyNamed('status'),
+          conclusion: anyNamed('conclusion'),
+          detailsUrl: anyNamed('detailsUrl'),
+          output: anyNamed('output'),
+        ),
+      ).thenAnswer(
+        (_) async => WantLgtmCheckWriter.checkRunWithId(++nextCheckRunId),
+      );
+      when(
+        mockGithubChecksUtil.updateCheckRun(
+          any,
+          any,
+          any,
+          status: anyNamed('status'),
+          conclusion: anyNamed('conclusion'),
+          detailsUrl: anyNamed('detailsUrl'),
+          output: anyNamed('output'),
+        ),
+      ).thenAnswer((_) async {});
+
+      final fakeGraphQLClient = FakeGraphQLClient()
+        ..queryResultForOptions = (options) => QueryResult(
+          options: options,
+          source: QueryResultSource.network,
+          data: _openPrSnapshotData(
+            headSha: snapshotHeadSha,
+            body: 'WANT_LGTM=@alice',
+            requestedReviewer: 'alice',
+          ),
+        );
+
+      return buildWebhook(
+        cacheOverride: _FailOnceOnPrefixCacheService('pr_lock_'),
+        reconcilerOverride: WantLgtmReconciler(
+          config: config,
+          graphQLClient: WantLgtmGraphQLClient(fakeGraphQLClient),
+          checkWriter: WantLgtmCheckWriter(
+            config: config,
+            githubChecksUtil: mockGithubChecksUtil,
+            firestoreService: firestore,
+          ),
+          firestoreService: firestore,
+        ),
+      );
+    }
+
+    test(
+      'want_lgtm_lock contention throws ServiceUnavailable before running CI',
+      () async {
+        final contendedWebhook = buildWebhook(
+          cacheOverride: _ContendedLockCacheService(),
+        );
+        tester.message = generateGithubWebhookMessage(
+          action: 'opened',
+          number: prNumber,
+          slug: slug,
+          headSha: headSha,
+        );
+
+        await expectLater(
+          tester.post(contendedWebhook),
+          throwsA(isA<ServiceUnavailable>()),
+        );
+        expect(fakeReconciler.prCalls, isEmpty);
+        verifyNever(scheduler.createAwaitingCicdLabelCheckRun(any, any));
+        verifyNever(
+          scheduler.triggerPresubmitTargets(
+            pullRequest: anyNamed('pullRequest'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'reopened retry after CI pr_lock contention does not create duplicate WANT_LGTM check runs',
+      () async {
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 8000,
+            checkRunStatus: 'completed',
+            checkRunConclusion: 'neutral',
+            checkRunTitle: 'WANT_LGTM: waived (PR closed)',
+          ),
+        );
+        final retryWebhook = buildRealReconcilerRetryWebhook(
+          snapshotHeadSha: headSha,
+        );
+
+        tester.message = _withPrBody(
+          generateGithubWebhookMessage(
+            action: 'reopened',
+            number: prNumber,
+            slug: slug,
+            headSha: headSha,
+          ),
+          'WANT_LGTM=@alice',
+        );
+
+        await expectLater(
+          tester.post(retryWebhook),
+          throwsA(isA<ServiceUnavailable>()),
+        );
+        expect(await tester.post(retryWebhook), same(Response.emptyOk));
+
+        verify(
+          mockGithubChecksUtil.createCheckRun(
+            config,
+            slug,
+            headSha,
+            Config.kWantLgtmCheckName,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: anyNamed('detailsUrl'),
+            output: anyNamed('output'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'stale synchronize retry after CI failure does not waive newer WANT_LGTM check run',
+      () async {
+        const nextSha = 'fedcba9876543210';
+        final retryWebhook = buildRealReconcilerRetryWebhook(
+          snapshotHeadSha: nextSha,
+        );
+
+        final staleSyncMsg = _withPrBody(
+          generateGithubWebhookMessage(
+            action: 'synchronize',
+            number: prNumber,
+            slug: slug,
+            headSha: headSha,
+          ),
+          'No directive yet',
+          messageId: 'msg-sync-1',
+        );
+        final editWithDirectiveMsg = _withPrBody(
+          generateGithubWebhookMessage(
+            action: 'edited',
+            number: prNumber,
+            slug: slug,
+            headSha: nextSha,
+          ),
+          'WANT_LGTM=@alice',
+          messageId: 'msg-edit-2',
+        );
+
+        // Attempt 1 of msg-sync-1: WANT_LGTM completes (no-op), CI fails on pr_lock_.
+        tester.message = staleSyncMsg;
+        await expectLater(
+          tester.post(retryWebhook),
+          throwsA(isA<ServiceUnavailable>()),
+        );
+
+        // Newer webhook creates an active in_progress WANT_LGTM check run.
+        tester.message = editWithDirectiveMsg;
+        expect(await tester.post(retryWebhook), same(Response.emptyOk));
+        final activeState = await WantLgtmState.fromFirestoreOrNull(
+          firestoreService: firestore,
+          slug: slug,
+          pr: prNumber,
+        );
+        expect(activeState?.checkRunId, 9001);
+        expect(activeState?.checkRunStatus, 'in_progress');
+
+        // Pub/Sub retries msg-sync-1 with its stale body (no directive).
+        tester.message = staleSyncMsg;
+        expect(await tester.post(retryWebhook), same(Response.emptyOk));
+
+        final afterRetry = await WantLgtmState.fromFirestoreOrNull(
+          firestoreService: firestore,
+          slug: slug,
+          pr: prNumber,
+        );
+        expect(afterRetry?.checkRunId, 9001);
+        expect(afterRetry?.checkRunStatus, 'in_progress');
+        verifyNever(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: anyNamed('detailsUrl'),
+            output: anyNamed('output'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'stale closed retry after CI failure does not waive reopened WANT_LGTM check run',
+      () async {
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 8001,
+            checkRunStatus: 'in_progress',
+            checkRunTitle: 'Waiting on alice',
+          ),
+        );
+        final retryWebhook = buildRealReconcilerRetryWebhook(
+          snapshotHeadSha: headSha,
+        );
+
+        final staleClosedMsg = _withPrBody(
+          generateGithubWebhookMessage(
+            action: 'closed',
+            number: prNumber,
+            slug: slug,
+            headSha: headSha,
+            merged: false,
+          ),
+          'WANT_LGTM=@alice',
+          messageId: 'msg-close-1',
+        );
+        final reopenedMsg = _withPrBody(
+          generateGithubWebhookMessage(
+            action: 'reopened',
+            number: prNumber,
+            slug: slug,
+            headSha: headSha,
+          ),
+          'WANT_LGTM=@alice',
+          messageId: 'msg-reopen-2',
+        );
+
+        // Attempt 1 of msg-close-1 waives 8001, then CI fails on pr_lock_.
+        tester.message = staleClosedMsg;
+        await expectLater(
+          tester.post(retryWebhook),
+          throwsA(isA<ServiceUnavailable>()),
+        );
+
+        // PR is reopened and creates a fresh in_progress check run (9001).
+        tester.message = reopenedMsg;
+        expect(await tester.post(retryWebhook), same(Response.emptyOk));
+        final reopenedState = await WantLgtmState.fromFirestoreOrNull(
+          firestoreService: firestore,
+          slug: slug,
+          pr: prNumber,
+        );
+        expect(reopenedState?.checkRunId, 9001);
+        expect(reopenedState?.checkRunStatus, 'in_progress');
+
+        // Pub/Sub retries msg-close-1.
+        tester.message = staleClosedMsg;
+        expect(await tester.post(retryWebhook), same(Response.emptyOk));
+
+        final afterRetry = await WantLgtmState.fromFirestoreOrNull(
+          firestoreService: firestore,
+          slug: slug,
+          pr: prNumber,
+        );
+        expect(afterRetry?.checkRunId, 9001);
+        expect(afterRetry?.checkRunStatus, 'in_progress');
+      },
+    );
+
+    test(
+      'retries WANT_LGTM after caught error and sets 7-day want_lgtm_done TTL on success',
+      () async {
+        final flakyReconciler = _FailOnceReconciler();
+        final retryWebhook = buildWebhook(
+          cacheOverride: _FailOnceOnPrefixCacheService('pr_lock_'),
+          reconcilerOverride: flakyReconciler,
+        );
+
+        final msg = _withPrBody(
+          generateGithubWebhookMessage(
+            action: 'opened',
+            number: prNumber,
+            slug: slug,
+            headSha: headSha,
+          ),
+          'WANT_LGTM=@alice',
+          messageId: 'msg-flaky-1',
+        );
+
+        // Attempt 1: WANT_LGTM catches transient error, CI fails on pr_lock_.
+        tester.message = msg;
+        await expectLater(
+          tester.post(retryWebhook),
+          throwsA(isA<ServiceUnavailable>()),
+        );
+        expect(flakyReconciler.prCalls, isEmpty);
+
+        // Attempt 2: want_lgtm_done was not cached on error, so WANT_LGTM retries and succeeds.
+        tester.message = msg;
+        expect(await tester.post(retryWebhook), same(Response.emptyOk));
+        expect(flakyReconciler.prCalls, hasLength(1));
+
+        // Verify 7-day TTL on successful CI message caching.
+        final ttlCache = _RecordingLockCacheService(<String>[]);
+        final ttlWebhook = buildWebhook(cacheOverride: ttlCache);
+        tester.message = _withPrBody(
+          generateGithubWebhookMessage(
+            action: 'opened',
+            number: prNumber,
+            slug: slug,
+            headSha: headSha,
+          ),
+          'WANT_LGTM=@alice',
+          messageId: 'msg-ttl-1',
+        );
+        expect(await tester.post(ttlWebhook), same(Response.emptyOk));
+        expect(
+          ttlCache.setTtls['want_lgtm_done:msg-ttl-1'],
+          const Duration(days: 7),
+        );
+      },
+    );
+  });
+}
+
+PushMessage _webhookPush(String event, Object payload) {
+  final msg = pb.GithubWebhookMessage.create()
+    ..event = event
+    ..payload = payload is String ? payload : jsonEncode(payload);
+  return PushMessage(data: msg.writeToJson());
 }
 
 Map<String, dynamic> _repoJson(RepositorySlug slug) => <String, dynamic>{
   'id': 186853002,
   'name': slug.name,
+  'full_name': slug.fullName,
   'owner': <String, dynamic>{
     'id': 1,
     'login': slug.owner,
@@ -839,6 +1657,52 @@ Map<String, dynamic> _repoJson(RepositorySlug slug) => <String, dynamic>{
     'html_url': 'https://github.com/${slug.owner}',
   },
 };
+
+PushMessage _withPrBody(PushMessage message, String body, {String? messageId}) {
+  final decoded = pb.GithubWebhookMessage.fromJson(message.data!);
+  final payload = jsonDecode(decoded.payload) as Map<String, Object?>;
+  (payload['pull_request'] as Map<String, Object?>)['body'] = body;
+  final updated = pb.GithubWebhookMessage.create()
+    ..event = decoded.event
+    ..payload = jsonEncode(payload);
+  return PushMessage(data: updated.writeToJson(), messageId: messageId);
+}
+
+Map<String, Object?> _openPrSnapshotData({
+  required String headSha,
+  required String body,
+  required String requestedReviewer,
+}) {
+  const emptyPage = <String, Object?>{'hasNextPage': false, 'endCursor': null};
+  return <String, Object?>{
+    'repository': <String, Object?>{
+      'pullRequest': <String, Object?>{
+        'state': 'OPEN',
+        'body': body,
+        'headRefOid': headSha,
+        'author': const <String, Object?>{'login': 'author1'},
+        'reviewRequests': <String, Object?>{
+          'pageInfo': emptyPage,
+          'nodes': <Object?>[
+            <String, Object?>{
+              'requestedReviewer': <String, Object?>{
+                'login': requestedReviewer,
+              },
+            },
+          ],
+        },
+        'reviews': const <String, Object?>{
+          'pageInfo': emptyPage,
+          'nodes': <Object?>[],
+        },
+        'timelineItems': const <String, Object?>{
+          'pageInfo': emptyPage,
+          'nodes': <Object?>[],
+        },
+      },
+    },
+  };
+}
 
 PushMessage _createReviewMessage({
   required String action,

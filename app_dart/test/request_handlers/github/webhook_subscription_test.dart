@@ -614,7 +614,10 @@ void main() {
         ),
       );
 
-      expect(tester.post(webhook), throwsA(isA<InternalServerError>()));
+      // Unsupported repos return 200 OK instead of throwing 500 so Pub/Sub
+      // ACKs the message instead of retrying it for 7 days.
+      final response = await tester.post(webhook);
+      expect(response, same(Response.emptyOk));
 
       verifyNever(
         pullRequestsService.edit(
