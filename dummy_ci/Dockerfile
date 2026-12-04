@@ -7,7 +7,7 @@ FROM dart:stable AS build
 WORKDIR /app
 
 COPY pubspec.yaml pubspec.lock ./
-RUN dart pub get
+RUN dart pub get --enforce-lockfile
 
 COPY . .
 RUN dart compile exe bin/server.dart -o /app/bin/server
