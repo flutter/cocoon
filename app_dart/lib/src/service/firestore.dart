@@ -162,6 +162,7 @@ mixin FirestoreQueries {
       kTaskCollectionId,
       filterMap,
       orderMap: orderMap,
+      limit: limit,
       transaction: transaction,
     );
     return [...documents.map(Task.fromDocument)];

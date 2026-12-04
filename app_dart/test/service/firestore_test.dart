@@ -29,6 +29,15 @@ void main() {
     expect(writes[0].currentDocument!.exists, false);
   });
 
+  test('kFieldMapRegExp parses every operator in kRelationMapping', () {
+    for (final operator in kRelationMapping.keys) {
+      final match = kFieldMapRegExp.firstMatch('field $operator');
+      expect(match, isNotNull, reason: 'No match for "$operator"');
+      expect(match!.group(1), 'field');
+      expect(match.group(2), operator);
+    }
+  });
+
   group('CommitAndTasks', () {
     test('withMostRecentTaskOnly returns the largest currentAttempt', () {
       final commit = CommitAndTasks(generateFirestoreCommit(1).toRef(), [
@@ -83,6 +92,21 @@ void main() {
         slug: RepositorySlug('flutter', 'packages'),
       );
       expect(notFound, isNull);
+    });
+
+    test('queryRecentTasks returns at most limit tasks', () async {
+      firestore.putDocuments([
+        for (var i = 1; i <= 3; i++)
+          generateFirestoreTask(
+            i,
+            name: 'Linux A',
+            commitSha: 'sha$i',
+            created: DateTime.fromMillisecondsSinceEpoch(i * 1000),
+          ),
+      ]);
+
+      final tasks = await firestore.queryRecentTasks(name: 'Linux A', limit: 2);
+      expect(tasks.map((t) => t.commitSha), ['sha3', 'sha2']);
     });
 
     test('batchGetDocuments returns found and missing documents', () async {
