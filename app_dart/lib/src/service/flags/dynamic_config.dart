@@ -6,6 +6,8 @@
 /// @docImport 'dynamic_config_updater.dart';
 library;
 
+import 'dart:collection';
+
 import 'package:github/github.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:meta/meta.dart';
@@ -16,6 +18,7 @@ import 'ci_yaml_flags.dart';
 import 'content_aware_hashing_flags.dart';
 import 'dynamic_config_updater.dart';
 import 'ordered_presubmit_flags.dart';
+import 'repo_slug_parser.dart';
 import 'reset_failed_check_run.dart';
 import 'want_lgtm_flags.dart';
 
@@ -35,8 +38,13 @@ part 'dynamic_config.g.dart';
 @immutable
 final class DynamicConfig {
   /// Default configuration for flags.
-  static const defaultInstance = DynamicConfig._(
+  static final defaultInstance = DynamicConfig._(
     backfillerCommitLimit: 50,
+    ciEnabledRepos: const <String>[
+      'flutter/cocoon',
+      'flutter/flutter',
+      'flutter/packages',
+    ],
     ciYaml: CiYamlFlags.defaultInstance,
     contentAwareHashing: ContentAwareHashing.defaultInstance,
     closeMqGuardAfterPresubmit: false,
@@ -54,6 +62,15 @@ final class DynamicConfig {
   /// are idle, we hope to scan as many commit rows as possible.
   @JsonKey()
   final int backfillerCommitLimit;
+
+  /// Canonical lowercase GitHub repository slugs enabled for Flutter CI
+  /// (`.ci.yaml`, LUCI, GoB, backfiller, and dashboard).
+  @JsonKey()
+  final List<String> ciEnabledRepos;
+
+  /// Precomputed unmodifiable [RepositorySlug] set for [ciEnabledRepos].
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  final Set<RepositorySlug> ciEnabledRepoSlugs;
 
   /// Flags associated with content-aware hashing.
   @JsonKey()
@@ -92,8 +109,9 @@ final class DynamicConfig {
   @JsonKey()
   final WantLgtmFlags wantLgtm;
 
-  const DynamicConfig._({
+  DynamicConfig._({
     required this.backfillerCommitLimit,
+    required this.ciEnabledRepos,
     required this.ciYaml,
     required this.contentAwareHashing,
     required this.closeMqGuardAfterPresubmit,
@@ -103,13 +121,22 @@ final class DynamicConfig {
     required this.dynamicTestSuppression,
     required this.geminiModel,
     required this.wantLgtm,
-  });
+  }) : ciEnabledRepoSlugs = UnmodifiableSetView<RepositorySlug>(
+         LinkedHashSet<RepositorySlug>(
+           equals: (a, b) =>
+               a.fullName.toLowerCase() == b.fullName.toLowerCase(),
+           hashCode: (s) => s.fullName.toLowerCase().hashCode,
+         )..addAll(<RepositorySlug>[
+           for (final repo in ciEnabledRepos) RepositorySlug.full(repo),
+         ]),
+       );
 
   /// Creates [DynamicConfig] flags from a [json] object.
   ///
   /// Any omitted fields default to the values in [defaultInstance].
   factory DynamicConfig({
     int? backfillerCommitLimit,
+    List<String>? ciEnabledRepos,
     CiYamlFlags? ciYaml,
     ContentAwareHashing? contentAwareHashing,
     bool? closeMqGuardAfterPresubmit,
@@ -123,6 +150,9 @@ final class DynamicConfig {
     return DynamicConfig._(
       backfillerCommitLimit:
           backfillerCommitLimit ?? defaultInstance.backfillerCommitLimit,
+      ciEnabledRepos: ciEnabledRepos == null
+          ? defaultInstance.ciEnabledRepos
+          : parseCanonicalRepoSlugs(ciEnabledRepos),
       ciYaml: ciYaml ?? defaultInstance.ciYaml,
       contentAwareHashing:
           contentAwareHashing ?? defaultInstance.contentAwareHashing,

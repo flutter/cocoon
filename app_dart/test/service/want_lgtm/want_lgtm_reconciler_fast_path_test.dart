@@ -48,11 +48,7 @@ void main() {
 
     config.rollerAccountsValue = const <String>{'engine-flutter-autoroll'};
     config.dynamicConfig = DynamicConfig(
-      wantLgtm: WantLgtmFlags(
-        enabled: true,
-        useForAllRepos: false,
-        enabledRepos: ['flutter/flutter'],
-      ),
+      wantLgtm: WantLgtmFlags(enabled: true, enabledRepos: ['flutter/flutter']),
     );
   });
 

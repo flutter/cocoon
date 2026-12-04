@@ -88,9 +88,10 @@ interface class GerritService {
     RepositorySlug slug,
     String sha,
   ) async {
-    if (!_config.supportedRepos.contains(slug)) return null;
-    final gobMirrorName = 'mirrors/${slug.name}';
-    return getCommit(RepositorySlug(slug.owner, gobMirrorName), sha);
+    final canonicalSlug = _config.supportedRepos.lookup(slug);
+    if (canonicalSlug == null) return null;
+    final gobMirrorName = 'mirrors/${canonicalSlug.name}';
+    return getCommit(RepositorySlug(canonicalSlug.owner, gobMirrorName), sha);
   }
 
   /// Gets the commit info from Gob.

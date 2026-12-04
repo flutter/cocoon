@@ -677,7 +677,6 @@ void main() {
         config.dynamicConfig = DynamicConfig(
           wantLgtm: WantLgtmFlags(
             enabled: true,
-            useForAllRepos: false,
             enabledRepos: ['flutter/cocoon'],
           ),
         );

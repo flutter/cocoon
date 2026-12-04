@@ -44,7 +44,6 @@ void main() {
       dynamicConfig: DynamicConfig(
         wantLgtm: WantLgtmFlags(
           enabled: true,
-          useForAllRepos: false,
           enabledRepos: ['flutter/cocoon'],
         ),
       ),
@@ -143,26 +142,45 @@ void main() {
     },
   );
 
-  test('returns 0 without querying when useForAllRepos is enabled', () async {
-    config.dynamicConfig = DynamicConfig(
-      wantLgtm: WantLgtmFlags(enabled: true, useForAllRepos: true),
-    );
-    firestore.putDocument(
-      WantLgtmState.initialize(
-        slug: flutterSlug,
-        pr: 101,
-        headSha: 'sha_flutter',
-        checkRunId: 7001,
-        checkRunStatus: 'in_progress',
-        checkRunTitle: 'Waiting on alice',
-      ),
-    );
+  test(
+    'sweeps rolled-back non-CI repo while leaving enabled repos active',
+    () async {
+      final rfcSlug = RepositorySlug('flutter', 'rfc');
+      firestore.putDocuments([
+        WantLgtmState.initialize(
+          slug: rfcSlug,
+          pr: 101,
+          headSha: 'sha_rfc',
+          checkRunId: 7001,
+          checkRunStatus: 'in_progress',
+          checkRunTitle: 'Waiting on alice',
+        ),
+        WantLgtmState.initialize(
+          slug: cocoonSlug,
+          pr: 202,
+          headSha: 'sha_cocoon',
+          checkRunId: 7002,
+          checkRunStatus: 'in_progress',
+          checkRunTitle: 'Waiting on bob',
+        ),
+      ]);
 
-    final response = await tester.get(handler);
-    expect(response.statusCode, 200);
-    expect(await decodeBody(response.body), {'swept': 0, 'dry_run': false});
-    verifyZeroInteractions(mockGithubChecksUtil);
-  });
+      final response = await tester.get(handler);
+      expect(response.statusCode, 200);
+      expect(await decodeBody(response.body), {'swept': 1, 'dry_run': false});
+      verify(
+        mockGithubChecksUtil.updateCheckRun(
+          config,
+          rfcSlug,
+          argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 7001)),
+          status: github.CheckRunStatus.completed,
+          conclusion: github.CheckRunConclusion.neutral,
+          detailsUrl: 'https://github.com/flutter/rfc/pull/101',
+          output: anyNamed('output'),
+        ),
+      ).called(1);
+    },
+  );
 
   test('supports dry_run=true without mutating GitHub or Firestore', () async {
     firestore.putDocument(

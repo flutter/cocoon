@@ -9,6 +9,7 @@ import 'package:cocoon_service/src/model/firestore/commit.dart' as fs;
 import 'package:cocoon_service/src/request_handlers/vacuum_github_commits.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
 import 'package:cocoon_service/src/service/config.dart';
+import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:github/github.dart';
 import 'package:googleapis/bigquery/v2.dart';
 import 'package:mockito/mockito.dart';
@@ -109,6 +110,34 @@ void main() {
     expect(response.statusCode, 404);
     expect(await response.body.toList(), isNotEmpty);
   });
+
+  test(
+    'accepts mixed-case repo query matching dynamic ciEnabledRepos and canonicalizes slug and default branch',
+    () async {
+      fakeGithubCommitShas = ['123'];
+      config.supportedReposValue = null;
+      config.dynamicConfig = DynamicConfig(
+        ciEnabledRepos: const <String>['flutter/cocoon'],
+      );
+      config.supportedBranchesValue = ['main'];
+
+      tester.request.uri = tester.request.uri.replace(
+        queryParameters: {'repo': 'Flutter/Cocoon'},
+      );
+
+      final response = await tester.get(handler);
+      expect(response.statusCode, 200);
+      expect(
+        firestore,
+        existsInStorage(fs.Commit.metadata, [
+          isCommit
+              .hasSha('123')
+              .hasRepositoryPath('flutter/cocoon')
+              .hasBranch('main'),
+        ]),
+      );
+    },
+  );
 
   test('succeeds on specific repo and branch set', () async {
     fakeGithubCommitShas = ['123'];

@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:cocoon_service/cocoon_service.dart';
 import 'package:cocoon_service/src/service/github_service.dart';
@@ -256,13 +257,18 @@ class FakeConfig implements Config {
   ];
 
   @override
-  Set<gh.RepositorySlug> get supportedRepos =>
-      supportedReposValue ??
-      <gh.RepositorySlug>{
-        Config.flutterSlug,
-        Config.cocoonSlug,
-        Config.packagesSlug,
-      };
+  Set<gh.RepositorySlug> get supportedRepos {
+    if (supportedReposValue case final repos?) {
+      return UnmodifiableSetView<gh.RepositorySlug>(
+        LinkedHashSet<gh.RepositorySlug>(
+          equals: (a, b) =>
+              a.fullName.toLowerCase() == b.fullName.toLowerCase(),
+          hashCode: (s) => s.fullName.toLowerCase().hashCode,
+        )..addAll(repos),
+      );
+    }
+    return flags.ciEnabledRepoSlugs;
+  }
 
   @override
   Set<gh.RepositorySlug> get postsubmitSupportedRepos =>
