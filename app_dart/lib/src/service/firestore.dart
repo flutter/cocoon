@@ -13,7 +13,6 @@ import 'package:googleapis/firestore/v1.dart';
 import 'package:meta/meta.dart';
 
 import '../../cocoon_service.dart';
-import '../model/firestore/github_build_status.dart';
 import '../model/firestore/github_gold_status.dart';
 
 import 'firestore/commit_and_tasks.dart';
@@ -284,51 +283,6 @@ mixin FirestoreQueries {
       limit: 1,
     );
     return tasks.isEmpty ? null : Task.fromDocument(tasks.first);
-  }
-
-  /// Queries the last updated build status for the [slug], [prNumber], and [head].
-  ///
-  /// If not existing, returns a fresh new Build status.
-  Future<GithubBuildStatus> queryLastBuildStatus(
-    RepositorySlug slug,
-    int prNumber,
-    String head,
-  ) async {
-    final filterMap = <String, Object>{
-      '$kGithubBuildStatusPrNumberField =': prNumber,
-      '$kGithubBuildStatusRepositoryField =': slug.fullName,
-      '$kGithubBuildStatusHeadField =': head,
-    };
-    final documents = await query(kGithubBuildStatusCollectionId, filterMap);
-    final githubBuildStatuses = [
-      ...documents.map(GithubBuildStatus.fromDocument),
-    ];
-    if (githubBuildStatuses.isEmpty) {
-      return GithubBuildStatus.fromDocument(
-        Document(
-          name:
-              '$kDatabase/documents/$kGithubBuildStatusCollectionId/${head}_$prNumber',
-          fields: <String, Value>{
-            kGithubBuildStatusPrNumberField: prNumber.toValue(),
-            kGithubBuildStatusHeadField: head.toValue(),
-            kGithubBuildStatusStatusField: ''.toValue(),
-            kGithubBuildStatusUpdatesField: 0.toValue(),
-            kGithubBuildStatusUpdateTimeMillisField: DateTime.now()
-                .millisecondsSinceEpoch
-                .toValue(),
-            kGithubBuildStatusRepositoryField: slug.fullName.toValue(),
-          },
-        ),
-      );
-    } else {
-      if (githubBuildStatuses.length > 1) {
-        throw StateError(
-          'GithubBuildStatus should have no more than one entry on '
-          'repository ${slug.fullName}, pr $prNumber, and head $head.',
-        );
-      }
-      return githubBuildStatuses.single;
-    }
   }
 }
 
