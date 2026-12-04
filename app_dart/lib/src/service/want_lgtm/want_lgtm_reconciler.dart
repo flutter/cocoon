@@ -55,7 +55,7 @@ interface class WantLgtmReconciler {
 
   /// Reconciles the WANT_LGTM check run for a pull request.
   ///
-  /// Callers should hold the distributed PR lock via `PullRequestManager.runWithPrLock`.
+  /// Callers should hold the per-PR WANT_LGTM distributed lock.
   Future<WantLgtmReconcileResult> reconcilePullRequest(
     RepositorySlug slug,
     int prNumber, {
@@ -74,9 +74,15 @@ interface class WantLgtmReconciler {
       return _reconcileDisabled(slug, prNumber, existingState);
     }
 
-    // Recreate a fresh check run when a closed PR is reopened rather than
-    // updating a stale pre-close check run in place.
-    final stateForUpdate = triggerReason == 'reopened' ? null : existingState;
+    // Recreate a fresh check run when reopening a PR whose pre-close check run
+    // was waived to neutral, while keeping reopened retries idempotent once an
+    // active or terminal non-neutral check run exists for the same head SHA.
+    final shouldRecreateOnReopen =
+        triggerReason == 'reopened' &&
+        existingState != null &&
+        existingState.checkRunStatus == 'completed' &&
+        existingState.checkRunConclusion == 'neutral';
+    final stateForUpdate = shouldRecreateOnReopen ? null : existingState;
 
     if (pullRequest != null) {
       final result = await _tryReconcileWithoutGraphQL(
