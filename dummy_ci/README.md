@@ -184,3 +184,65 @@ gcloud iam service-accounts add-iam-policy-binding \
   --member="serviceAccount:dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com" \
   --role="roles/iam.serviceAccountUser"
 ```
+
+## Cloud Run Environment Variables
+
+Configure the following environment variables on the `dummy-ci` Cloud Run service in `flutter-dashboard-dev` (`us-central1`):
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `SERVICE_BASE_URL` | Yes | — | Public HTTPS base URL of this Cloud Run service (e.g. `https://dummy-ci-<hash>-uc.a.run.app`) |
+| `COCOON_JWKS_URL` | Yes | — | HTTPS URL of Cocoon's `GET /api/v1/jwks` (e.g. `https://flutter-dashboard-dev.appspot.com/api/v1/jwks`) |
+| `COCOON_CALLBACK_URL` | Yes | — | HTTPS URL of Cocoon's `POST /api/v1/partner/callback` |
+| `GCP_PROJECT_ID` | No | `flutter-dashboard-dev` | GCP project ID (falls back to `GOOGLE_CLOUD_PROJECT`) |
+| `GCP_LOCATION` | No | `us-central1` | Cloud Run & Cloud Tasks region |
+| `JWKS_KMS_KEY_NAME` | No | `projects/<project>/locations/global/keyRings/dummy-ci-jwks/cryptoKeys/dummy-ci` | Full Cloud KMS CryptoKey resource name |
+| `FIRESTORE_DATABASE_ID` | No | `dummy-ci` | Named Firestore database ID (hyphens only) |
+| `FIRESTORE_TASK_COLLECTION` | No | `task` | Firestore collection storing task documents |
+| `CLOUD_TASKS_QUEUE` | No | `dummy-ci-delay-queue` | Cloud Tasks queue ID |
+| `TASK_DELAY_SECONDS` | No | `300` | Delay before `/complete-run` executes |
+| `COCOON_ISSUER` | No | `cocoon` | Expected `iss` claim on inbound Cocoon JWTs |
+| `PARTNER_ISSUER` | No | `dummy-ci` | `iss` claim on outbound callback JWTs |
+| `CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL` | No | `dummy-ci@<project>.iam.gserviceaccount.com` | Service account email for Cloud Tasks OIDC tokens |
+| `JWKS_CACHE_TTL_SECONDS` | No | `300` | In-memory cache TTL for JWKS |
+| `JWKS_REFRESH_COOLDOWN_SECONDS` | No | `30` | Cooldown between forced Cocoon JWKS refreshes on unknown `kid` |
+| `JWT_CLOCK_SKEW_SECONDS` | No | `60` | Allowed clock skew for JWT `exp`/`iat` checks |
+| `JWT_OUTBOUND_TTL_SECONDS` | No | `300` | Lifetime of outbound signed callback JWTs |
+| `ALLOW_INSECURE_LOCAL_URLS` | No | `false` | Set `true` only for local `http://` testing |
+
+Apply environment variables to Cloud Run:
+
+```bash
+gcloud run services update dummy-ci \
+  --project=flutter-dashboard-dev \
+  --region=us-central1 \
+  --set-env-vars="SERVICE_BASE_URL=https://dummy-ci-<SERVICE_HASH>-uc.a.run.app,COCOON_JWKS_URL=https://flutter-dashboard-dev.appspot.com/api/v1/jwks,COCOON_CALLBACK_URL=https://flutter-dashboard-dev.appspot.com/api/v1/partner/callback"
+```
+
+## Example Cocoon Dev `partner_config` Firestore Document
+
+Register `dummy_ci` in Cocoon's `flutter-dashboard-dev` Firestore `partner_config` collection (document ID `dummy-ci`):
+
+```json
+{
+  "partner_id": "dummy-ci",
+  "issuer": "dummy-ci",
+  "webhook_url": "https://dummy-ci-<SERVICE_HASH>-uc.a.run.app/webhook",
+  "status_url": "https://dummy-ci-<SERVICE_HASH>-uc.a.run.app/status",
+  "jwks_url": "https://dummy-ci-<SERVICE_HASH>-uc.a.run.app/api/v1/jwks",
+  "enabled": true
+}
+```
+
+## End-to-End Smoke Test
+
+1. Verify health and published JWKS:
+   ```bash
+   BASE_URL="https://dummy-ci-<SERVICE_HASH>-uc.a.run.app"
+   curl -fsS "$BASE_URL/healthz"
+   curl -fsS "$BASE_URL/api/v1/jwks" | jq .
+   ```
+2. Trigger a post-submit Pluggable CI run from Cocoon dev targeting `dummy-ci` (or send an Ed25519-signed `POST $BASE_URL/webhook` with `Content-Type: application/jwt`).
+3. Confirm the task document appears in Firestore (`dummy-ci` database, `task` collection) with `status: "in_progress"` and `task_scheduled: true`, and that a delayed HTTP task is queued in `dummy-ci-delay-queue`.
+4. Query `GET $BASE_URL/status?uid=<uid>` with a signed Cocoon Bearer JWT to verify `in_progress` status and log URLs, and visit `GET $BASE_URL/logs/<uid>/device_1_test_suite_1` to confirm synthetic log rendering.
+5. Wait `TASK_DELAY_SECONDS` (default 300s) for Cloud Tasks to call `POST $BASE_URL/complete-run` with an OIDC token; confirm Firestore transitions to a terminal status with `callback_delivered: true` and Cocoon records the signed callback result.
