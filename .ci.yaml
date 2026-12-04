@@ -113,7 +113,7 @@ targets:
         ]
       $flutter/osx_sdk : >-
         {
-          "sdk_version": "17c52"
+          "sdk_version": "27b52"
         }
     runIf:
       - cipd_packages/ruby/**
@@ -134,7 +134,7 @@ targets:
         ]
       $flutter/osx_sdk : >-
         {
-          "sdk_version": "17c52"
+          "sdk_version": "27b52"
         }
     runIf:
       - cipd_packages/ruby/**
