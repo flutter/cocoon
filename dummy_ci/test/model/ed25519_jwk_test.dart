@@ -39,6 +39,16 @@ void main() {
     return base64Url.decode(base64Url.normalize(input));
   }
 
+  Matcher throwsFormatExceptionContaining(String substring) {
+    return throwsA(
+      isA<FormatException>().having(
+        (FormatException e) => e.message,
+        'message',
+        contains(substring),
+      ),
+    );
+  }
+
   group('Ed25519PublicJwk', () {
     test('matches RFC 8037 and RFC 8410 public key test vectors', () {
       final parsed = Ed25519PublicJwk.fromPublicKeyPem(
@@ -49,8 +59,10 @@ void main() {
       expect(parsed.x, rfcExpectedX);
       expect(parsed.kid, rfcExpectedKid);
       expect(parsed.toPublicKeyPem(), rfcExpectedPublicPem);
-      expect(parsed.publicKeyBytes, decodeBase64UrlUnpadded(rfcExpectedX));
-      expect(() => parsed.publicKeyBytes[0] = 0, throwsUnsupportedError);
+      expect(
+        parsed.toString(),
+        'Ed25519PublicJwk(kid: $rfcExpectedKid, x: $rfcExpectedX)',
+      );
       expect(parsed.toJson(), <String, Object>{
         'kty': 'OKP',
         'crv': 'Ed25519',
@@ -60,13 +72,18 @@ void main() {
         'x': rfcExpectedX,
       });
 
-      final fromBytes = Ed25519PublicJwk.fromPublicKeyBytes(
+      final mutableBytes = Uint8List.fromList(
         decodeBase64UrlUnpadded(rfcExpectedX),
       );
+      final fromBytes = Ed25519PublicJwk.fromPublicKeyBytes(mutableBytes);
+      // Mutating the input list after construction must not affect the JWK.
+      mutableBytes[0] ^= 0xff;
       expect(fromBytes, parsed);
       expect(fromBytes.hashCode, parsed.hashCode);
+      expect(fromBytes.toPublicKeyPem(), rfcExpectedPublicPem);
 
       final rfc8410Parsed = Ed25519PublicJwk.fromPublicKeyPem(rfc8410PublicPem);
+      expect(parsed, isNot(rfc8410Parsed));
       expect(rfc8410Parsed.toPublicKeyPem(), rfc8410PublicPem);
       expect(rfc8410Parsed.kid, hasLength(43));
       expect(isValidJwksKeyId(rfc8410Parsed.kid), isTrue);
@@ -86,6 +103,16 @@ void main() {
           allowedAlgorithms: const <String>['EdDSA'],
         );
         expect(payload.stringContent, 'Example of Ed25519 signing');
+
+        final wrongKey = Ed25519PublicJwk.fromPublicKeyPem(rfc8410PublicPem);
+        final wrongKeyStore = JsonWebKeyStore()..addKey(wrongKey.toJoseKey());
+        await expectLater(
+          jws.getPayload(
+            wrongKeyStore,
+            allowedAlgorithms: const <String>['EdDSA'],
+          ),
+          throwsA(isA<JoseException>()),
+        );
       },
     );
 
@@ -95,24 +122,39 @@ void main() {
           rfcExpectedPublicPem,
           expectedKid: 'wrong-kid',
         ),
-        throwsFormatException,
+        throwsFormatExceptionContaining('thumbprint'),
       );
     });
 
     test('rejects wrong PEM types and malformed inputs', () {
       expect(
         () => Ed25519PublicJwk.fromPublicKeyPem(rfcPrivatePem),
-        throwsFormatException,
+        throwsFormatExceptionContaining('BEGIN PUBLIC KEY'),
       );
       expect(
         () => Ed25519PublicJwk.fromPublicKeyBytes(Uint8List(31)),
-        throwsFormatException,
+        throwsFormatExceptionContaining('32 bytes'),
+      );
+      expect(
+        () => Ed25519PublicJwk.fromPublicKeyBytes(List<int>.filled(32, 256)),
+        throwsFormatExceptionContaining('0..255'),
+      );
+      expect(
+        () => Ed25519PublicJwk.fromPublicKeyBytes(List<int>.filled(32, -1)),
+        throwsFormatExceptionContaining('0..255'),
       );
       expect(
         () => Ed25519PublicJwk.fromPublicKeyPem(
           '-----BEGIN PUBLIC KEY-----\n-----END PUBLIC KEY-----',
         ),
-        throwsFormatException,
+        throwsFormatExceptionContaining('Invalid SPKI DER'),
+      );
+      expect(
+        () => Ed25519PublicJwk.fromPublicKeyPem(
+          '-----BEGIN PUBLIC KEY-----\n!!!not-base64!!!\n'
+          '-----END PUBLIC KEY-----',
+        ),
+        throwsFormatExceptionContaining('BEGIN PUBLIC KEY'),
       );
 
       // SPKI with disallowed NULL parameter in AlgorithmIdentifier
@@ -130,7 +172,7 @@ void main() {
           '-----END PUBLIC KEY-----\n';
       expect(
         () => Ed25519PublicJwk.fromPublicKeyPem(badPem),
-        throwsFormatException,
+        throwsFormatExceptionContaining('Invalid SPKI DER'),
       );
 
       // Wrong OID (e.g. X25519 1.3.101.110 instead of Ed25519 1.3.101.112).
@@ -155,7 +197,7 @@ void main() {
           '-----END PUBLIC KEY-----\n';
       expect(
         () => Ed25519PublicJwk.fromPublicKeyPem(wrongOidPem),
-        throwsFormatException,
+        throwsFormatExceptionContaining('Invalid SPKI DER'),
       );
 
       // Trailing bytes after valid 44-byte SPKI DER should be rejected.
@@ -181,15 +223,28 @@ void main() {
           '-----END PUBLIC KEY-----\n';
       expect(
         () => Ed25519PublicJwk.fromPublicKeyPem(trailingBytesPem),
-        throwsFormatException,
+        throwsFormatExceptionContaining('Invalid SPKI DER'),
       );
 
-      // Multiple PEM blocks in a single input should be rejected.
+      // Multiple PEM blocks (same label or mixed labels) should be rejected.
       expect(
         () => Ed25519PublicJwk.fromPublicKeyPem(
           '$rfcExpectedPublicPem$rfc8410PublicPem',
         ),
-        throwsFormatException,
+        throwsFormatExceptionContaining('single PEM block'),
+      );
+      expect(
+        () => Ed25519PublicJwk.fromPublicKeyPem(
+          '$rfcPrivatePem$rfcExpectedPublicPem',
+        ),
+        throwsFormatExceptionContaining('single PEM block'),
+      );
+      expect(
+        () => Ed25519PublicJwk.fromPublicKeyPem(
+          '-----BEGIN PUBLIC KEY-----\n!!!corrupt!!!\n'
+          '-----END PUBLIC KEY-----\n$rfcExpectedPublicPem',
+        ),
+        throwsFormatExceptionContaining('single PEM block'),
       );
     });
 
@@ -214,6 +269,8 @@ void main() {
     test('validates key ID format', () {
       expect(isValidJwksKeyId(rfcExpectedKid), isTrue);
       expect(isValidJwksKeyId('abc_123-XYZ'), isTrue);
+      expect(isValidJwksKeyId('a' * 128), isTrue);
+      expect(isValidJwksKeyId('a' * 129), isFalse);
       expect(isValidJwksKeyId(''), isFalse);
       expect(isValidJwksKeyId('../secret'), isFalse);
       expect(isValidJwksKeyId('abc=def'), isFalse);
