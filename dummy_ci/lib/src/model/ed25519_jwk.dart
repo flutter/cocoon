@@ -2,6 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+// Standalone mirror of `app_dart/lib/src/model/jwks/ed25519_jwk.dart` kept
+// inside `dummy_ci/` so Cloud Run source deployments stay self-contained.
+// Keep parser, thumbprint, and validation fixes aligned across both copies.
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -16,6 +20,12 @@ const int kEd25519KeyLength = 32;
 
 /// Size in bytes of an Ed25519 signature.
 const int kEd25519SignatureLength = 64;
+
+/// Maximum accepted length for a JWKS Key ID (`kid`).
+///
+/// RFC 7638 SHA-256 thumbprints are 43 characters; capping at 128 bounds
+/// untrusted JWT header values while still allowing non-thumbprint partner IDs.
+const int _kMaxJwksKeyIdLength = 128;
 
 /// Fixed 12-byte RFC 8410 Section 4 SubjectPublicKeyInfo DER prefix for
 /// Ed25519.
@@ -34,9 +44,11 @@ const List<int> _kEd25519SpkiPrefix = <int>[
 /// Pattern for valid Key IDs (unpadded base64url characters).
 final RegExp _validKidPattern = RegExp(r'^[A-Za-z0-9_-]+$');
 
-/// Returns whether [kid] contains only valid base64url Key ID characters.
+/// Returns whether [kid] is a non-empty base64url Key ID within length limits.
 bool isValidJwksKeyId(String kid) =>
-    kid.isNotEmpty && _validKidPattern.hasMatch(kid);
+    kid.isNotEmpty &&
+    kid.length <= _kMaxJwksKeyIdLength &&
+    _validKidPattern.hasMatch(kid);
 
 /// RFC 8037 Octet Key Pair (`OKP`) JSON Web Key representation of an Ed25519
 /// public key.
@@ -60,9 +72,15 @@ final class Ed25519PublicJwk {
         'got ${publicKeyBytes.length}.',
       );
     }
+    if (publicKeyBytes is! Uint8List &&
+        publicKeyBytes.any((b) => b < 0 || b > 255)) {
+      throw const FormatException(
+        'Ed25519 public key bytes must be in range 0..255.',
+      );
+    }
     final bytes = Uint8List.fromList(publicKeyBytes);
     final x = _base64UrlUnpadded(bytes);
-    final kid = computeThumbprintForX(x);
+    final kid = _computeThumbprintForX(x);
     return Ed25519PublicJwk._(publicKeyBytes: bytes, x: x, kid: kid);
   }
 
@@ -72,18 +90,21 @@ final class Ed25519PublicJwk {
   /// Compatible with the SPKI PEM returned by Google Cloud KMS
   /// `cryptoKeyVersions.getPublicKey` for `EC_SIGN_ED25519` keys.
   ///
-  /// If [expectedKid] is provided, throws a [FormatException] if the computed
-  /// RFC 7638 thumbprint does not match [expectedKid].
+  /// Rejects inputs containing more than one PEM block (including mixed
+  /// `PRIVATE KEY` / `PUBLIC KEY` blocks). If [expectedKid] is provided,
+  /// throws a [FormatException] if the computed RFC 7638 thumbprint does not
+  /// match [expectedKid].
   factory Ed25519PublicJwk.fromPublicKeyPem(String pem, {String? expectedKid}) {
-    final blocks = decodePemBlocks(PemLabel.publicKey, pem);
+    final beginMarkerCount = '-----BEGIN '.allMatches(pem).length;
+    if (beginMarkerCount > 1) {
+      throw FormatException(
+        'Expected a single PEM block, found $beginMarkerCount.',
+      );
+    }
+    final blocks = decodePemBlocks(.publicKey, pem);
     if (blocks.isEmpty) {
       throw const FormatException(
         'Expected PEM block with -----BEGIN PUBLIC KEY-----.',
-      );
-    }
-    if (blocks.length > 1) {
-      throw FormatException(
-        'Expected a single PEM block, found ${blocks.length}.',
       );
     }
     final der = blocks.single;
@@ -112,9 +133,6 @@ final class Ed25519PublicJwk {
 
   final Uint8List _publicKeyBytes;
 
-  /// Unmodifiable view of the raw 32-byte Ed25519 public key bytes.
-  Uint8List get publicKeyBytes => _publicKeyBytes.asUnmodifiableView();
-
   /// JWK Key Type (`"OKP"` per RFC 8037).
   String get kty => 'OKP';
 
@@ -133,13 +151,13 @@ final class Ed25519PublicJwk {
   /// Key ID calculated as the RFC 7638 SHA-256 JWK Thumbprint.
   final String kid;
 
-  /// Computes the RFC 7638 SHA-256 JWK Thumbprint for an Ed25519 base64url
-  /// public key [x].
+  /// Computes the RFC 7638 SHA-256 JWK Thumbprint for a canonical base64url
+  /// Ed25519 public key [x].
   ///
   /// Per RFC 7638 Section 3.1 and RFC 8037 Appendix A.3, the required members
   /// for an `"OKP"` public key in lexicographic order are `crv`, `kty`, and
   /// `x`.
-  static String computeThumbprintForX(String x) {
+  static String _computeThumbprintForX(String x) {
     final canonicalJson = '{"crv":"Ed25519","kty":"OKP","x":"$x"}';
     final digest = sha256.convert(utf8.encode(canonicalJson));
     return _base64UrlUnpadded(digest.bytes);
@@ -148,7 +166,7 @@ final class Ed25519PublicJwk {
   /// Encodes this public key as an RFC 8410 SubjectPublicKeyInfo (`PUBLIC KEY`)
   /// PEM string.
   String toPublicKeyPem() {
-    return encodePemBlock(PemLabel.publicKey, <int>[
+    return encodePemBlock(.publicKey, <int>[
       ..._kEd25519SpkiPrefix,
       ..._publicKeyBytes,
     ]);
@@ -174,6 +192,9 @@ final class Ed25519PublicJwk {
 
   @override
   int get hashCode => x.hashCode;
+
+  @override
+  String toString() => 'Ed25519PublicJwk(kid: $kid, x: $x)';
 }
 
 String _base64UrlUnpadded(List<int> bytes) =>
