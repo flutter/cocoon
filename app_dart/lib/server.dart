@@ -205,8 +205,9 @@ Server createServer({
     /// GET: /api/public/get-presubmit-guard
     ///
     /// Parameters:
-    ///   slug: (string in query) required. The repository owner/name (e.g., 'flutter/flutter').
     ///   sha: (string in query) required. The commit SHA to query for.
+    ///   repo: (string in query) optional. The repository name. Defaults to 'flutter'.
+    ///   owner: (string in query) optional. The repository owner. Defaults to 'flutter'.
     ///
     /// Response: Status 200 OK
     /// Returns [PresubmitGuardResponse]:
@@ -218,7 +219,7 @@ Server createServer({
     ///      {
     ///        "name": "fusion",
     ///        "created_at": 123456789,
-    ///        "builds": {
+    ///        "jobs": {
     ///          "test1": "Succeeded",
     ///          "test2": "In Progress"
     ///        }
@@ -315,8 +316,8 @@ Server createServer({
 
     /// Returns status of the framework tree.
     ///
-    /// Returns serialized proto with enum representing the
-    /// status of the tree and list of offending tasks.
+    /// Returns a JSON object with the status of the tree and the list of
+    /// offending tasks.
     ///
     /// GET: /api/public/build-status
     ///
@@ -326,8 +327,8 @@ Server createServer({
     /// Response: Status 200 OK
     /// Returns [BuildStatusResponse]:
     ///  {
-    ///    1: 2,
-    ///    2: [ "win_tool_tests_commands", "win_build_test", "win_module_test"]
+    ///    "buildStatus": "failure",
+    ///    "failingTasks": [ "win_tool_tests_commands", "win_build_test", "win_module_test"]
     ///   }
     '/api/public/build-status': CacheRequestHandler(
       cache: cache,
@@ -388,43 +389,31 @@ Server createServer({
     ///
     /// Parameters:
     ///   branch: (string in query) default: 'master'. Name of the repo branch.
-    ///   lastCommitKey: (string in query) optional. Encoded commit key for the last commit to return resutls.
+    ///   lastCommitSha: (string in query) optional. SHA of a commit; only commits created before it are returned.
     ///
     /// Response: Status: 200 OK
-    ///   {"Statuses":[
-    ///     {"Checklist":{
-    ///        "Key":"ah..jgM",
-    ///        "Checklist":{"FlutterRepositoryPath":"flutter/flutter",
+    ///   {"Commits":[
+    ///     {"Commit":{
+    ///        "FlutterRepositoryPath":"flutter/flutter",
     ///        "CreateTimestamp":1620134239000,
-    ///        "Commit":{"Sha":"7f1d1414cc5f0b0317272ced49a9c0b44e5c3af8",
+    ///        "Sha":"7f1d1414cc5f0b0317272ced49a9c0b44e5c3af8",
     ///        "Message":"Revert \"Migrate to ChannelBuffers.push\"",
-    ///        "Author":{"Login":"renyou","avatar_url":"https://avatars.githubusercontent.com/u/666474?v=4"}},"Branch":"master"}},
-    ///        "Stages":[{"Name":"chromebot",
-    ///          "Tasks":[
-    ///            {"Task":{
-    ///            "ChecklistKey":"ahF..jgM",
-    ///            "CreateTimestamp":1620134239000,
-    ///            "StartTimestamp":0,
-    ///            "EndTimestamp":1620136203757,
-    ///            "Name":"linux_cubic_bezier_perf__e2e_summary",
-    ///            "Attempts":1,
-    ///            "Flaky":false,
-    ///            "TimeoutInMinutes":0,
-    ///            "Reason":"",
-    ///            "BuildNumber":null,
-    ///            "BuildNumberList":"1279",
-    ///            "BuilderName":"Linux cubic_bezier_perf__e2e_summary",
-    ///            "luciBucket":"luci.flutter.prod",
-    ///            "RequiredCapabilities":["can-update-github"],
-    ///            "ReservedForAgentID":"",
-    ///            "StageName":"chromebot",
-    ///            "Status":"Succeeded"
-    ///            },
-    ///          ],
-    ///          "Status": "InProgress",
-    ///        ]},
-    ///       },
-    ///     }
+    ///        "Author":{"Login":"renyou","avatar_url":"https://avatars.githubusercontent.com/u/666474?v=4"},
+    ///        "Branch":"master"},
+    ///      "Tasks":[
+    ///        {"CreateTimestamp":1620134239000,
+    ///         "StartTimestamp":0,
+    ///         "EndTimestamp":1620136203757,
+    ///         "Attempts":1,
+    ///         "IsBringup":false,
+    ///         "IsFlaky":false,
+    ///         "Status":"Succeeded",
+    ///         "BuildNumberList":[1279],
+    ///         "BuilderName":"Linux cubic_bezier_perf__e2e_summary",
+    ///         "LastAttemptFailed":false,
+    ///         "CurrentBuildNumber":1279}
+    ///      ]}
+    ///   ]}
     '/api/public/get-status': CacheRequestHandler(
       cache: cache,
       config: config,
