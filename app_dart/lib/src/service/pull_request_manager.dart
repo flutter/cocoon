@@ -24,6 +24,7 @@ import 'gerrit_service.dart';
 import 'github_service.dart';
 import 'scheduler.dart';
 import 'scheduler/process_check_run_result.dart';
+import 'want_lgtm/want_lgtm_reconciler.dart';
 
 // Filenames which are not actually tests.
 const List<String> kNotActuallyATest = <String>[
@@ -59,6 +60,7 @@ class PullRequestManager {
   final Scheduler scheduler;
   final GerritService gerritService;
   final PullRequestLabelProcessorProvider pullRequestLabelProcessorProvider;
+  final WantLgtmReconcilerProvider? wantLgtmReconcilerProvider;
 
   final bool _isPrivileged;
   String _latestSha;
@@ -73,6 +75,7 @@ class PullRequestManager {
     required this.scheduler,
     required this.gerritService,
     required this.pullRequestLabelProcessorProvider,
+    this.wantLgtmReconcilerProvider,
     required bool isPrivileged,
     required String latestSha,
     String? scheduledSha,
@@ -89,6 +92,21 @@ class PullRequestManager {
     final pr = event.pullRequest!;
     final slug = event.repository!.slug();
     final prNumber = pr.number!;
+    return runWithPrLock<T>(
+      slug: slug,
+      prNumber: prNumber,
+      cache: cache,
+      action: action,
+    );
+  }
+
+  /// Runs an action with a distributed lock on the pull request identified by [slug] and [prNumber].
+  static Future<T> runWithPrLock<T>({
+    required RepositorySlug slug,
+    required int prNumber,
+    required CacheService cache,
+    required Future<T> Function() action,
+  }) async {
     final lockKey = 'pr_lock_${slug.owner}_${slug.name}_$prNumber';
 
     T? result;
@@ -126,6 +144,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleOpened(event);
         await manager.persist();
@@ -151,6 +170,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleSynchronize(event);
         await manager.persist();
@@ -176,6 +196,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleEdited(event);
         await manager.persist();
@@ -201,6 +222,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleReadyForReview(event);
         await manager.persist();
@@ -226,6 +248,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleReopened(event);
         await manager.persist();
@@ -253,6 +276,7 @@ class PullRequestManager {
           pullRequestLabelProcessorProvider:
               context.pullRequestLabelProcessorProvider,
           event: event,
+          wantLgtmReconcilerProvider: context.wantLgtmReconcilerProvider,
         );
         await manager._handleLabeled(event, labelName, labelId);
         await manager.persist();
@@ -286,6 +310,7 @@ class PullRequestManager {
     required PullRequestLabelProcessorProvider
     pullRequestLabelProcessorProvider,
     required PullRequestEvent event,
+    WantLgtmReconcilerProvider? wantLgtmReconcilerProvider,
   }) async {
     final documentId = PullRequestState.getDocumentId(slug, prNumber);
     final name =
@@ -342,6 +367,7 @@ class PullRequestManager {
       scheduler: scheduler,
       gerritService: gerritService,
       pullRequestLabelProcessorProvider: pullRequestLabelProcessorProvider,
+      wantLgtmReconcilerProvider: wantLgtmReconcilerProvider,
       isPrivileged: isPrivileged,
       latestSha: latestSha,
       scheduledSha: scheduledSha,
@@ -390,6 +416,29 @@ class PullRequestManager {
     }
   }
 
+  Future<void> _reconcileWantLgtm(
+    String trigger, [
+    PullRequest? pullRequest,
+  ]) async {
+    final provider = wantLgtmReconcilerProvider;
+    if (provider == null) {
+      return;
+    }
+    try {
+      final reconciler = await provider();
+      await reconciler?.reconcilePullRequest(
+        slug,
+        prNumber,
+        pullRequest: pullRequest,
+        triggerReason: trigger,
+      );
+    } catch (e, s) {
+      log.error(
+        'Error reconciling WANT_LGTM in PullRequestManager ($trigger): $e\n$s',
+      );
+    }
+  }
+
   /// Handles PR opened event.
   Future<void> _handleOpened(PullRequestEvent event) async {
     final pr = event.pullRequest!;
@@ -407,6 +456,7 @@ class PullRequestManager {
 
     await checkForTests(event);
     await _tryReleaseApproval(event);
+    await _reconcileWantLgtm('opened', pr);
   }
 
   /// Handles PR synchronize event.
@@ -435,16 +485,19 @@ class PullRequestManager {
     }
 
     await checkForTests(event);
+    await _reconcileWantLgtm('synchronize', pr);
   }
 
   /// Handles PR edited event.
   Future<void> _handleEdited(PullRequestEvent event) async {
     await checkForTests(event);
+    await _reconcileWantLgtm('edited', event.pullRequest);
   }
 
   /// Handles PR ready_for_review event.
   Future<void> _handleReadyForReview(PullRequestEvent event) async {
     await checkForTests(event);
+    await _reconcileWantLgtm('ready_for_review', event.pullRequest);
   }
 
   /// Handles PR reopened event.
@@ -453,6 +506,7 @@ class PullRequestManager {
     await _warnThatANewCommitIsNeeded(event);
     await _processLabels(pr);
     await _updatePullRequest(pr);
+    await _reconcileWantLgtm('reopened', pr);
   }
 
   /// Handles PR labeled event.
@@ -643,6 +697,8 @@ class PullRequestManager {
         filename.endsWith('pubspec.yaml') ||
         filename.endsWith('pubspec.yaml.tmpl') ||
         // Exempt categories.
+        filename.startsWith('.agents/') ||
+        filename.contains('/.agents/') ||
         filename.contains('.gemini/') ||
         filename.contains('.github/') ||
         filename.endsWith('.md') ||
@@ -1033,6 +1089,7 @@ class PullRequestEventContext {
   final Scheduler scheduler;
   final GerritService gerritService;
   final PullRequestLabelProcessorProvider pullRequestLabelProcessorProvider;
+  final WantLgtmReconcilerProvider? wantLgtmReconcilerProvider;
 
   PullRequestEventContext({
     required this.cache,
@@ -1041,8 +1098,11 @@ class PullRequestEventContext {
     required this.scheduler,
     required this.gerritService,
     required this.pullRequestLabelProcessorProvider,
+    this.wantLgtmReconcilerProvider,
   });
 }
+
+typedef WantLgtmReconcilerProvider = Future<WantLgtmReconciler?> Function();
 
 typedef PullRequestLabelProcessorProvider =
     PullRequestLabelProcessor Function({

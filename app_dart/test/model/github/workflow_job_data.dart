@@ -4,6 +4,7 @@
 
 String workflowJobTemplate({
   int id = 40533761873,
+  String? checkRunUrl,
   String action = 'completed',
   String name = 'generate-engine-content-hash',
   String workflowName = 'Generate a content aware hash for the Flutter Engine',
@@ -15,8 +16,11 @@ String workflowJobTemplate({
       '27bfdee25949bc48044c4e16678f3449dd213b6e', // sha1(matanl was here)
   String senderLogin = 'fluttergithubbot',
   String repositoryFullName = 'flutter/flutter',
-}) =>
-    '''{
+}) {
+  final resolvedCheckRunUrl =
+      checkRunUrl ??
+      'https://api.github.com/repos/flutter/flutter/check-runs/$id';
+  return '''{
    "action" : "$action",
    "enterprise" : {
       "avatar_url" : "https://avatars.githubusercontent.com/b/1732?v=4",
@@ -201,7 +205,7 @@ String workflowJobTemplate({
       "user_view_type" : "public"
    },
    "workflow_job" : {
-      "check_run_url" : "https://api.github.com/repos/flutter/flutter/check-runs/$id",
+      "check_run_url" : "$resolvedCheckRunUrl",
       "completed_at" : "2025-04-14T19:39:41Z",
       "conclusion" : "$workflowConclusion",
       "created_at" : "2025-04-14T19:39:01Z",
@@ -277,3 +281,4 @@ String workflowJobTemplate({
       "workflow_name" : "$workflowName"
    }
 }''';
+}

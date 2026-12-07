@@ -15,5 +15,5 @@ change the version of ruby to build.
 The CIPD package will bundle cocoapods with its corresponding
 wrapper scripts.
 
-Update `cococapods_version.txt` with the version of cocoapods
+Update `cocoapods_version.txt` with the version of cocoapods
 to use.

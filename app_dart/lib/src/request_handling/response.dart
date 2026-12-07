@@ -61,7 +61,7 @@ abstract final class Response {
   /// Status code of the response.
   final int statusCode;
 
-  /// Content type of the response body as bytes.
+  /// Contents of the response body as bytes.
   ///
   /// **NOTE**: It is not guaranteed that the returned stream can be listened
   /// to more than once.
@@ -98,7 +98,7 @@ final class _StringBody extends Response {
 
   @override
   String toString() {
-    return 'Body.forString($_content)';
+    return 'Response.string($_content)';
   }
 }
 
@@ -119,7 +119,7 @@ final class _JsonBody extends Response {
 
   @override
   String toString() {
-    return 'Body.forString($_content)';
+    return 'Response.json($_content)';
   }
 }
 

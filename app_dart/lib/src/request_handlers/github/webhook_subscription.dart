@@ -14,6 +14,7 @@ import 'package:meta/meta.dart';
 
 import '../../../cocoon_service.dart';
 import '../../../protos.dart' as pb;
+import '../../foundation/github_checks_util.dart';
 import '../../model/github/checks.dart' as cocoon_checks;
 import '../../model/github/labels.dart';
 import '../../model/github/workflow_job.dart' as workflow_job;
@@ -35,6 +36,7 @@ import '../../service/scheduler/process_check_run_result.dart';
 // breakages across Cocoon.
 final class GithubWebhookSubscription extends SubscriptionHandler {
   static const _estimatedGitOnBorgMaximumSyncDuration = Duration(minutes: 15);
+  static const _maxWorkflowJobRetryDuration = Duration(minutes: 15);
 
   /// Creates a subscription for processing GitHub webhooks.
   GithubWebhookSubscription({
@@ -45,13 +47,20 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     required this.commitService,
     required this.firestore,
     this.issueService,
+    @visibleForTesting WantLgtmReconciler? wantLgtmReconciler,
+    @visibleForTesting
+    GithubChecksUtil githubChecksUtil = const GithubChecksUtil(),
     super.authProvider,
     this.pullRequestLabelProcessorProvider = PullRequestLabelProcessor.new,
     @visibleForTesting DateTime Function() now = DateTime.now,
     // Gets the initial github events from this sub after the webhook uploads them.
-  }) : _now = now,
+  }) : _wantLgtmReconciler = wantLgtmReconciler,
+       _githubChecksUtil = githubChecksUtil,
+       _now = now,
        super(subscriptionName: 'github-webhooks-sub');
 
+  final WantLgtmReconciler? _wantLgtmReconciler;
+  final GithubChecksUtil _githubChecksUtil;
   final DateTime Function() _now;
 
   /// Cocoon scheduler to trigger tasks against changes from GitHub.
@@ -90,10 +99,9 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
         );
         return result.toResponse();
       case 'check_run':
-        final event = jsonDecode(webhook.payload) as Map<String, dynamic>;
-        final checkRunEvent = cocoon_checks.CheckRunEvent.fromJson(event);
-        final result = await scheduler.processCheckRun(checkRunEvent);
-        return result.toResponse();
+        return _handleCheckRun(webhook.payload);
+      case 'pull_request_review':
+        return _handlePullRequestReview(webhook.payload);
       case 'push':
         final event = jsonDecode(webhook.payload) as Map<String, dynamic>;
         final branch = (event['ref'] as String).split(
@@ -122,22 +130,50 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
           await commitService.handleCreateGithubRequest(createEvent);
         }
       case 'workflow_job':
-        try {
-          final job = workflow_job.WorkflowJobEvent.fromJson(
-            json.decode(webhook.payload) as Map<String, Object?>,
-          );
-          log.debug('workflow_job: $job');
-          await scheduler.processWorkflowJob(job);
-        } catch (e, s) {
-          log.warn(
-            'Failed to parse workflow_job event: ${webhook.payload}',
-            e,
-            s,
-          );
-        }
+        final result = await _handleWorkflowJob(
+          webhook.payload,
+          messagePublishedOn: DateTime.tryParse(message.publishTime ?? ''),
+        );
+        return result.toResponse();
     }
 
     return Response.emptyOk;
+  }
+
+  /// Handles a GitHub `workflow_job` webhook, returning HTTP 503 for retriable
+  /// results within [_maxWorkflowJobRetryDuration] and intentionally ACKing
+  /// (HTTP 200 + warning) once expired or when `publishTime` is missing.
+  @useResult
+  Future<ProcessCheckRunResult> _handleWorkflowJob(
+    String rawRequest, {
+    required DateTime? messagePublishedOn,
+  }) async {
+    final workflow_job.WorkflowJobEvent job;
+    try {
+      job = workflow_job.WorkflowJobEvent.fromJson(
+        json.decode(rawRequest) as Map<String, Object?>,
+      );
+    } catch (e, s) {
+      log.warn('Failed to parse workflow_job event: $rawRequest', e, s);
+      return const ProcessCheckRunResult.success();
+    }
+
+    log.debug('workflow_job: $job');
+    final result = await scheduler.processWorkflowJob(job);
+    if (result case RetrySoonErrorResult(message: final retryMessage)) {
+      if (messagePublishedOn == null) {
+        log.warn(
+          '$retryMessage (missing or unparseable publishTime; not retrying)',
+        );
+        return const ProcessCheckRunResult.success();
+      }
+      final duration = _now().difference(messagePublishedOn);
+      if (duration >= _maxWorkflowJobRetryDuration) {
+        log.warn('$retryMessage (exceeded retry window after $duration)');
+        return const ProcessCheckRunResult.success();
+      }
+    }
+    return result;
   }
 
   /// Handles a GitHub webhook with the event type "pull_request".
@@ -173,6 +209,8 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       scheduler: scheduler,
       gerritService: gerritService,
       pullRequestLabelProcessorProvider: pullRequestLabelProcessorProvider,
+      wantLgtmReconcilerProvider: () =>
+          _getReconciler(slug, prNumber: pr.number),
     );
 
     // See the API reference:
@@ -221,16 +259,105 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
           context,
         );
         break;
+      case 'review_request_removed':
+      case 'review_requested':
+        await _handleReviewRequestChanged(pullRequestEvent);
+        break;
       // Ignore the rest of the events.
       case 'unlabeled':
       case 'assigned':
       case 'locked':
-      case 'review_request_removed':
-      case 'review_requested':
       case 'unassigned':
       case 'unlocked':
         break;
     }
+    return Response.emptyOk;
+  }
+
+  Future<void> _handleReviewRequestChanged(PullRequestEvent event) async {
+    final prNumber = event.pullRequest?.number;
+    final repository = event.repository;
+    if (prNumber == null || repository == null) {
+      return;
+    }
+    final slug = repository.slug();
+    await PullRequestManager.runWithPrLock<void>(
+      slug: slug,
+      prNumber: prNumber,
+      cache: cache,
+      action: () async {
+        try {
+          final reconciler = await _getReconciler(slug, prNumber: prNumber);
+          await reconciler?.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: event.pullRequest,
+            triggerReason: event.action,
+          );
+        } catch (e, s) {
+          log.error(
+            'Error reconciling WANT_LGTM on review request change $slug #$prNumber: $e\n$s',
+          );
+        }
+      },
+    );
+  }
+
+  Future<Response> _handleCheckRun(String rawRequest) async {
+    final event = jsonDecode(rawRequest) as Map<String, dynamic>;
+    final checkRunEvent = cocoon_checks.CheckRunEvent.fromJson(event);
+    final checkRun = checkRunEvent.checkRun;
+    if (checkRun?.name == Config.kWantLgtmCheckName) {
+      return _handleWantLgtmCheckRun(checkRunEvent);
+    }
+    final result = await scheduler.processCheckRun(checkRunEvent);
+    return result.toResponse();
+  }
+
+  Future<Response> _handleWantLgtmCheckRun(
+    cocoon_checks.CheckRunEvent checkRunEvent,
+  ) async {
+    if (checkRunEvent.action != 'rerequested') {
+      return Response.emptyOk;
+    }
+    final checkRun = checkRunEvent.checkRun;
+    final checkRunId = checkRun?.id;
+    var prNumber = checkRun?.pullRequests?.firstOrNull?.number;
+    if (prNumber == null && checkRunId != null) {
+      final state = await WantLgtmState.findByCheckRunId(
+        firestoreService: firestore,
+        checkRunId: checkRunId,
+      );
+      prNumber = state?.pr;
+    }
+    final repository = checkRunEvent.repository;
+    if (prNumber == null || repository == null) {
+      return Response.emptyOk;
+    }
+    final slug = repository.slug();
+    final targetPrNumber = prNumber;
+    await PullRequestManager.runWithPrLock<void>(
+      slug: slug,
+      prNumber: targetPrNumber,
+      cache: cache,
+      action: () async {
+        try {
+          final reconciler = await _getReconciler(
+            slug,
+            prNumber: targetPrNumber,
+          );
+          await reconciler?.reconcilePullRequest(
+            slug,
+            targetPrNumber,
+            triggerReason: 'check_run_rerequested',
+          );
+        } catch (e, s) {
+          log.error(
+            'Error reconciling WANT_LGTM on check_run rerequested $slug #$targetPrNumber: $e\n$s',
+          );
+        }
+      },
+    );
     return Response.emptyOk;
   }
 
@@ -258,74 +385,105 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     }
 
     final mergeGroupEvent = cocoon_checks.MergeGroupEvent.fromJson(request);
-    final cocoon_checks.MergeGroupEvent(:mergeGroup, :action, :reason) =
-        mergeGroupEvent;
+    final cocoon_checks.MergeGroupEvent(:mergeGroup, :action) = mergeGroupEvent;
     final headSha = mergeGroup.headSha;
-    final slug = mergeGroupEvent.repository!.slug();
 
     // See the API reference:
     // https://docs.github.com/en/webhooks/webhook-events-and-payloads#merge_group
     log.info('Processing $action for merge queue @ $headSha');
-    switch (action) {
-      // A merge group (a group of PRs to be tested a merged together) was
-      // created and Github is requesting checks to be performed before merging
-      // into the main branch. Cocoon should kick off CI jobs needed to verify
-      // the PR group.
-      case 'checks_requested':
-        log.info('Checks requests for merge queue @ $headSha');
+    return switch (action) {
+      'checks_requested' => _handleMergeGroupChecksRequested(
+        mergeGroupEvent,
+        messagePublishedOn: messagePublishedOn,
+      ),
+      'destroyed' => _handleMergeGroupDestroyed(mergeGroupEvent),
+      _ => const ProcessCheckRunResult.success(),
+    };
+  }
 
-        if (!await _shaExistsInGob(slug, headSha)) {
-          // There is a chance the branch has been deleted, and this is a stale
-          // merge queue pub-sub message that will *never* complete. Check and
-          // see if the message is a tad-old (>=15m), and if it is, check if
-          // the cooresponding branch on GitHub has been deleted.
-          //
-          // See https://github.com/flutter/flutter/issues/166078.
-          final duration = _now().difference(messagePublishedOn);
-          if (duration >= _estimatedGitOnBorgMaximumSyncDuration) {
-            // Check GitHub.
-            final githubService = await config.createGithubService(slug);
-            try {
-              await githubService.getReference(slug, mergeGroup.headRef);
-              log.info(
-                '$slug/$headSha was not found on GoB, but was found on GitHub.',
-              );
-            } on github.NotFound {
-              final message =
-                  '$slug/$headSha was not found on GoB and appears deleted on '
-                  'GitHub.';
-              log.info(message);
-              return ProcessCheckRunResult.missingEntity(message);
-            }
-          }
-          return ProcessCheckRunResult.retrySoon(
-            '$slug/$headSha was not found on GoB. Failing so this event can be retried',
-          );
-        }
-        log.info(
-          '$slug/$headSha was found on GoB mirror. Scheduling merge group tasks',
-        );
-        await scheduler.handleMergeGroupEvent(mergeGroupEvent: mergeGroupEvent);
+  Future<ProcessCheckRunResult> _handleMergeGroupChecksRequested(
+    cocoon_checks.MergeGroupEvent mergeGroupEvent, {
+    required DateTime messagePublishedOn,
+  }) async {
+    final cocoon_checks.MergeGroupEvent(:mergeGroup) = mergeGroupEvent;
+    final headSha = mergeGroup.headSha;
+    final slug = mergeGroupEvent.repository!.slug();
 
-      // A merge group was deleted. This can happen when a PR is pulled from the
-      // merge queue. All CI jobs pertaining to this merge group should be
-      // stopped to save CI resources, as Github will no longer merge this group
-      // into the main branch.
-      case 'destroyed':
-        log.info(
-          'Merge group destroyed for $slug/$headSha because it was $reason.',
-        );
-        if (reason == 'invalidated' || reason == 'dequeued') {
-          await scheduler.cancelDestroyedMergeGroupTargets(headSha: headSha);
-        } else if (reason == 'merged') {
-          log.info('Merge group for $slug/$headSha was merged successfully.');
-        } else {
-          log.warn(
-            'Unrecognized reason for merge group destroyed event: $reason',
+    log.info('Checks requests for merge queue @ $headSha');
+
+    if (!await _shaExistsInGob(slug, headSha)) {
+      // There is a chance the branch has been deleted, and this is a stale
+      // merge queue pub-sub message that will *never* complete. Check and
+      // see if the message is a tad-old (>=15m), and if it is, check if
+      // the corresponding branch on GitHub has been deleted.
+      //
+      // See https://github.com/flutter/flutter/issues/166078.
+      final duration = _now().difference(messagePublishedOn);
+      if (duration >= _estimatedGitOnBorgMaximumSyncDuration) {
+        // Check GitHub.
+        final githubService = await config.createGithubService(slug);
+        try {
+          await githubService.getReference(slug, mergeGroup.headRef);
+          log.info(
+            '$slug/$headSha was not found on GoB, but was found on GitHub.',
           );
+        } on github.NotFound {
+          final message =
+              '$slug/$headSha was not found on GoB and appears deleted on '
+              'GitHub.';
+          log.info(message);
+          return ProcessCheckRunResult.missingEntity(message);
         }
+      }
+      return ProcessCheckRunResult.retrySoon(
+        '$slug/$headSha was not found on GoB. Failing so this event can be retried',
+      );
     }
+    log.info(
+      '$slug/$headSha was found on GoB mirror. Scheduling merge group tasks',
+    );
+    await scheduler.handleMergeGroupEvent(mergeGroupEvent: mergeGroupEvent);
+    if (config.flags.wantLgtm.isEnabledForRepo(slug)) {
+      try {
+        final headBranch = mergeGroup.headRef.replaceFirst('refs/heads/', '');
+        final (:parsed, :pullRequestNumber, branch: _) =
+            tryParseGitHubMergeQueueBranch(headBranch);
+        final prNumber = parsed ? pullRequestNumber : 0;
+        final reconciler = await _getReconciler(slug);
+        await reconciler?.reconcileMergeGroup(
+          slug: slug,
+          prNumber: prNumber,
+          mergeGroupSha: headSha,
+        );
+      } catch (e, s) {
+        log.error(
+          'Error reconciling WANT_LGTM in merge group for $slug: $e\n$s',
+        );
+      }
+    }
+    return const ProcessCheckRunResult.success();
+  }
 
+  Future<ProcessCheckRunResult> _handleMergeGroupDestroyed(
+    cocoon_checks.MergeGroupEvent mergeGroupEvent,
+  ) async {
+    final cocoon_checks.MergeGroupEvent(:mergeGroup, :reason) = mergeGroupEvent;
+    final headSha = mergeGroup.headSha;
+    final slug = mergeGroupEvent.repository!.slug();
+
+    log.info(
+      'Merge group destroyed for $slug/$headSha because it was $reason.',
+    );
+    switch (reason) {
+      case 'invalidated' || 'dequeued':
+        await scheduler.cancelDestroyedMergeGroupTargets(headSha: headSha);
+      case 'merged':
+        log.info('Merge group for $slug/$headSha was merged successfully.');
+      default:
+        log.warn(
+          'Unrecognized reason for merge group destroyed event: $reason',
+        );
+    }
     return const ProcessCheckRunResult.success();
   }
 
@@ -386,6 +544,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       pullRequest: pr,
       reason: (!pr.merged!) ? 'Pull request closed' : 'Pull request merged',
     );
+    await _waiveWantLgtmOnClose(pr);
 
     if (!pr.merged!) {
       return const ProcessCheckRunResult.success();
@@ -409,6 +568,47 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     return ProcessCheckRunResult.missingEntity(
       '${pr.mergeCommitSha!} was not found on GoB (duration=$duration).',
     );
+  }
+
+  /// Waives any open `in_progress` `WANT_LGTM` check run for [pr] to neutral on
+  /// GitHub and in Firestore.
+  ///
+  /// Only calls GitHub when Firestore has an `in_progress` [WantLgtmState].
+  /// Completing the check run keeps closed pull requests out of rollback
+  /// sweeps. It also avoids a stuck check run if the pull request reopens after
+  /// disabling `wantLgtm`.
+  Future<void> _waiveWantLgtmOnClose(PullRequest pr) async {
+    final slug = pr.base?.repo?.slug();
+    final prNumber = pr.number;
+    if (slug == null || prNumber == null || prNumber <= 0) {
+      return;
+    }
+    try {
+      final state = await WantLgtmState.fromFirestoreOrNull(
+        firestoreService: firestore,
+        slug: slug,
+        pr: prNumber,
+      );
+      if (state != null && state.checkRunStatus == 'in_progress') {
+        final checkWriter = WantLgtmCheckWriter(
+          config: config,
+          githubChecksUtil: _githubChecksUtil,
+          firestoreService: firestore,
+        );
+        await checkWriter.writeWaivedCheckRun(
+          slug: slug,
+          prNumber: prNumber,
+          checkRunId: state.checkRunId,
+          headSha: state.headSha,
+          reason: 'PR closed',
+          existingState: state,
+        );
+      }
+    } catch (e, s) {
+      log.error(
+        'Error waiving WANT_LGTM check run on close for $slug #$prNumber: $e\n$s',
+      );
+    }
   }
 
   PullRequestEvent? _getPullRequestEvent(String request) {
@@ -451,5 +651,90 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       log.warn('_getLabeledEvent: Failed to parse $request', e, s);
       return null;
     }
+  }
+
+  Future<WantLgtmReconciler?> _getReconciler(
+    RepositorySlug slug, {
+    int? prNumber,
+  }) async {
+    if (_wantLgtmReconciler != null) {
+      return _wantLgtmReconciler;
+    }
+    if (!config.flags.wantLgtm.isEnabledForRepo(slug) &&
+        !await _hasInProgressWantLgtmState(slug, prNumber)) {
+      return null;
+    }
+    final graphQLClient = await config.createGitHubGraphQLClient();
+    return WantLgtmReconciler(
+      config: config,
+      graphQLClient: WantLgtmGraphQLClient(graphQLClient),
+      checkWriter: WantLgtmCheckWriter(
+        config: config,
+        githubChecksUtil: _githubChecksUtil,
+        firestoreService: firestore,
+      ),
+      firestoreService: firestore,
+    );
+  }
+
+  Future<bool> _hasInProgressWantLgtmState(
+    RepositorySlug slug,
+    int? prNumber,
+  ) async {
+    if (prNumber == null || prNumber <= 0) {
+      return false;
+    }
+    final existing = await WantLgtmState.fromFirestoreOrNull(
+      firestoreService: firestore,
+      slug: slug,
+      pr: prNumber,
+    );
+    return existing != null && existing.checkRunStatus == 'in_progress';
+  }
+
+  Future<Response> _handlePullRequestReview(String rawRequest) async {
+    final event = jsonDecode(rawRequest) as Map<String, dynamic>;
+    final reviewEvent = PullRequestReviewEvent.fromJson(event);
+    final action = reviewEvent.action;
+    if (action != 'submitted' && action != 'dismissed') {
+      return Response.emptyOk;
+    }
+    final repository = reviewEvent.repository;
+    final pr = reviewEvent.pullRequest;
+    final prNumber = pr?.number;
+    if (repository == null || pr == null || prNumber == null) {
+      log.warn(
+        '$GithubWebhookSubscription._handlePullRequestReview: missing repo or pr',
+      );
+      return Response.emptyOk;
+    }
+    final slug = repository.slug();
+    if (!config.supportedRepos.contains(slug)) {
+      log.warn(
+        '$GithubWebhookSubscription._handlePullRequestReview: asked to handle unsupported repo $slug for pr $prNumber',
+      );
+      throw const InternalServerError('Unsupported repository');
+    }
+    return await PullRequestManager.runWithPrLock<Response>(
+      slug: slug,
+      prNumber: prNumber,
+      cache: cache,
+      action: () async {
+        try {
+          final reconciler = await _getReconciler(slug, prNumber: prNumber);
+          await reconciler?.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: pr,
+            triggerReason: 'review_$action',
+          );
+        } catch (e, s) {
+          log.error(
+            'Error reconciling WANT_LGTM on review_$action for $slug #$prNumber: $e\n$s',
+          );
+        }
+        return Response.emptyOk;
+      },
+    );
   }
 }

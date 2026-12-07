@@ -2,7 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# Dart Docker official images can be found here: https://hub.docker.com/_/dart
+# Flutter image built from Dockerfile.flutter by flutter_image_build.yaml.
 FROM us-docker.pkg.dev/flutter-dashboard/flutter/flutter
 
 ENTRYPOINT []

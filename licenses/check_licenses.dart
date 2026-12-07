@@ -211,13 +211,17 @@ Iterable<File> _allFiles(
       }
       if (path.basename(entity.path) == 'gradlew.bat') continue;
       if (path.basename(entity.path) == 'Runner-Bridging-Header.h') continue;
-      if (path.basename(entity.path).endsWith('g.dart')) continue;
-      if (path.basename(entity.path).endsWith('mocks.dart')) continue;
-      if (path.basename(entity.path).endsWith('pb.dart')) continue;
-      if (path.basename(entity.path).endsWith('pbenum.dart')) continue;
-      if (path.basename(entity.path).endsWith('pbjson.dart')) continue;
-      if (path.basename(entity.path).endsWith('pbgrpc.dart')) continue;
-      if (path.basename(entity.path).endsWith('pbserver.dart')) continue;
+      if (extension == 'dart') {
+        final basename = path.basename(entity.path);
+        if (basename == 'generated_config.dart') continue;
+        if (basename.endsWith('.g.dart')) continue;
+        if (basename.endsWith('.mocks.dart')) continue;
+        if (basename.endsWith('.pb.dart')) continue;
+        if (basename.endsWith('.pbenum.dart')) continue;
+        if (basename.endsWith('.pbjson.dart')) continue;
+        if (basename.endsWith('.pbgrpc.dart')) continue;
+        if (basename.endsWith('.pbserver.dart')) continue;
+      }
       if (path.extension(entity.path) == '.$extension') {
         matches += 1;
         yield entity;
