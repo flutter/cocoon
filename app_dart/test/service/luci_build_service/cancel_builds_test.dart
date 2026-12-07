@@ -11,7 +11,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
-/// Tests [LuciBuildService] public API related to fetching prod-bot builds.
+/// Tests [LuciBuildService] public API related to cancelling try-bot builds.
 ///
 /// Specifically:
 /// - [LuciBuildService.cancelBuilds]
