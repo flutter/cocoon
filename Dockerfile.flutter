@@ -6,7 +6,7 @@
 # ===============================================================
 #
 # This environment passes all Linux Flutter Doctor checks and is sufficient
-# for building Android applications and running Flutter tests.
+# for building web applications and running Flutter tests.
 #
 # To build iOS applications, a Mac development environment is necessary.
 #
