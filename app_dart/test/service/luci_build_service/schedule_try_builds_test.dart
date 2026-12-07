@@ -29,7 +29,7 @@ import 'package:github/github.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
-/// Tests [LuciBuildService] public API related to fetching try-bot builds.
+/// Tests [LuciBuildService] public API related to scheduling try-bot builds.
 ///
 /// Specifically:
 /// - [LuciBuildService.scheduleTryBuilds]
@@ -421,7 +421,8 @@ void main() {
           name: 'Linux foo',
         );
 
-        // Enable Unified Check Run Flow
+        // Use default flags; the unified check run flow is selected by passing
+        // dashboardChecks.
         luci = LuciBuildService(
           config: FakeConfig(dynamicConfig: DynamicConfig()),
           cache: CacheService.inMemory(),
@@ -489,7 +490,7 @@ void main() {
         name: 'Linux foo',
       );
 
-      // Enable Unified Check Run Flow but provide NO guard
+      // Use default flags and provide NO guard (dashboardChecks: null).
       luci = LuciBuildService(
         config: FakeConfig(dynamicConfig: DynamicConfig()),
         cache: CacheService.inMemory(),

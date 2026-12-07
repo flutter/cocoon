@@ -280,7 +280,7 @@ void main() {
     });
 
     test('fails if JWT has a public key in header', () async {
-      // HMAC signing
+      // RSA signing
       final key = JsonWebKey.generate('RS256');
       final builder = JsonWebSignatureBuilder()
         ..jsonContent = {'sub': '123'}

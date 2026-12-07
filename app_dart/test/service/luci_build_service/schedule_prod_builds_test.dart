@@ -20,7 +20,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
-/// Tests [LuciBuildService] public API related to fetching prod-bot builds.
+/// Tests [LuciBuildService] public API related to scheduling prod-bot builds.
 ///
 /// Specifically:
 /// - [LuciBuildService.schedulePostsubmitBuilds]
@@ -333,7 +333,7 @@ void main() {
     verifyNever(
       mockGithubChecksUtil.createCheckRun(
         any,
-        Config.packagesSlug,
+        Config.flutterSlug,
         any,
         'Linux 1',
       ),
@@ -431,7 +431,7 @@ void main() {
     verifyNever(
       mockGithubChecksUtil.createCheckRun(
         any,
-        Config.packagesSlug,
+        Config.flutterSlug,
         any,
         'Linux 1',
       ),
@@ -536,7 +536,7 @@ void main() {
     verifyNever(
       mockGithubChecksUtil.createCheckRun(
         any,
-        Config.packagesSlug,
+        Config.flutterSlug,
         any,
         'Linux 1',
       ),
@@ -629,7 +629,8 @@ void main() {
       'os': bbv2.Value(stringValue: 'debian-10.12'),
       'recipe': bbv2.Value(stringValue: 'devicelab/devicelab'),
 
-      // Experimental branches work similar to release branches.
+      // Unlike release candidate branches, experimental branches set
+      // flutter_prebuilt_engine_version to the commit SHA.
       'flutter_prebuilt_engine_version': bbv2.Value(stringValue: '1'),
       'flutter_realm': bbv2.Value(stringValue: ''),
     });
@@ -643,7 +644,7 @@ void main() {
     verifyNever(
       mockGithubChecksUtil.createCheckRun(
         any,
-        Config.packagesSlug,
+        Config.flutterSlug,
         any,
         'Linux 1',
       ),
@@ -755,7 +756,7 @@ void main() {
     verifyNever(
       mockGithubChecksUtil.createCheckRun(
         any,
-        Config.packagesSlug,
+        Config.flutterSlug,
         any,
         'Linux 1',
       ),
@@ -850,7 +851,7 @@ void main() {
       expect(pubSub.messages, hasLength(1));
     });
 
-    test('fails gracefully when an exception is thrown', () async {
+    test('throws NoBuildFoundException when no prod build is found', () async {
       when(mockBuildBucketClient.batch(any)).thenAnswer((_) async {
         return bbv2.BatchResponse();
       });

@@ -55,7 +55,8 @@ final class SuppressedTest extends AppDocument<SuppressedTest> {
     return docs.isEmpty ? null : SuppressedTest.fromDocument(docs.first);
   }
 
-  /// Returns all [SuppressedTest] documents for [repository].
+  /// Returns all [SuppressedTest] documents for [repository] that are
+  /// currently suppressed.
   static Future<List<SuppressedTest>> getSuppressedTests(
     FirestoreService firestore,
     String repository,

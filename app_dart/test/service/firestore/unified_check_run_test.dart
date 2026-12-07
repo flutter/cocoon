@@ -47,7 +47,7 @@ void main() {
     const sha = 'sha';
 
     group('initializeCiStagingDocument', () {
-      test('creates PresubmitGuard and Checks when enabled for user', () async {
+      test('creates PresubmitGuard and jobs for a pull request', () async {
         config.dynamicConfig = DynamicConfig();
 
         await UnifiedCheckRun.initializeCiStagingDocument(
@@ -311,7 +311,7 @@ void main() {
         expect(checkDoc.buildId, Int64.MAX_VALUE);
       });
     });
-    group('reInitializeFailedChecks', () {
+    group('reInitializeFailedJobs', () {
       late PresubmitGuardId fusionGuardId;
 
       setUp(() async {
@@ -548,33 +548,30 @@ void main() {
       expect(guard.checkRunId, 123);
     });
 
-    test(
-      'getLatestPresubmitGuardByPullRequestNum returns latest guard',
-      () async {
-        final guard1 = generatePresubmitGuard(
-          checkRun: generateCheckRun(1),
-          headSha: 'abc',
-          prNum: 5678,
-          creationTime: 1000,
-        );
-        final guard2 = generatePresubmitGuard(
-          checkRun: generateCheckRun(2),
-          headSha: 'abc',
-          prNum: 5678,
-          creationTime: 2000,
-        );
+    test('getLatestPresubmitGuardForPrNum returns latest guard', () async {
+      final guard1 = generatePresubmitGuard(
+        checkRun: generateCheckRun(1),
+        headSha: 'abc',
+        prNum: 5678,
+        creationTime: 1000,
+      );
+      final guard2 = generatePresubmitGuard(
+        checkRun: generateCheckRun(2),
+        headSha: 'abc',
+        prNum: 5678,
+        creationTime: 2000,
+      );
 
-        firestoreService.putDocument(guard1);
-        firestoreService.putDocument(guard2);
+      firestoreService.putDocument(guard1);
+      firestoreService.putDocument(guard2);
 
-        final result = await UnifiedCheckRun.getLatestPresubmitGuardForPrNum(
-          firestoreService: firestoreService,
-          slug: slug,
-          prNum: 5678,
-        );
-        expect(result!.checkRunId, 2);
-      },
-    );
+      final result = await UnifiedCheckRun.getLatestPresubmitGuardForPrNum(
+        firestoreService: firestoreService,
+        slug: slug,
+        prNum: 5678,
+      );
+      expect(result!.checkRunId, 2);
+    });
 
     test('getPresubmitJobDetails returns all attempts sorted', () async {
       final check1 = PresubmitJob(

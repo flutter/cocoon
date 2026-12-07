@@ -18,7 +18,7 @@ void main() {
     firestoreService = FakeFirestoreService();
   });
 
-  test('queryPresubmitGuards returns matching guards', () async {
+  test('getPresubmitGuardsForCommitSha returns matching guards', () async {
     final slug = RepositorySlug('flutter', 'flutter');
     const commitSha = 'abc';
 
@@ -53,7 +53,7 @@ void main() {
   });
 
   test(
-    'queryPresubmitGuards returns empty list when no guards found',
+    'getPresubmitGuardsForCommitSha returns empty list when no guards found',
     () async {
       final slug = RepositorySlug('flutter', 'flutter');
       final results = await UnifiedCheckRun.getPresubmitGuardsForCommitSha(

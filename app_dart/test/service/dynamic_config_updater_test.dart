@@ -199,7 +199,7 @@ const goodConfigYaml = '''
 # Defines the config options for Flutter CI (Cocoon)
 #
 # The schema for this file is defined in DynamicConfig of
-# app_dart/lib/src/service/config.dart
+# app_dart/lib/src/service/flags/dynamic_config.dart
 
 backfillerCommitLimit: 100
 ''';
@@ -208,7 +208,7 @@ const updatedConfigYaml = '''
 # Defines the config options for Flutter CI (Cocoon)
 #
 # The schema for this file is defined in DynamicConfig of
-# app_dart/lib/src/service/config.dart
+# app_dart/lib/src/service/flags/dynamic_config.dart
 
 backfillerCommitLimit: 200
 ''';
