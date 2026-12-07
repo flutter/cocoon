@@ -151,8 +151,8 @@ final class Target {
   /// Gets the assembled properties for this [pb.Target].
   ///
   /// Target properties are prioritized in:
-  ///   1. [schedulerConfig.platformProperties]
-  ///   2. [pb.Target.properties]
+  ///   1. [pb.Target.properties]
+  ///   2. [schedulerConfig.platformProperties]
   Map<String, Object> getProperties() {
     final platformProperties = _getPlatformProperties();
     final properties = _getTargetProperties();
@@ -295,7 +295,8 @@ final class Target {
     return false;
   }
 
-  /// Returns the value of flakiness_threshold property or the [global].
+  /// Returns the value of the flakiness_threshold property, or `null` if it
+  /// is not set.
   double? get flakinessThreshold {
     final properties = getProperties();
     if (properties.containsKey(kFlakinessThreshold)) {
