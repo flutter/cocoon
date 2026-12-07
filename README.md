@@ -8,7 +8,7 @@
 </a>
 
 
-[![Flutter CI Status](https://flutter-dashboard.appspot.com/api/public/build-status-badge?repo=cocooon)](https://flutter-dashboard.appspot.com/#/build?repo=cocoon&branch=main)
+[![Flutter CI Status](https://flutter-dashboard.appspot.com/api/public/build-status-badge?repo=cocoon)](https://flutter-dashboard.appspot.com/#/build?repo=cocoon&branch=main)
 [![SLSA 3](https://slsa.dev/images/gh-badge-level3.svg)](https://slsa.dev)
 
 **Cocoon** is a Dart App Engine custom runtime (backend) with a frontend
@@ -28,7 +28,7 @@ Cocoon is not a Google product.
 The server is driven by commits made to
 https://github.com/flutter/flutter repo. It periodically syncs new
 commits. If you need to manually force a refresh, query
-`https://flutter-dashboard.appspot.com/api/refresh-github-commits`.
+`https://flutter-dashboard.appspot.com/api/vacuum-github-commits`.
 
 You will need to be authenticated with Cocoon to do this.
 
@@ -71,17 +71,17 @@ All the commands in this section assume that you are in the
 ### Running a local dev server
 
 ```sh
-dart bin/local_server.dart
+dart run tool/local_server.dart
 ```
 
-This will output `Serving requests at 0.0.0.0:8080` indicating the server is working.
+This will output `Serving requests at http://localhost:8080/` indicating the server is working.
 
 New requests will be logged to the console.
 
 ### Deploying a test version on Google Cloud
 
-To run live tests, build the app, and provide instructions for deploying to
-Google App Engine, run this command:
+To build the dashboard and deploy a test (non-promoted) version to Google
+App Engine, run this command:
 
 ```sh
 dart dev/deploy.dart --project {PROJECT} --version {VERSION}
@@ -94,8 +94,6 @@ Cloud Console UI:
 <https://console.cloud.google.com/appengine/versions?project=flutter-dashboard&serviceId=default>
 
 #### Optional flags
-
-`--profile`: Deploy a profile mode of `dashboard` application for debugging purposes.
 
 `--ignore-version-check`: Ignore the version of Flutter on path (expects to be relatively recent)
 
