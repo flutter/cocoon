@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="866" viewBox="0 0 900 866" role="img" aria-labelledby="title desc">
+<title id="title">Life of a roll</title>
+<desc id="desc">A numbered main path runs down the left: 1 waitForGreenBaseCommit, 2 createRollPr, 3 waitForPresubmit, 4 addAutosubmit (skipped if skip_autosubmit is on), 5 waitForMerge (for the merge queue or a human), 6 PR merged. From waitForPresubmit, failed checks with reruns left go to rerunFailedChecks and come back once the checks run again. With no reruns left, or if the autosubmit label is removed while the PR waits to merge, the PR closes as failed: splitCombinedRoll for 2 or more dependencies, markFailedAndAbandon for 1 dependency. A merge conflict in any open state, drawn from waitForPresubmit, leads to abandonRoll. Arrows show what the next tick sees, and humans can merge or close a PR at any time.</desc>
+<rect x="0.5" y="0.5" width="899" height="865" rx="12" fill="#FFFFFF" stroke="#DADCE0"/>
+<polyline points="196,96 196,148" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="196,230 196,282" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="196,384 196,436" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="196,538 196,590" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="196,692 196,744" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="332,292 332,262 718,262 718,126" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="352,316 558,316" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="568,356 362,356" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="296,384 296,408 804,408 804,440" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<polyline points="352,646 460,646 460,467 558,467" fill="none" stroke="#5F6368" stroke-width="1.75" stroke-linejoin="round"/>
+<rect x="40" y="24" width="312" height="72" rx="9" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1.75"/>
+<circle cx="66" cy="49" r="12" fill="#1A73E8"/>
+<text x="66" y="53.55" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">1</tspan></text>
+<text x="86" y="54.6" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16" font-weight="700" fill="#202124">waitForGreenBaseCommit</tspan></text>
+<text x="86" y="74.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Wait for a green master commit</tspan></text>
+<rect x="40" y="158" width="312" height="72" rx="9" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1.75"/>
+<circle cx="66" cy="183" r="12" fill="#1A73E8"/>
+<text x="66" y="187.55" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">2</tspan></text>
+<text x="86" y="188.6" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16" font-weight="700" fill="#202124">createRollPr</tspan></text>
+<text x="86" y="208.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Roll DEPS locally, open the PR</tspan></text>
+<rect x="40" y="292" width="312" height="92" rx="9" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1.75"/>
+<circle cx="66" cy="317" r="12" fill="#1A73E8"/>
+<text x="66" y="321.55" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">3</tspan></text>
+<text x="86" y="322.6" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16" font-weight="700" fill="#202124">waitForPresubmit</tspan></text>
+<text x="86" y="342.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Wait for presubmit checks</tspan></text>
+<text x="86" y="361.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">(reported by Cocoon)</tspan></text>
+<rect x="40" y="446" width="312" height="92" rx="9" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1.75"/>
+<circle cx="66" cy="471" r="12" fill="#1A73E8"/>
+<text x="66" y="475.55" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">4</tspan></text>
+<text x="86" y="476.6" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16" font-weight="700" fill="#202124">addAutosubmit</tspan></text>
+<text x="86" y="496.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Add the label, then the trailer</tspan></text>
+<text x="86" y="515.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Skipped if </tspan><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="400" fill="#3C4043">skip_autosubmit</tspan><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043"> is on</tspan></text>
+<rect x="40" y="600" width="312" height="92" rx="9" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1.75"/>
+<circle cx="66" cy="625" r="12" fill="#1A73E8"/>
+<text x="66" y="629.55" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">5</tspan></text>
+<text x="86" y="630.6" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16" font-weight="700" fill="#202124">waitForMerge</tspan></text>
+<text x="86" y="650.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Wait for the merge queue,</tspan></text>
+<text x="86" y="669.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">or for a human to merge</tspan></text>
+<rect x="40" y="754" width="312" height="92" rx="9" fill="#E6F4EA" stroke="#188038" stroke-width="1.75"/>
+<circle cx="66" cy="779.35" r="12" fill="#188038"/>
+<text x="66" y="783.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">6</tspan></text>
+<text x="86" y="784.95" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700" fill="#202124">PR merged</tspan></text>
+<text x="86" y="804.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">DEPS pins the new revisions</tspan></text>
+<rect x="568" y="24" width="300" height="92" rx="9" fill="#F1F3F4" stroke="#80868B" stroke-width="1.75"/>
+<text x="582" y="54.6" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16" font-weight="700" fill="#202124">abandonRoll</tspan></text>
+<text x="582" y="74.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">A merge conflict in any open state</tspan></text>
+<text x="582" y="93.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">closes the PR; roll fresh later</tspan></text>
+<rect x="568" y="292" width="300" height="92" rx="9" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1.75"/>
+<text x="582" y="322.6" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16" font-weight="700" fill="#202124">rerunFailedChecks</tspan></text>
+<text x="582" y="342.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Rerun failed checks through Cocoon,</tspan></text>
+<text x="582" y="361.57" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">at most 2 times per PR</tspan></text>
+<rect x="568" y="450" width="300" height="244" rx="9" fill="#FFFFFF" stroke="#9AA0A6" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="582" y="472.07" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="700" fill="#202124">PR closed as failed</tspan></text>
+<rect x="568" y="754" width="300" height="92" rx="9" fill="#F8F9FA" stroke="#DADCE0" stroke-width="1"/>
+<text x="582" y="786.08" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Bold monospace: Planner actions.</tspan></text>
+<text x="582" y="805.08" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Arrows: what the next tick sees.</tspan></text>
+<text x="582" y="824.08" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">Humans can merge or close a PR.</tspan></text>
+<rect x="582" y="484" width="272" height="92" rx="9" fill="#FEF7E0" stroke="#E37400" stroke-width="1.75"/>
+<text x="596" y="514.6" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16" font-weight="700" fill="#202124">splitCombinedRoll</tspan></text>
+<text x="596" y="534.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">2 or more dependencies: each one</tspan></text>
+<text x="596" y="553.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">rolls alone on the next tick</tspan></text>
+<rect x="582" y="588" width="272" height="92" rx="9" fill="#FCE8E6" stroke="#D93025" stroke-width="1.75"/>
+<text x="596" y="618.6" text-anchor="start" xml:space="preserve"><tspan font-family="'Roboto Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16" font-weight="700" fill="#202124">markFailedAndAbandon</tspan></text>
+<text x="596" y="638.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">1 dependency: alert, then wait for</tspan></text>
+<text x="596" y="657.58" text-anchor="start" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14.5" font-weight="400" fill="#3C4043">a newer upstream revision</tspan></text>
+<polygon points="196,158 190.5,147 201.5,147" fill="#5F6368"/>
+<polygon points="196,292 190.5,281 201.5,281" fill="#5F6368"/>
+<polygon points="196,446 190.5,435 201.5,435" fill="#5F6368"/>
+<polygon points="196,600 190.5,589 201.5,589" fill="#5F6368"/>
+<polygon points="196,754 190.5,743 201.5,743" fill="#5F6368"/>
+<polygon points="718,116 712.5,127 723.5,127" fill="#5F6368"/>
+<polygon points="568,316 557,310.5 557,321.5" fill="#5F6368"/>
+<polygon points="352,356 363,350.5 363,361.5" fill="#5F6368"/>
+<polygon points="804,450 798.5,439 809.5,439" fill="#5F6368"/>
+<polygon points="568,467 557,461.5 557,472.5" fill="#5F6368"/>
+<rect x="123.32" y="107" width="145.36" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="196" y="124.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">green base found</tspan></text>
+<rect x="145.98" y="241" width="100.05" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="196" y="258.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">PR opened</tspan></text>
+<rect x="122.08" y="395" width="147.84" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="196" y="412.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">all checks passed</tspan></text>
+<rect x="143.95" y="549" width="104.11" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="196" y="566.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">label added</tspan></text>
+<rect x="128.17" y="703" width="135.66" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="196" y="720.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">lands on master</tspan></text>
+<rect x="656.24" y="176" width="123.52" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="718" y="193.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">merge conflict</tspan></text>
+<rect x="389.34" y="303" width="141.32" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="460" y="320.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">failed, reruns left</tspan></text>
+<rect x="388.52" y="343" width="142.96" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="460" y="360.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">checks run again</tspan></text>
+<rect x="401.48" y="395" width="117.04" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="460" y="412.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">no reruns left</tspan></text>
+<rect x="399.04" y="549" width="121.92" height="26" rx="13" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.25"/>
+<text x="460" y="566.9" text-anchor="middle" xml:space="preserve"><tspan font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="14" font-weight="700" fill="#3C4043">label removed</tspan></text>
+</svg>

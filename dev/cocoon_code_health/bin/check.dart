@@ -42,6 +42,7 @@ final _checks = {
   p.join('packages', 'cocoon_common_test'): _anyPackageChecks,
   p.join('packages', 'cocoon_server'): _anyPackageChecks,
   p.join('packages', 'cocoon_server_test'): _anyPackageChecks,
+  p.join('packages', 'deps_autoroll'): _serverPackageChecks,
   p.join('test_utilities'): _anyPackageChecks,
   p.join('tooling'): _anyPackageChecks,
 };
