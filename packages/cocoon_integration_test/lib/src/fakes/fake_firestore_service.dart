@@ -622,7 +622,7 @@ abstract base class _FakeInMemoryFirestoreService
 
   static void _validateFilterMap(Map<String, Object> filters) {
     for (final MapEntry(key: fieldAndOp, value: value) in filters.entries) {
-      final [..., operator] = fieldAndOp.trim().split(' ');
+      final (_, operator) = FirestoreService.parseFilterString(fieldAndOp);
       if (operator == 'not-in') {
         FirestoreService.validateNotInValue(value, fieldAndOp);
       }
@@ -634,8 +634,10 @@ abstract base class _FakeInMemoryFirestoreService
     Map<String, Object> filters,
   ) {
     for (final MapEntry(key: fieldAndOp, value: value) in filters.entries) {
-      final [...fieldNameParts, operator] = fieldAndOp.trim().split(' ');
-      final fieldValue = fields[fieldNameParts.join(' ')];
+      final (fieldName, operator) = FirestoreService.parseFilterString(
+        fieldAndOp,
+      );
+      final fieldValue = fields[fieldName];
 
       // bool can be == or !=, but not compared.
       switch (operator) {
