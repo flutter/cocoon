@@ -835,6 +835,51 @@ void main() {
           throwsArgumentError,
         );
       });
+
+      test('supports field names with spaces and punctuation', () async {
+        firestore.putDocuments([
+          g.Document(
+            name: firestore.resolveDocumentName('items', '1'),
+            fields: {
+              'Dashboard Checks': '147060260820'.toValue(),
+              'ci.yaml validation': '100'.toValue(),
+              'this is my field': 'value'.toValue(),
+            },
+          ),
+          g.Document(
+            name: firestore.resolveDocumentName('items', '2'),
+            fields: {
+              'Dashboard Checks': '999'.toValue(),
+              'ci.yaml validation': '100'.toValue(),
+              'this is my field': 'other'.toValue(),
+            },
+          ),
+        ]);
+
+        final query = await firestore.query('items', {
+          'Dashboard Checks =': '147060260820',
+          'ci.yaml validation =': '100',
+          'this is my field      !=': 'other',
+        });
+        expect(query.map((q) => q.name), [endsWith('1')]);
+      });
+
+      test('rejects malformed filter strings', () async {
+        for (final invalid in const [
+          '',
+          '   =',
+          'field',
+          'field=',
+          'field ==',
+          'field = extra',
+        ]) {
+          expect(
+            () => firestore.query('items', {invalid: 'val'}),
+            throwsArgumentError,
+            reason: 'Expected "$invalid" to be rejected',
+          );
+        }
+      });
     });
 
     group('limit', () {

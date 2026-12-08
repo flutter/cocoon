@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/model/firestore/commit.dart';
+import 'package:cocoon_service/src/model/firestore/pr_check_runs.dart';
+import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:cocoon_service/src/service/firestore/commit_and_tasks.dart';
 import 'package:github/github.dart';
@@ -188,13 +190,166 @@ void main() {
           }),
           throwsArgumentError,
         );
-        expect(
-          () => realService.query('wantLgtmStates', {
-            'field with spaces =': 'val',
-          }),
-          throwsArgumentError,
-        );
       },
     );
+
+    test(
+      'FirestoreService.query accepts field names with spaces and punctuation',
+      () async {
+        Map<String, Object?>? capturedBody;
+        final mockClient = MockClient((request) async {
+          capturedBody = jsonDecode(request.body) as Map<String, Object?>;
+          return http.Response(
+            jsonEncode([<String, Object?>{}]),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+        final realService = FirestoreService.forTesting(
+          FirestoreApi(mockClient),
+        );
+
+        await realService.query('prCheckRuns', {
+          '${Config.kDashboardCheckName} =': '147060260820',
+          '${Config.kCiYamlCheckName} =': '999',
+          'check-run =': '1234',
+          'this is my field      !=': 'there are many like it ',
+          'Linux_arm64 tests (1/2) =': '42',
+          'a =': 'single',
+          r'back`tick\field =': 'escaped',
+        });
+
+        expect(capturedBody, isNotNull);
+        final structuredQuery =
+            capturedBody!['structuredQuery'] as Map<String, Object?>;
+        final where = structuredQuery['where'] as Map<String, Object?>;
+        final composite = where['compositeFilter'] as Map<String, Object?>;
+        final filters = (composite['filters'] as List<Object?>)
+            .map(
+              (f) =>
+                  (f as Map<String, Object?>)['fieldFilter']
+                      as Map<String, Object?>,
+            )
+            .toList();
+
+        expect(filters, [
+          {
+            'field': {'fieldPath': '`Dashboard Checks`'},
+            'op': 'EQUAL',
+            'value': {'stringValue': '147060260820'},
+          },
+          {
+            'field': {'fieldPath': '`ci.yaml validation`'},
+            'op': 'EQUAL',
+            'value': {'stringValue': '999'},
+          },
+          {
+            'field': {'fieldPath': '`check-run`'},
+            'op': 'EQUAL',
+            'value': {'stringValue': '1234'},
+          },
+          {
+            'field': {'fieldPath': '`this is my field`'},
+            'op': 'NOT_EQUAL',
+            'value': {'stringValue': 'there are many like it '},
+          },
+          {
+            'field': {'fieldPath': '`Linux_arm64 tests (1/2)`'},
+            'op': 'EQUAL',
+            'value': {'stringValue': '42'},
+          },
+          {
+            'field': {'fieldPath': '`a`'},
+            'op': 'EQUAL',
+            'value': {'stringValue': 'single'},
+          },
+          {
+            'field': {'fieldPath': r'`back\`tick\\field`'},
+            'op': 'EQUAL',
+            'value': {'stringValue': 'escaped'},
+          },
+        ]);
+      },
+    );
+
+    test(
+      'PrCheckRuns.findPullRequestFor queries Dashboard Checks via FirestoreService',
+      () async {
+        Map<String, Object?>? capturedBody;
+        final pr = generatePullRequest(id: 42, number: 123);
+        final mockClient = MockClient((request) async {
+          capturedBody = jsonDecode(request.body) as Map<String, Object?>;
+          return http.Response(
+            jsonEncode([
+              {
+                'document': {
+                  'name': '$kDocumentParent/prCheckRuns/doc1',
+                  'fields': {
+                    PrCheckRuns.kPullRequestField: {
+                      'stringValue': jsonEncode(pr.toJson()),
+                    },
+                    Config.kDashboardCheckName: {'stringValue': '147060260820'},
+                  },
+                },
+              },
+            ]),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+        final realService = FirestoreService.forTesting(
+          FirestoreApi(mockClient),
+        );
+
+        final found = await PrCheckRuns.findPullRequestFor(
+          realService,
+          147060260820,
+          Config.kDashboardCheckName,
+        );
+
+        expect(found.number, 123);
+        final structuredQuery =
+            capturedBody!['structuredQuery'] as Map<String, Object?>;
+        final where = structuredQuery['where'] as Map<String, Object?>;
+        final composite = where['compositeFilter'] as Map<String, Object?>;
+        final filters = composite['filters'] as List<Object?>;
+        expect(filters, [
+          {
+            'fieldFilter': {
+              'field': {'fieldPath': '`Dashboard Checks`'},
+              'op': 'EQUAL',
+              'value': {'stringValue': '147060260820'},
+            },
+          },
+        ]);
+      },
+    );
+
+    test('FirestoreService.query rejects malformed filter strings', () {
+      final mockClient = MockClient((_) async => http.Response('[]', 200));
+      final realService = FirestoreService.forTesting(FirestoreApi(mockClient));
+
+      for (final invalid in const [
+        '',
+        '   ',
+        '=',
+        ' =',
+        '   =',
+        'not-in',
+        ' not-in',
+        'field',
+        'field=',
+        'field ==',
+        'field LIKE',
+        'field = extra',
+        'field\nname =',
+      ]) {
+        expect(
+          () => realService.query('items', {invalid: 'val'}),
+          throwsArgumentError,
+          reason: 'Expected "$invalid" to be rejected',
+        );
+      }
+    });
   });
 }
