@@ -19,6 +19,7 @@ class FakeBuildBucketClient extends BuildBucketClient {
     this.batchResponse,
     this.cancelBuildResponse,
     this.getBuildResponse,
+    this.synthesizeBuildResponse,
     this.listBuildersResponse,
   }) : super(httpClient: MockClient((_) async => http.Response('', 200)));
 
@@ -33,6 +34,8 @@ class FakeBuildBucketClient extends BuildBucketClient {
 
   Future<bbv2.Build>? cancelBuildResponse;
   Future<bbv2.Build>? getBuildResponse;
+  Future<bbv2.Build>? Function(bbv2.SynthesizeBuildRequest request)?
+  synthesizeBuildResponse;
   Future<bbv2.ListBuildersResponse>? listBuildersResponse;
 
   bbv2.StringPair _createStringPair(String key, String value) {
@@ -233,6 +236,57 @@ class FakeBuildBucketClient extends BuildBucketClient {
     build.builder = request.builder;
     build.number = request.buildNumber;
     return build;
+  }
+
+  @override
+  Future<bbv2.Build> synthesizeBuild(
+    bbv2.SynthesizeBuildRequest request, {
+    String buildBucketUri = 'https://localhost/builds',
+  }) async {
+    final customResponse = synthesizeBuildResponse?.call(request);
+    if (customResponse != null) {
+      return customResponse;
+    }
+
+    return bbv2.Build(
+      builder: request.builder,
+      exe: bbv2.Executable(
+        cipdPackage: 'flutter/recipe_bundles/flutter.googlesource.com/recipes',
+        cipdVersion: 'refs/heads/main',
+        cmd: ['luciexe'],
+      ),
+      input: bbv2.Build_Input(
+        properties: bbv2.Struct(
+          fields: {
+            r'$recipe_engine/led': bbv2.Value(
+              structValue: bbv2.Struct(
+                fields: {
+                  'shadowed_bucket': bbv2.Value(
+                    stringValue: request.builder.bucket,
+                  ),
+                },
+              ),
+            ),
+          },
+        ),
+      ),
+      infra: bbv2.BuildInfra(
+        buildbucket: bbv2.BuildInfra_Buildbucket(
+          hostname: 'cr-buildbucket.appspot.com',
+        ),
+        swarming: bbv2.BuildInfra_Swarming(
+          hostname: 'chromium-swarm.appspot.com',
+          priority: 30,
+          taskDimensions: [
+            bbv2.RequestedDimension(
+              key: 'pool',
+              value:
+                  'luci.${request.builder.project}.${request.builder.bucket}',
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override

@@ -143,4 +143,26 @@ class FakeBuildState extends ChangeNotifier implements BuildState {
     }
     return updateTestSuppressionResult;
   }
+
+  final fetchLedJobCalls = <({String builderName, String bucket})>[];
+
+  CocoonResponse<Map<String, Object?>> fetchLedJobResponse =
+      const CocoonResponse.data(<String, Object?>{
+        'buildbucket': <String, Object?>{'real_build': true},
+      });
+
+  /// If non-null, [fetchLedJob] waits until this future completes.
+  Future<void>? pauseLedJobUntilCompleted;
+
+  @override
+  Future<CocoonResponse<Map<String, Object?>>> fetchLedJob({
+    required String builderName,
+    required String bucket,
+  }) async {
+    fetchLedJobCalls.add((builderName: builderName, bucket: bucket));
+    if (pauseLedJobUntilCompleted case final shouldPause?) {
+      await shouldPause;
+    }
+    return fetchLedJobResponse;
+  }
 }

@@ -7,7 +7,9 @@ import 'dart:math' as math;
 
 import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/cocoon_integration_test.dart';
+import 'package:cocoon_service/ci_yaml.dart';
 import 'package:cocoon_service/cocoon_service.dart';
+import 'package:cocoon_service/protos.dart' as pb;
 import 'package:fixnum/fixnum.dart';
 import 'package:github/github.dart';
 import 'package:googleapis/firestore/v1.dart' as g;
@@ -38,6 +40,9 @@ class DataSeeder {
       final branch = defaultBranches[repo]!;
       _seedCommitStatuses(now, random, repo, branch);
     }
+
+    // Seed .ci.yaml targets matching the seeded tasks.
+    _seedCiYaml();
 
     // Seed Tree Status Changes
     _seedTreeStatusChanges(now);
@@ -896,6 +901,27 @@ Additionally, if the change to the default padding is intended to be global acro
 
     _server.firestore.putDocuments(commits);
     _server.firestore.putDocuments(tasks);
+  }
+
+  void _seedCiYaml() {
+    _server.ciYamlFetcher.ciYaml = CiYamlSet(
+      slug: Config.flutterSlug,
+      branch: Config.defaultBranch(Config.flutterSlug),
+      yamls: {
+        CiType.any: pb.SchedulerConfig(
+          enabledBranches: const ['master', 'main'],
+          targets: [
+            for (var i = 0; i < 100; i++)
+              pb.Target(
+                name: 'Linux_android $i',
+                recipe: 'flutter/flutter',
+                scheduler: pb.SchedulerSystem.cocoon,
+                properties: {'task_name': 'linux_android_$i'},
+              ),
+          ],
+        ),
+      },
+    );
   }
 
   Task _createFakeTask(

@@ -8,6 +8,7 @@ import 'package:cocoon_common/rpc_model.dart';
 import 'package:cocoon_common/task_status.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dashboard/logic/qualified_task.dart';
+import 'package:flutter_dashboard/widgets/led_export_button.dart';
 import 'package:flutter_dashboard/widgets/test_details_popover.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
@@ -292,6 +293,55 @@ void main() {
       await tester.pump(); // Resolve async call and show snackbar
 
       expect(find.text('Failed to update test suppression'), findsOneWidget);
+    });
+
+    testWidgets('shows LedExportButton for LUCI builders', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TestDetailsPopover(
+              qualifiedTask: task,
+              buildState: buildState,
+              showSnackBarCallback: (_) {},
+              closeCallback: () {},
+            ),
+          ),
+        ),
+      );
+
+      final button = tester.widget<LedExportButton>(
+        find.byType(LedExportButton),
+      );
+      expect(button.builderName, 'linux_android');
+      expect(button.buildState, same(buildState));
+    });
+
+    testWidgets('hides LedExportButton for dart-internal builders', (
+      WidgetTester tester,
+    ) async {
+      final internalTask = QualifiedTask.fromTask(
+        generateTaskForTest(
+          builderName: 'Linux flutter_release_builder',
+          status: TaskStatus.succeeded,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TestDetailsPopover(
+              qualifiedTask: internalTask,
+              buildState: buildState,
+              showSnackBarCallback: (_) {},
+              closeCallback: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(LedExportButton), findsNothing);
     });
   });
 }

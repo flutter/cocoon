@@ -691,4 +691,98 @@ void main() {
       expect(response.error, isNotNull);
     });
   });
+
+  group('AppEngine CocoonService fetchLedJob', () {
+    test('returns decoded led job definition and sends query params', () async {
+      late Uri requestedUri;
+      final expected = <String, Object?>{
+        'buildbucket': <String, Object?>{
+          'name': 'get-builder flutter:try:Linux analyze',
+          'real_build': true,
+        },
+      };
+
+      final service = AppEngineCocoonService(
+        client: MockClient((Request request) async {
+          requestedUri = request.url;
+          return Response(jsonEncode(expected), 200);
+        }),
+      );
+
+      final response = await service.fetchLedJob(
+        repo: 'flutter',
+        branch: 'master',
+        builder: 'Linux analyze',
+        bucket: 'try',
+      );
+
+      expect(requestedUri.path, '/api/public/get-led-job');
+      expect(requestedUri.queryParameters, {
+        'repo': 'flutter',
+        'branch': 'master',
+        'builder': 'Linux analyze',
+        'bucket': 'try',
+      });
+      expect(response.error, isNull);
+      expect(response.data, expected);
+    });
+
+    test('surfaces server JSON error message on non-200 response', () async {
+      final service = AppEngineCocoonService(
+        client: MockClient((Request request) async {
+          return Response(
+            jsonEncode({'error': 'Not found: Builder not in bucket "try"'}),
+            404,
+          );
+        }),
+      );
+
+      final response = await service.fetchLedJob(
+        repo: 'flutter',
+        branch: 'master',
+        builder: 'Linux analyze',
+        bucket: 'try',
+      );
+
+      expect(response.statusCode, 404);
+      expect(response.error, 'Not found: Builder not in bucket "try"');
+      expect(response.data, isNull);
+    });
+
+    test('falls back to status code message on non-JSON error body', () async {
+      final service = AppEngineCocoonService(
+        client: MockClient((Request request) async {
+          return Response('Bad Gateway', 502);
+        }),
+      );
+
+      final response = await service.fetchLedJob(
+        repo: 'flutter',
+        branch: 'master',
+        builder: 'Linux analyze',
+        bucket: 'prod',
+      );
+
+      expect(response.statusCode, 502);
+      expect(response.error, '/api/public/get-led-job returned 502');
+    });
+
+    test('returns error on malformed JSON 200 response', () async {
+      final service = AppEngineCocoonService(
+        client: MockClient((Request request) async {
+          return Response('not json', 200);
+        }),
+      );
+
+      final response = await service.fetchLedJob(
+        repo: 'flutter',
+        branch: 'master',
+        builder: 'Linux analyze',
+        bucket: 'prod',
+      );
+
+      expect(response.error, isNotNull);
+      expect(response.data, isNull);
+    });
+  });
 }

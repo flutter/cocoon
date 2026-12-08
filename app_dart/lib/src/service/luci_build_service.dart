@@ -79,6 +79,17 @@ class LuciBuildService {
   /// Name of the subcache to store luci build related values in redis.
   static const String subCacheName = 'luci';
 
+  /// Supported Buildbucket buckets for exporting `led` job definitions.
+  static const Set<String> kLedBuckets = {'try', 'staging', 'prod'};
+
+  /// Default priority adjustment applied by `led get-builder`.
+  ///
+  /// Matches `-adjust-priority` in `go.chromium.org/luci/led/ledcli/get_builder.go`.
+  static const int _kLedPriorityDiff = 10;
+
+  /// Buildbucket experiment marking a build as non-production (experimental).
+  static const String _kExperimentNonProduction = 'luci.non_production';
+
   // the Request objects here are the BatchRequest object in bbv2.
   /// Shards [rows] into several sublists of size [maxEntityGroups].
   Future<List<List<bbv2.BatchRequest_Request>>> _shard({
@@ -339,19 +350,12 @@ class LuciBuildService {
           checkSuiteId: checkRun.checkSuiteId,
         );
       }
-      final properties = target.getProperties();
-      properties.putIfAbsent('git_branch', () => commitBranch);
-
-      final struct = bbv2.Struct.create();
-      struct.mergeFromProto3Json(properties);
-
       final labels = _extractPrefixedLabels(
         issueLabels: pullRequest.labels,
         prefix: githubBuildLabelPrefix,
       );
 
       if (labels != null && labels.isNotEmpty) {
-        properties[propertiesGithubBuildLabelName] = labels;
         log.info(
           'Found overrides: labels for PR#${pullRequest.number}: $labels.',
         );
@@ -359,20 +363,10 @@ class LuciBuildService {
 
       if (isFusion) {
         // Fusion *also* means "this is flutter/flutter", so determine how to specify the engine version and realm.
-        switch (engineArtifacts) {
-          case SpecifiedEngineArtifacts(:final commitSha, :final flutterRealm):
-            properties.addAll({
-              // If we've touched the engine, we must use the current git sha's uploaded engine artifacts.
-              // Otherwise, let the flutter tool find the previously built artfiacts (using content-aware hashing).
-              // TODO(matanlurey): Review with jtmcdole to ensure this is correct.
-              if (engineArtifacts.isBuiltFromSource)
-                'flutter_prebuilt_engine_version': commitSha,
-              'flutter_realm': flutterRealm,
-            });
-          case UnnecessaryEngineArtifacts(:final reason):
-            log.debug(
-              'No engineArtifacts were specified for PR#${pullRequest.number} (${pullRequest.head!.sha}): $reason.',
-            );
+        if (engineArtifacts case UnnecessaryEngineArtifacts(:final reason)) {
+          log.debug(
+            'No engineArtifacts were specified for PR#${pullRequest.number} (${pullRequest.head!.sha}): $reason.',
+          );
         }
       } else if (engineArtifacts is! UnnecessaryEngineArtifacts) {
         // This is an error case, as we're setting artifacts for a PR that will never use them.
@@ -380,6 +374,16 @@ class LuciBuildService {
           'Unexpected engineArtifacts were specified for PR#${pullRequest.number} (${pullRequest.head!.sha})',
         );
       }
+
+      final properties = _buildPresubmitProperties(
+        target: target,
+        slug: slug,
+        commitBranch: commitBranch,
+        gitRef: 'refs/pull/${pullRequest.number}/head',
+        cipdVersion: cipdVersion,
+        engineArtifacts: engineArtifacts,
+        overrideLabels: labels,
+      );
 
       final requestedDimensions = target.getDimensions();
       batchRequestList.add(
@@ -1005,30 +1009,16 @@ class LuciBuildService {
       checkRunId: checkRun?.id,
     );
 
-    final processedProperties = target.getProperties().cast<String, Object?>();
-    if (properties != null) processedProperties.addAll(properties);
-    processedProperties['git_branch'] = commit.branch;
-    processedProperties['git_repo'] = commit.slug.name;
-
     final cipdVersion = await _getAndCheckRecipeVersion(
       slug: commit.slug,
       branch: commit.branch,
     );
-    processedProperties['exe_cipd_version'] = cipdVersion.version;
-
-    final isFusion = commit.slug == Config.flutterSlug;
-    if (isFusion) {
-      if (commit.branch != Config.defaultBranch(Config.flutterSlug)) {
-        processedProperties.addAll({
-          // For release candidates, let the flutter tool pick the right engine.
-          if (!isReleaseCandidateBranch(branchName: commit.branch))
-            'flutter_prebuilt_engine_version': commit.sha,
-
-          // Prod build bucket, built during the merge queue.
-          'flutter_realm': '',
-        });
-      }
-    }
+    final processedProperties = _buildPostsubmitProperties(
+      commit: commit,
+      target: target,
+      cipdVersion: cipdVersion,
+      extraProperties: properties,
+    );
     final propertiesStruct = bbv2.Struct.create();
     propertiesStruct.mergeFromProto3Json(processedProperties);
 
@@ -1137,6 +1127,224 @@ class LuciBuildService {
       properties: propertiesStruct,
       priority: priority,
     );
+  }
+
+  /// Synthesizes a LUCI `led` `job.Definition` JSON map for [target] in [bucket].
+  ///
+  /// Calls Buildbucket's read-only `SynthesizeBuild` RPC (mirroring
+  /// `led get-builder`) and merges the full set of properties, dimensions,
+  /// recipe CIPD version, and (for `prod` / `staging`) `gitilesCommit` that
+  /// Cocoon uses when scheduling the build.
+  Future<Map<String, Object?>> synthesizeLedJob({
+    required CommitRef commit,
+    required Target target,
+    required String bucket,
+    String? contentHash,
+  }) async {
+    if (!kLedBuckets.contains(bucket)) {
+      throw ArgumentError.value(
+        bucket,
+        'bucket',
+        'Must be one of ${kLedBuckets.join(', ')}',
+      );
+    }
+
+    final build = await _buildBucketClient.synthesizeBuild(
+      bbv2.SynthesizeBuildRequest(
+        builder: bbv2.BuilderID(
+          project: 'flutter',
+          bucket: bucket,
+          builder: target.name,
+        ),
+      ),
+    );
+
+    final cipdVersion = await _getAndCheckRecipeVersion(
+      slug: commit.slug,
+      branch: commit.branch,
+    );
+
+    final input = build.ensureInput();
+    final Map<String, Object?> properties;
+    if (bucket == 'try') {
+      final engineArtifacts = commit.slug == Config.flutterSlug
+          ? EngineArtifacts.usingExistingEngine(commitSha: commit.sha)
+          : const EngineArtifacts.noFrameworkTests(
+              reason: 'This is not the flutter/flutter repository',
+            );
+      properties = _buildPresubmitProperties(
+        target: target,
+        slug: commit.slug,
+        commitBranch: commit.branch,
+        gitRef: 'refs/heads/${commit.branch}',
+        cipdVersion: cipdVersion,
+        engineArtifacts: engineArtifacts,
+      );
+    } else {
+      properties = _buildPostsubmitProperties(
+        commit: commit,
+        target: target,
+        cipdVersion: cipdVersion,
+        extraProperties: {'content_hash': ?contentHash},
+      );
+      input.gitilesCommit = bbv2.GitilesCommit(
+        project: 'mirrors/${commit.slug.name}',
+        host: 'flutter.googlesource.com',
+        ref: 'refs/heads/${commit.branch}',
+        id: commit.sha,
+      );
+    }
+
+    // Merge Cocoon properties over the builder's synthesized properties so
+    // builder-level and shadow properties (e.g. `$recipe_engine/led`) are kept.
+    final propertiesStruct = bbv2.Struct.create()
+      ..mergeFromProto3Json(properties);
+    input.ensureProperties().fields.addAll(propertiesStruct.fields);
+
+    final infra = build.ensureInfra();
+    final targetDimensions = infra.hasSwarming()
+        ? infra.swarming.taskDimensions
+        : infra.ensureBackend().taskDimensions;
+    for (final dim in target.getDimensions()) {
+      targetDimensions.removeWhere((existing) => existing.key == dim.key);
+      if (dim.value.isNotEmpty) {
+        targetDimensions.add(dim);
+      }
+    }
+
+    build.ensureExe().cipdVersion = cipdVersion.version;
+    final bbInfra = infra.ensureBuildbucket();
+    if (bbInfra.hasAgent() && bbInfra.agent.hasInput()) {
+      for (final MapEntry(key: path, value: purpose)
+          in bbInfra.agent.purposes.entries) {
+        if (purpose ==
+            bbv2.BuildInfra_Buildbucket_Agent_Purpose.PURPOSE_EXE_PAYLOAD) {
+          final dataRef = bbInfra.agent.input.data[path];
+          if (dataRef != null &&
+              dataRef.hasCipd() &&
+              dataRef.cipd.specs.length == 1) {
+            dataRef.cipd.specs.first.version = cipdVersion.version;
+          }
+        }
+      }
+    }
+
+    // Apply the standard `led get-builder` transformations from
+    // `go.chromium.org/luci/led/job/jobcreate.FromBuild`.
+    if (infra.hasSwarming()) {
+      infra.swarming.priority = (infra.swarming.priority + _kLedPriorityDiff)
+          .clamp(20, 255);
+    } else {
+      final backendConfig = infra.ensureBackend().ensureConfig();
+      final currentPriority =
+          backendConfig.fields['priority']?.numberValue ?? 0;
+      backendConfig.fields['priority'] = bbv2.Value(
+        numberValue: (currentPriority.toInt() + _kLedPriorityDiff)
+            .clamp(20, 255)
+            .toDouble(),
+      );
+    }
+
+    final jobName = 'get-builder flutter:$bucket:${target.name}';
+    build.tags
+      ..removeWhere((t) => t.key == 'led-job-name' || t.key == 'user_agent')
+      ..add(bbv2.StringPair(key: 'led-job-name', value: jobName))
+      ..add(bbv2.StringPair(key: 'user_agent', value: 'led'))
+      ..sort((a, b) => a.key.compareTo(b.key));
+
+    if (bbInfra.hostname.isEmpty) {
+      final clientHost = Uri.tryParse(
+        _buildBucketClient.buildBucketBuildUri,
+      )?.host;
+      bbInfra.hostname = (clientHost != null && clientHost.isNotEmpty)
+          ? clientHost
+          : Uri.parse(BuildBucketClient.kDefaultBuildBucketBuildUri).host;
+    }
+
+    input.experimental = true;
+    final experiments = {
+      ...input.experiments,
+      _kExperimentNonProduction,
+    }.toList()..sort();
+    input.experiments
+      ..clear()
+      ..addAll(experiments);
+    bbInfra.experimentReasons[_kExperimentNonProduction] = bbv2
+        .BuildInfra_Buildbucket_ExperimentReason
+        .EXPERIMENT_REASON_REQUESTED;
+
+    return <String, Object?>{
+      'buildbucket': <String, Object?>{
+        'bbagent_args': <String, Object?>{'build': build.toProto3Json()},
+        'name': jobName,
+        'final_build_proto_path': 'build.proto.json',
+        'real_build': true,
+      },
+    };
+  }
+
+  Map<String, Object?> _buildPresubmitProperties({
+    required Target target,
+    required RepositorySlug slug,
+    required String commitBranch,
+    required String gitRef,
+    required CipdVersion cipdVersion,
+    required EngineArtifacts engineArtifacts,
+    List<String>? overrideLabels,
+  }) {
+    final properties = target.getProperties().cast<String, Object?>();
+    properties.putIfAbsent('git_branch', () => commitBranch);
+    if (overrideLabels != null && overrideLabels.isNotEmpty) {
+      properties[propertiesGithubBuildLabelName] = overrideLabels;
+    }
+    if (slug == Config.flutterSlug) {
+      if (engineArtifacts case SpecifiedEngineArtifacts(
+        :final commitSha,
+        :final flutterRealm,
+      )) {
+        properties.addAll({
+          // If we've touched the engine, we must use the current git sha's uploaded engine artifacts.
+          // Otherwise, let the flutter tool find the previously built artifacts (using content-aware hashing).
+          // TODO(matanlurey): Review with jtmcdole to ensure this is correct.
+          if (engineArtifacts.isBuiltFromSource)
+            'flutter_prebuilt_engine_version': commitSha,
+          'flutter_realm': flutterRealm,
+        });
+      }
+    }
+    properties['git_url'] = 'https://github.com/${slug.owner}/${slug.name}';
+    properties['git_ref'] = gitRef;
+    properties['git_repo'] = slug.name;
+    properties['exe_cipd_version'] = cipdVersion.version;
+    return properties;
+  }
+
+  Map<String, Object?> _buildPostsubmitProperties({
+    required CommitRef commit,
+    required Target target,
+    required CipdVersion cipdVersion,
+    Map<String, Object?>? extraProperties,
+  }) {
+    final processedProperties = target.getProperties().cast<String, Object?>();
+    if (extraProperties != null) processedProperties.addAll(extraProperties);
+    processedProperties['git_branch'] = commit.branch;
+    processedProperties['git_repo'] = commit.slug.name;
+    processedProperties['exe_cipd_version'] = cipdVersion.version;
+
+    final isFusion = commit.slug == Config.flutterSlug;
+    if (isFusion) {
+      if (commit.branch != Config.defaultBranch(Config.flutterSlug)) {
+        processedProperties.addAll({
+          // For release candidates, let the flutter tool pick the right engine.
+          if (!isReleaseCandidateBranch(branchName: commit.branch))
+            'flutter_prebuilt_engine_version': commit.sha,
+
+          // Prod build bucket, built during the merge queue.
+          'flutter_realm': '',
+        });
+      }
+    }
+    return processedProperties;
   }
 
   /// Creates postsubmit check runs for prod targets in supported repositories.

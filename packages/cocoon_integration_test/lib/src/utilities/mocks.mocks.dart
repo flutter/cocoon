@@ -3,7 +3,6 @@
 // Do not manually edit this file.
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
-
 import 'dart:async' as _i13;
 import 'dart:convert' as _i12;
 import 'dart:io' as _i11;
@@ -14,13 +13,13 @@ import 'package:cocoon_common/rpc_model.dart' as _i18;
 import 'package:cocoon_integration_test/src/fakes/fake_entry.dart' as _i24;
 import 'package:cocoon_service/cocoon_service.dart' as _i2;
 import 'package:cocoon_service/src/foundation/github_checks_util.dart' as _i10;
-import 'package:cocoon_service/src/model/ci_yaml/ci_yaml.dart' as _i37;
+import 'package:cocoon_service/src/model/ci_yaml/ci_yaml.dart' as _i38;
 import 'package:cocoon_service/src/model/ci_yaml/target.dart' as _i27;
 import 'package:cocoon_service/src/model/commit_ref.dart' as _i31;
 import 'package:cocoon_service/src/model/common/presubmit_completed_check.dart'
-    as _i38;
+    as _i39;
 import 'package:cocoon_service/src/model/github/checks.dart' as _i30;
-import 'package:cocoon_service/src/model/github/workflow_job.dart' as _i36;
+import 'package:cocoon_service/src/model/github/workflow_job.dart' as _i37;
 import 'package:cocoon_service/src/service/big_query.dart' as _i17;
 import 'package:cocoon_service/src/service/commit_service.dart' as _i20;
 import 'package:cocoon_service/src/service/discord_service.dart' as _i23;
@@ -36,7 +35,7 @@ import 'package:cocoon_service/src/service/luci_build_service/pending_task.dart'
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart'
     as _i29;
 import 'package:cocoon_service/src/service/scheduler/process_check_run_result.dart'
-    as _i39;
+    as _i36;
 import 'package:fixnum/fixnum.dart' as _i32;
 import 'package:github/github.dart' as _i7;
 import 'package:github/hooks.dart' as _i21;
@@ -676,6 +675,31 @@ class MockBuildBucketClient extends _i1.Mock implements _i2.BuildBucketClient {
                 this,
                 Invocation.method(
                   #getBuild,
+                  [request],
+                  {#buildBucketUri: buildBucketUri},
+                ),
+              ),
+            ),
+          )
+          as _i13.Future<_i6.Build>);
+
+  @override
+  _i13.Future<_i6.Build> synthesizeBuild(
+    _i6.SynthesizeBuildRequest? request, {
+    String? buildBucketUri =
+        'https://cr-buildbucket.appspot.com/prpc/buildbucket.v2.Builds',
+  }) =>
+      (super.noSuchMethod(
+            Invocation.method(
+              #synthesizeBuild,
+              [request],
+              {#buildBucketUri: buildBucketUri},
+            ),
+            returnValue: _i13.Future<_i6.Build>.value(
+              _FakeBuild_4(
+                this,
+                Invocation.method(
+                  #synthesizeBuild,
                   [request],
                   {#buildBucketUri: buildBucketUri},
                 ),
@@ -4367,6 +4391,26 @@ class MockLuciBuildService extends _i1.Mock implements _i2.LuciBuildService {
           as _i13.Future<void>);
 
   @override
+  _i13.Future<Map<String, Object?>> synthesizeLedJob({
+    required _i31.CommitRef? commit,
+    required _i27.Target? target,
+    required String? bucket,
+    String? contentHash,
+  }) =>
+      (super.noSuchMethod(
+            Invocation.method(#synthesizeLedJob, [], {
+              #commit: commit,
+              #target: target,
+              #bucket: bucket,
+              #contentHash: contentHash,
+            }),
+            returnValue: _i13.Future<Map<String, Object?>>.value(
+              <String, Object?>{},
+            ),
+          )
+          as _i13.Future<Map<String, Object?>>);
+
+  @override
   _i13.Future<_i7.CheckRun> createPostsubmitCheckRun(
     _i31.CommitRef? commit,
     _i27.Target? target,
@@ -5686,19 +5730,19 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
           as _i13.Future<void>);
 
   @override
-  _i13.Future<_i39.ProcessCheckRunResult> processWorkflowJob(
-    _i36.WorkflowJobEvent? event,
+  _i13.Future<_i36.ProcessCheckRunResult> processWorkflowJob(
+    _i37.WorkflowJobEvent? event,
   ) =>
       (super.noSuchMethod(
             Invocation.method(#processWorkflowJob, [event]),
-            returnValue: _i13.Future<_i39.ProcessCheckRunResult>.value(
-              _i19.dummyValue<_i39.ProcessCheckRunResult>(
+            returnValue: _i13.Future<_i36.ProcessCheckRunResult>.value(
+              _i19.dummyValue<_i36.ProcessCheckRunResult>(
                 this,
                 Invocation.method(#processWorkflowJob, [event]),
               ),
             ),
           )
-          as _i13.Future<_i39.ProcessCheckRunResult>);
+          as _i13.Future<_i36.ProcessCheckRunResult>);
 
   @override
   _i13.Future<List<_i27.Target>> getMergeGroupTargetsForStage(
@@ -5723,7 +5767,7 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
     String? baseRef,
     _i7.RepositorySlug? slug,
     String? headSha, {
-    _i37.CiType? type = _i37.CiType.any,
+    _i38.CiType? type = _i38.CiType.any,
   }) =>
       (super.noSuchMethod(
             Invocation.method(
@@ -5865,7 +5909,7 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
   @override
   _i13.Future<List<_i27.Target>> getPresubmitTargets(
     _i7.PullRequest? pullRequest, {
-    _i37.CiType? type = _i37.CiType.any,
+    _i38.CiType? type = _i38.CiType.any,
   }) =>
       (super.noSuchMethod(
             Invocation.method(
@@ -5878,7 +5922,7 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
           as _i13.Future<List<_i27.Target>>);
 
   @override
-  _i13.Future<bool> processBuildCompleted(_i38.PresubmitCompletedJob? check) =>
+  _i13.Future<bool> processBuildCompleted(_i39.PresubmitCompletedJob? check) =>
       (super.noSuchMethod(
             Invocation.method(#processBuildCompleted, [check]),
             returnValue: _i13.Future<bool>.value(false),
@@ -5917,36 +5961,36 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
           as _i13.Future<void>);
 
   @override
-  _i13.Future<_i39.ProcessCheckRunResult> processCheckRun(
+  _i13.Future<_i36.ProcessCheckRunResult> processCheckRun(
     _i30.CheckRunEvent? checkRunEvent,
   ) =>
       (super.noSuchMethod(
             Invocation.method(#processCheckRun, [checkRunEvent]),
-            returnValue: _i13.Future<_i39.ProcessCheckRunResult>.value(
-              _i19.dummyValue<_i39.ProcessCheckRunResult>(
+            returnValue: _i13.Future<_i36.ProcessCheckRunResult>.value(
+              _i19.dummyValue<_i36.ProcessCheckRunResult>(
                 this,
                 Invocation.method(#processCheckRun, [checkRunEvent]),
               ),
             ),
           )
-          as _i13.Future<_i39.ProcessCheckRunResult>);
+          as _i13.Future<_i36.ProcessCheckRunResult>);
 
   @override
-  _i13.Future<_i39.ProcessCheckRunResult> reRunTargets(
+  _i13.Future<_i36.ProcessCheckRunResult> reRunTargets(
     _i7.RepositorySlug? slug,
     _i7.PullRequest? pullRequest,
     List<String>? names,
   ) =>
       (super.noSuchMethod(
             Invocation.method(#reRunTargets, [slug, pullRequest, names]),
-            returnValue: _i13.Future<_i39.ProcessCheckRunResult>.value(
-              _i19.dummyValue<_i39.ProcessCheckRunResult>(
+            returnValue: _i13.Future<_i36.ProcessCheckRunResult>.value(
+              _i19.dummyValue<_i36.ProcessCheckRunResult>(
                 this,
                 Invocation.method(#reRunTargets, [slug, pullRequest, names]),
               ),
             ),
           )
-          as _i13.Future<_i39.ProcessCheckRunResult>);
+          as _i13.Future<_i36.ProcessCheckRunResult>);
 
   @override
   _i13.Future<_i7.PullRequest?> findPullRequestCached(

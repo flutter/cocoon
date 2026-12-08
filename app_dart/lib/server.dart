@@ -7,6 +7,7 @@ import 'dart:math';
 import 'cocoon_service.dart';
 import 'src/request_handlers/analyze_logs.dart';
 import 'src/request_handlers/get_engine_artifacts_ready.dart';
+import 'src/request_handlers/get_led_job.dart';
 import 'src/request_handlers/get_presubmit_guard.dart';
 import 'src/request_handlers/get_presubmit_guard_summaries.dart';
 import 'src/request_handlers/get_presubmit_job.dart';
@@ -427,6 +428,17 @@ Server createServer({
     '/api/public/get-green-commits': GetGreenCommits(
       config: config,
       buildStatusService: buildStatusService,
+    ),
+    '/api/public/get-led-job': CacheRequestHandler(
+      cache: cache,
+      config: config,
+      delegate: GetLedJob(
+        config: config,
+        firestore: firestore,
+        ciYamlFetcher: ciYamlFetcher,
+        luciBuildService: luciBuildService,
+        contentAwareHashService: contentAwareHashService,
+      ),
     ),
 
     /// Record GitHub API quota usage in BigQuery.

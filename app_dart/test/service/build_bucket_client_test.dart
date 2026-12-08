@@ -248,6 +248,43 @@ void main() {
       expect(build.tags.length, 3);
     });
 
+    test('SynthesizeBuild ignores unknown fields', () async {
+      final request = bbv2.SynthesizeBuildRequest(builder: builderId);
+      const responseJson = '''${BuildBucketClient.kRpcResponseGarbage}
+{
+  "builder": {
+    "project": "flutter",
+    "bucket": "prod.shadow",
+    "builder": "Linux"
+  },
+  "futureUnknownField": "ignored",
+  "input": {
+    "properties": {
+      "recipe": "flutter/flutter"
+    }
+  }
+}''';
+
+      final build = await httpTest<bbv2.SynthesizeBuildRequest, bbv2.Build>(
+        request,
+        responseJson,
+        'builds',
+        'SynthesizeBuild',
+        (BuildBucketClient client) => client.synthesizeBuild(
+          request,
+          buildBucketUri: 'https://localhost/builds',
+        ),
+      );
+
+      expect(build.builder.project, 'flutter');
+      expect(build.builder.bucket, 'prod.shadow');
+      expect(build.builder.builder, 'Linux');
+      expect(
+        build.input.properties.fields['recipe']?.stringValue,
+        'flutter/flutter',
+      );
+    });
+
     test('SearchBuilds', () async {
       final request = bbv2.SearchBuildsRequest(
         predicate: bbv2.BuildPredicate(
