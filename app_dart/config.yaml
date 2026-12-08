@@ -51,3 +51,5 @@ wantLgtm:
   enabledRepos:
     - flutter/rfc
     - flutter/cocoon
+    - flutter/packages
+    - flutter/core-packages
