@@ -78,6 +78,7 @@ final class FakeCloudKmsService implements CloudKmsService {
     return <String>[
       for (final entry in _versions.entries)
         if (entry.key.startsWith(prefix) &&
+            CloudKmsService.isValidCryptoKeyVersionName(entry.key) &&
             entry.value.state == CloudKmsService.enabledState &&
             entry.value.algorithm == CloudKmsService.ed25519Algorithm)
           entry.key,
@@ -105,6 +106,11 @@ final class FakeCloudKmsService implements CloudKmsService {
         '"$keyVersionName", got "${version.algorithm}".',
       );
     }
+    if (version.pem.trim().isEmpty) {
+      throw FormatException(
+        'Cloud KMS returned an empty public key PEM for "$keyVersionName".',
+      );
+    }
     return version.pem;
   }
 
@@ -122,8 +128,21 @@ final class FakeCloudKmsService implements CloudKmsService {
     if (signError != null) {
       Error.throwWithStackTrace(signError!, StackTrace.current);
     }
-    if (!_versions.containsKey(keyVersionName)) {
+    final version = _versions[keyVersionName];
+    if (version == null) {
       throw StateError('KMS key version not found: "$keyVersionName".');
+    }
+    if (version.state != CloudKmsService.enabledState) {
+      throw StateError(
+        'KMS key version "$keyVersionName" is ${version.state}, '
+        'expected ${CloudKmsService.enabledState}.',
+      );
+    }
+    if (version.algorithm != CloudKmsService.ed25519Algorithm) {
+      throw FormatException(
+        'Expected ${CloudKmsService.ed25519Algorithm} key for '
+        '"$keyVersionName", got "${version.algorithm}".',
+      );
     }
     if (signHandler != null) {
       return signHandler!(keyVersionName, data);
