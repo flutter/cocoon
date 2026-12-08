@@ -13,6 +13,16 @@ void main() {
         'https://flutter-dashboard-dev.appspot.com/api/v1/partner/callback',
   };
 
+  Matcher throwsFormatExceptionContaining(String substring) {
+    return throwsA(
+      isA<FormatException>().having(
+        (FormatException e) => e.message,
+        'message',
+        contains(substring),
+      ),
+    );
+  }
+
   group('DummyCiConfig', () {
     test('uses flutter-dashboard-dev defaults and derives endpoint URLs', () {
       final config = DummyCiConfig.fromEnvironment(requiredProdEnv);
@@ -41,6 +51,10 @@ void main() {
         'https://dummy-ci.example.run.app/logs/task-123/device_1_test_suite_1',
       );
       expect(
+        config.logUrl('uid/1', 'suite #1'),
+        'https://dummy-ci.example.run.app/logs/uid%2F1/suite%20%231',
+      );
+      expect(
         config.cloudTasksQueuePath,
         'projects/flutter-dashboard-dev/locations/us-central1/'
         'queues/dummy-ci-delay-queue',
@@ -52,9 +66,13 @@ void main() {
         'dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com',
       );
       expect(config.jwksCacheTtlSeconds, 300);
+      expect(config.jwksCacheTtl, const Duration(seconds: 300));
       expect(config.jwksRefreshCooldownSeconds, 30);
+      expect(config.jwksRefreshCooldown, const Duration(seconds: 30));
       expect(config.jwtClockSkewSeconds, 60);
+      expect(config.jwtClockSkew, const Duration(seconds: 60));
       expect(config.jwtOutboundTtlSeconds, 300);
+      expect(config.jwtOutboundTtl, const Duration(seconds: 300));
       expect(config.allowInsecureLocalUrls, isFalse);
     });
 
@@ -73,6 +91,7 @@ void main() {
         'JWKS_REFRESH_COOLDOWN_SECONDS': '15',
         'JWT_CLOCK_SKEW_SECONDS': '30',
         'JWT_OUTBOUND_TTL_SECONDS': '600',
+        'ALLOW_INSECURE_LOCAL_URLS': 'false',
       });
 
       expect(config.projectId, 'custom-project');
@@ -96,6 +115,7 @@ void main() {
       expect(config.jwksRefreshCooldownSeconds, 15);
       expect(config.jwtClockSkewSeconds, 30);
       expect(config.jwtOutboundTtlSeconds, 600);
+      expect(config.allowInsecureLocalUrls, isFalse);
     });
 
     test('prefers GCP_PROJECT_ID over GOOGLE_CLOUD_PROJECT', () {
@@ -119,18 +139,27 @@ void main() {
         'COCOON_CALLBACK_URL by default', () {
       expect(
         () => DummyCiConfig.fromEnvironment(const <String, String>{}),
-        throwsFormatException,
+        throwsFormatExceptionContaining('SERVICE_BASE_URL'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          'SERVICE_BASE_URL': 'https://dummy-ci.example.run.app',
+          'COCOON_CALLBACK_URL':
+              'https://cocoon.example.com/api/v1/partner/callback',
+        }),
+        throwsFormatExceptionContaining('COCOON_JWKS_URL'),
       );
       expect(
         () => DummyCiConfig.fromEnvironment(<String, String>{
           'SERVICE_BASE_URL': 'https://dummy-ci.example.run.app',
           'COCOON_JWKS_URL': 'https://cocoon.example.com/api/v1/jwks',
         }),
-        throwsFormatException,
+        throwsFormatExceptionContaining('COCOON_CALLBACK_URL'),
       );
     });
 
-    test('allows missing URLs when requireUrls is false', () {
+    test('allows missing URLs when requireUrls is false and guards derived '
+        'URL getters', () {
       final config = DummyCiConfig.fromEnvironment(
         const <String, String>{},
         requireUrls: false,
@@ -138,18 +167,23 @@ void main() {
       expect(config.serviceBaseUrl, isEmpty);
       expect(config.cocoonJwksUrl, isEmpty);
       expect(config.cocoonCallbackUrl, isEmpty);
+      expect(() => config.webhookUrl, throwsStateError);
+      expect(() => config.statusUrl, throwsStateError);
+      expect(() => config.completeRunUrl, throwsStateError);
+      expect(() => config.logUrl('uid', 'test'), throwsStateError);
     });
 
-    test('enforces https unless ALLOW_INSECURE_LOCAL_URLS is true', () {
+    test('enforces https and restricts ALLOW_INSECURE_LOCAL_URLS to loopback '
+        'hosts', () {
       const httpEnv = <String, String>{
         'SERVICE_BASE_URL': 'http://localhost:8080/',
-        'COCOON_JWKS_URL': 'http://localhost:8081/api/v1/jwks',
-        'COCOON_CALLBACK_URL': 'http://localhost:8081/api/v1/partner/callback',
+        'COCOON_JWKS_URL': 'http://127.0.0.1:8081/api/v1/jwks',
+        'COCOON_CALLBACK_URL': 'http://[::1]:8081/api/v1/partner/callback',
       };
 
       expect(
         () => DummyCiConfig.fromEnvironment(httpEnv),
-        throwsFormatException,
+        throwsFormatExceptionContaining('SERVICE_BASE_URL'),
       );
 
       final localConfig = DummyCiConfig.fromEnvironment(<String, String>{
@@ -158,10 +192,64 @@ void main() {
       });
       expect(localConfig.allowInsecureLocalUrls, isTrue);
       expect(localConfig.serviceBaseUrl, 'http://localhost:8080');
-      expect(localConfig.cocoonJwksUrl, 'http://localhost:8081/api/v1/jwks');
+      expect(localConfig.cocoonJwksUrl, 'http://127.0.0.1:8081/api/v1/jwks');
       expect(
         localConfig.cocoonCallbackUrl,
-        'http://localhost:8081/api/v1/partner/callback',
+        'http://[::1]:8081/api/v1/partner/callback',
+      );
+
+      // Non-loopback cleartext HTTP must still be rejected.
+      expect(
+        () => DummyCiConfig.fromEnvironment(const <String, String>{
+          'ALLOW_INSECURE_LOCAL_URLS': 'true',
+          'SERVICE_BASE_URL': 'http://localhost:8080',
+          'COCOON_JWKS_URL': 'http://example.com/api/v1/jwks',
+          'COCOON_CALLBACK_URL':
+              'http://localhost:8081/api/v1/partner/callback',
+        }),
+        throwsFormatExceptionContaining('COCOON_JWKS_URL'),
+      );
+    });
+
+    test('constructor enforces domain invariants directly', () {
+      expect(
+        () => DummyCiConfig(
+          serviceBaseUrl: 'http://example.com?foo=bar',
+          cocoonJwksUrl: 'https://cocoon.example.com/api/v1/jwks',
+          cocoonCallbackUrl:
+              'https://cocoon.example.com/api/v1/partner/callback',
+        ),
+        throwsFormatExceptionContaining('SERVICE_BASE_URL'),
+      );
+      expect(
+        () => DummyCiConfig(
+          serviceBaseUrl: 'https://dummy-ci.example.run.app',
+          cocoonJwksUrl: 'https://cocoon.example.com/api/v1/jwks',
+          cocoonCallbackUrl:
+              'https://cocoon.example.com/api/v1/partner/callback',
+          firestoreDatabaseId: 'dummy_ci',
+        ),
+        throwsFormatExceptionContaining('FIRESTORE_DATABASE_ID'),
+      );
+      expect(
+        () => DummyCiConfig(
+          serviceBaseUrl: 'https://dummy-ci.example.run.app',
+          cocoonJwksUrl: 'https://cocoon.example.com/api/v1/jwks',
+          cocoonCallbackUrl:
+              'https://cocoon.example.com/api/v1/partner/callback',
+          taskDelaySeconds: -1,
+        ),
+        throwsFormatExceptionContaining('TASK_DELAY_SECONDS'),
+      );
+      expect(
+        () => DummyCiConfig(
+          serviceBaseUrl: 'https://dummy-ci.example.run.app',
+          cocoonJwksUrl: 'https://cocoon.example.com/api/v1/jwks',
+          cocoonCallbackUrl:
+              'https://cocoon.example.com/api/v1/partner/callback',
+          jwtOutboundTtlSeconds: 0,
+        ),
+        throwsFormatExceptionContaining('JWT_OUTBOUND_TTL_SECONDS'),
       );
     });
 
@@ -171,48 +259,107 @@ void main() {
           ...requiredProdEnv,
           'TASK_DELAY_SECONDS': '-1',
         }),
-        throwsFormatException,
+        throwsFormatExceptionContaining('TASK_DELAY_SECONDS'),
       );
       expect(
         () => DummyCiConfig.fromEnvironment(<String, String>{
           ...requiredProdEnv,
           'JWT_OUTBOUND_TTL_SECONDS': '0',
         }),
-        throwsFormatException,
+        throwsFormatExceptionContaining('JWT_OUTBOUND_TTL_SECONDS'),
       );
       expect(
         () => DummyCiConfig.fromEnvironment(<String, String>{
           ...requiredProdEnv,
           'ALLOW_INSECURE_LOCAL_URLS': 'yes',
         }),
-        throwsFormatException,
+        throwsFormatExceptionContaining('ALLOW_INSECURE_LOCAL_URLS'),
       );
       expect(
         () => DummyCiConfig.fromEnvironment(<String, String>{
           ...requiredProdEnv,
           'FIRESTORE_DATABASE_ID': 'dummy_ci',
         }),
-        throwsFormatException,
+        throwsFormatExceptionContaining('FIRESTORE_DATABASE_ID'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          ...requiredProdEnv,
+          'FIRESTORE_DATABASE_ID': 'bad/db',
+        }),
+        throwsFormatExceptionContaining('FIRESTORE_DATABASE_ID'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          ...requiredProdEnv,
+          'FIRESTORE_TASK_COLLECTION': 'runs/sub',
+        }),
+        throwsFormatExceptionContaining('FIRESTORE_TASK_COLLECTION'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          ...requiredProdEnv,
+          'GCP_PROJECT_ID': 'bad/project',
+        }),
+        throwsFormatExceptionContaining('GCP_PROJECT_ID'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          ...requiredProdEnv,
+          'GCP_LOCATION': 'us/central1',
+        }),
+        throwsFormatExceptionContaining('GCP_LOCATION'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          ...requiredProdEnv,
+          'CLOUD_TASKS_QUEUE': 'q/../other',
+        }),
+        throwsFormatExceptionContaining('CLOUD_TASKS_QUEUE'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          ...requiredProdEnv,
+          'JWKS_KMS_KEY_NAME':
+              'projects/p/locations/global/keyRings/r/'
+              'cryptoKeys/k/cryptoKeyVersions/1',
+        }),
+        throwsFormatExceptionContaining('JWKS_KMS_KEY_NAME'),
       );
       expect(
         () => DummyCiConfig.fromEnvironment(<String, String>{
           ...requiredProdEnv,
           'SERVICE_BASE_URL': 'https://dummy-ci.example.run.app?foo=bar',
         }),
-        throwsFormatException,
+        throwsFormatExceptionContaining('query or fragment'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          ...requiredProdEnv,
+          'SERVICE_BASE_URL': 'https://dummy-ci.example.run.app#frag',
+        }),
+        throwsFormatExceptionContaining('query or fragment'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          ...requiredProdEnv,
+          'SERVICE_BASE_URL': 'https://',
+        }),
+        throwsFormatExceptionContaining('SERVICE_BASE_URL'),
       );
       expect(
         () => DummyCiConfig.fromEnvironment(<String, String>{
           ...requiredProdEnv,
           'SERVICE_BASE_URL': 'https://[::1',
         }),
-        throwsA(
-          isA<FormatException>().having(
-            (FormatException e) => e.message,
-            'message',
-            contains('SERVICE_BASE_URL'),
-          ),
-        ),
+        throwsFormatExceptionContaining('SERVICE_BASE_URL'),
+      );
+      expect(
+        () => DummyCiConfig.fromEnvironment(<String, String>{
+          ...requiredProdEnv,
+          'COCOON_JWKS_URL': 'https://user:pass@cocoon.example.com/api/v1/jwks',
+        }),
+        throwsFormatExceptionContaining('embedded credentials'),
       );
     });
   });

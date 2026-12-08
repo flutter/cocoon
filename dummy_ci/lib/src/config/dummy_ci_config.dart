@@ -2,7 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:io';
+
 import 'package:meta/meta.dart';
+
+import '../service/cloud_kms_service.dart';
 
 /// Runtime configuration for the `dummy_ci` Partner CI Cloud Run service.
 @immutable
@@ -58,7 +62,8 @@ final class DummyCiConfig {
   static String defaultCloudTasksServiceAccountEmail(String projectId) =>
       'dummy-ci@$projectId.iam.gserviceaccount.com';
 
-  /// Creates a [DummyCiConfig] with explicit values.
+  /// Creates a [DummyCiConfig] with explicit values and validates domain
+  /// invariants.
   DummyCiConfig({
     this.projectId = defaultProjectId,
     this.location = defaultLocation,
@@ -82,7 +87,9 @@ final class DummyCiConfig {
        serviceBaseUrl = _stripTrailingSlashes(serviceBaseUrl),
        cloudTasksServiceAccountEmail =
            cloudTasksServiceAccountEmail ??
-           defaultCloudTasksServiceAccountEmail(projectId);
+           defaultCloudTasksServiceAccountEmail(projectId) {
+    _validateInvariants();
+  }
 
   /// Parses runtime configuration from environment variables [env].
   ///
@@ -100,37 +107,22 @@ final class DummyCiConfig {
     );
 
     final projectId =
-        _nonEmptyOrNull(env['GCP_PROJECT_ID']) ??
-        _nonEmptyOrNull(env['GOOGLE_CLOUD_PROJECT']) ??
+        _nonEmptyTrimmedOrNull(env['GCP_PROJECT_ID']) ??
+        _nonEmptyTrimmedOrNull(env['GOOGLE_CLOUD_PROJECT']) ??
         defaultProjectId;
-    final location = _nonEmptyOrNull(env['GCP_LOCATION']) ?? defaultLocation;
-
-    final jwksKmsKeyName = env.containsKey('JWKS_KMS_KEY_NAME')
-        ? env['JWKS_KMS_KEY_NAME']!.trim()
-        : defaultJwksKmsKeyName(projectId);
-
+    final location =
+        _nonEmptyTrimmedOrNull(env['GCP_LOCATION']) ?? defaultLocation;
+    final jwksKmsKeyName =
+        env['JWKS_KMS_KEY_NAME']?.trim() ?? defaultJwksKmsKeyName(projectId);
     final firestoreDatabaseId =
-        _nonEmptyOrNull(env['FIRESTORE_DATABASE_ID']) ??
+        _nonEmptyTrimmedOrNull(env['FIRESTORE_DATABASE_ID']) ??
         defaultFirestoreDatabaseId;
-    if (firestoreDatabaseId.contains('_')) {
-      throw FormatException(
-        'Invalid FIRESTORE_DATABASE_ID "$firestoreDatabaseId": '
-        'Firestore database IDs cannot contain underscores.',
-      );
-    }
-
     final firestoreTaskCollection =
-        _nonEmptyOrNull(env['FIRESTORE_TASK_COLLECTION']) ??
+        _nonEmptyTrimmedOrNull(env['FIRESTORE_TASK_COLLECTION']) ??
         defaultFirestoreTaskCollection;
-    if (firestoreTaskCollection.contains('/')) {
-      throw FormatException(
-        'Invalid FIRESTORE_TASK_COLLECTION "$firestoreTaskCollection": '
-        'collection name cannot contain "/".',
-      );
-    }
-
     final cloudTasksQueue =
-        _nonEmptyOrNull(env['CLOUD_TASKS_QUEUE']) ?? defaultCloudTasksQueue;
+        _nonEmptyTrimmedOrNull(env['CLOUD_TASKS_QUEUE']) ??
+        defaultCloudTasksQueue;
 
     final taskDelaySeconds = _parseInt(
       env,
@@ -139,33 +131,28 @@ final class DummyCiConfig {
       minValue: 0,
     );
 
-    final serviceBaseUrl = _parseUrl(
+    final serviceBaseUrl = _readEnvUrl(
       env,
       'SERVICE_BASE_URL',
       required: requireUrls,
-      allowInsecureHttp: allowInsecureLocalUrls,
-      stripTrailingSlashes: true,
-      disallowQueryOrFragment: true,
     );
-    final cocoonJwksUrl = _parseUrl(
+    final cocoonJwksUrl = _readEnvUrl(
       env,
       'COCOON_JWKS_URL',
       required: requireUrls,
-      allowInsecureHttp: allowInsecureLocalUrls,
     );
-    final cocoonCallbackUrl = _parseUrl(
+    final cocoonCallbackUrl = _readEnvUrl(
       env,
       'COCOON_CALLBACK_URL',
       required: requireUrls,
-      allowInsecureHttp: allowInsecureLocalUrls,
     );
 
     final cocoonIssuer =
-        _nonEmptyOrNull(env['COCOON_ISSUER']) ?? defaultCocoonIssuer;
+        _nonEmptyTrimmedOrNull(env['COCOON_ISSUER']) ?? defaultCocoonIssuer;
     final partnerIssuer =
-        _nonEmptyOrNull(env['PARTNER_ISSUER']) ?? defaultPartnerIssuer;
+        _nonEmptyTrimmedOrNull(env['PARTNER_ISSUER']) ?? defaultPartnerIssuer;
     final cloudTasksServiceAccountEmail =
-        _nonEmptyOrNull(env['CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL']) ??
+        _nonEmptyTrimmedOrNull(env['CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL']) ??
         defaultCloudTasksServiceAccountEmail(projectId);
 
     final jwksCacheTtlSeconds = _parseInt(
@@ -267,21 +254,28 @@ final class DummyCiConfig {
   /// Lifetime (seconds) of outbound signed callback JWTs.
   final int jwtOutboundTtlSeconds;
 
-  /// Whether `http://` URLs are permitted (for local development/tests).
+  /// Whether `http://` loopback URLs are permitted (for local dev/tests).
   final bool allowInsecureLocalUrls;
 
+  String _requireServiceBaseUrl() {
+    if (serviceBaseUrl.isEmpty) {
+      throw StateError('SERVICE_BASE_URL is not configured.');
+    }
+    return serviceBaseUrl;
+  }
+
   /// Derived webhook endpoint URL and expected JWT `aud` claim.
-  String get webhookUrl => '$serviceBaseUrl/webhook';
+  String get webhookUrl => '${_requireServiceBaseUrl()}/webhook';
 
   /// Derived status endpoint URL and expected JWT `aud` claim.
-  String get statusUrl => '$serviceBaseUrl/status';
+  String get statusUrl => '${_requireServiceBaseUrl()}/status';
 
   /// Derived complete-run worker endpoint URL and expected OIDC `aud` claim.
-  String get completeRunUrl => '$serviceBaseUrl/complete-run';
+  String get completeRunUrl => '${_requireServiceBaseUrl()}/complete-run';
 
   /// Derived mock log viewer URL for [uid] and [testName].
   String logUrl(String uid, String testName) =>
-      '$serviceBaseUrl/logs/'
+      '${_requireServiceBaseUrl()}/logs/'
       '${Uri.encodeComponent(uid)}/${Uri.encodeComponent(testName)}';
 
   /// Full Cloud Tasks queue resource path.
@@ -303,14 +297,72 @@ final class DummyCiConfig {
 
   /// Lifetime of outbound callback JWTs as a [Duration].
   Duration get jwtOutboundTtl => Duration(seconds: jwtOutboundTtlSeconds);
+
+  void _validateInvariants() {
+    _validatePathSegment(projectId, 'GCP_PROJECT_ID');
+    _validatePathSegment(location, 'GCP_LOCATION');
+    _validatePathSegment(cloudTasksQueue, 'CLOUD_TASKS_QUEUE');
+    _validatePathSegment(firestoreDatabaseId, 'FIRESTORE_DATABASE_ID');
+    if (firestoreDatabaseId.contains('_')) {
+      throw FormatException(
+        'Invalid FIRESTORE_DATABASE_ID "$firestoreDatabaseId": '
+        'Firestore database IDs cannot contain underscores.',
+      );
+    }
+    _validatePathSegment(firestoreTaskCollection, 'FIRESTORE_TASK_COLLECTION');
+
+    if (jwksKmsKeyName.isNotEmpty &&
+        !CloudKmsService.isValidCryptoKeyName(jwksKmsKeyName)) {
+      throw FormatException(
+        'Invalid JWKS_KMS_KEY_NAME "$jwksKmsKeyName": '
+        'expected Cloud KMS CryptoKey resource name.',
+      );
+    }
+
+    _validateMinInt(taskDelaySeconds, 'TASK_DELAY_SECONDS', minValue: 0);
+    _validateMinInt(jwksCacheTtlSeconds, 'JWKS_CACHE_TTL_SECONDS', minValue: 0);
+    _validateMinInt(
+      jwksRefreshCooldownSeconds,
+      'JWKS_REFRESH_COOLDOWN_SECONDS',
+      minValue: 0,
+    );
+    _validateMinInt(jwtClockSkewSeconds, 'JWT_CLOCK_SKEW_SECONDS', minValue: 0);
+    _validateMinInt(
+      jwtOutboundTtlSeconds,
+      'JWT_OUTBOUND_TTL_SECONDS',
+      minValue: 1,
+    );
+
+    if (serviceBaseUrl.isNotEmpty) {
+      _validateUrl(
+        serviceBaseUrl,
+        'SERVICE_BASE_URL',
+        allowInsecureHttp: allowInsecureLocalUrls,
+        disallowQueryOrFragment: true,
+      );
+    }
+    if (cocoonJwksUrl.isNotEmpty) {
+      _validateUrl(
+        cocoonJwksUrl,
+        'COCOON_JWKS_URL',
+        allowInsecureHttp: allowInsecureLocalUrls,
+      );
+    }
+    if (cocoonCallbackUrl.isNotEmpty) {
+      _validateUrl(
+        cocoonCallbackUrl,
+        'COCOON_CALLBACK_URL',
+        allowInsecureHttp: allowInsecureLocalUrls,
+      );
+    }
+  }
 }
 
-String? _nonEmptyOrNull(String? value) {
-  final trimmed = value?.trim();
-  if (trimmed == null || trimmed.isEmpty) {
-    return null;
-  }
-  return trimmed;
+String? _nonEmptyTrimmedOrNull(String? value) {
+  return switch (value?.trim()) {
+    null || '' => null,
+    final trimmed => trimmed,
+  };
 }
 
 String _stripTrailingSlashes(String value) {
@@ -321,25 +373,38 @@ String _stripTrailingSlashes(String value) {
   return result;
 }
 
+void _validatePathSegment(String value, String name) {
+  if (value.isEmpty || value.contains('/')) {
+    throw FormatException(
+      'Invalid $name "$value": must be non-empty and cannot contain "/".',
+    );
+  }
+}
+
+void _validateMinInt(int value, String name, {required int minValue}) {
+  if (value < minValue) {
+    throw FormatException(
+      'Invalid integer for $name: "$value" (expected integer >= $minValue).',
+    );
+  }
+}
+
 bool _parseBool(
   Map<String, String> env,
   String name, {
   required bool defaultValue,
 }) {
-  final raw = _nonEmptyOrNull(env[name]);
+  final raw = _nonEmptyTrimmedOrNull(env[name]);
   if (raw == null) {
     return defaultValue;
   }
-  switch (raw.toLowerCase()) {
-    case 'true':
-      return true;
-    case 'false':
-      return false;
-    default:
-      throw FormatException(
-        'Invalid boolean for $name: "$raw" (expected "true" or "false").',
-      );
-  }
+  return switch (raw.toLowerCase()) {
+    'true' => true,
+    'false' => false,
+    _ => throw FormatException(
+      'Invalid boolean for $name: "$raw" (expected "true" or "false").',
+    ),
+  };
 }
 
 int _parseInt(
@@ -348,56 +413,79 @@ int _parseInt(
   required int defaultValue,
   required int minValue,
 }) {
-  final raw = _nonEmptyOrNull(env[name]);
+  assert(
+    defaultValue >= minValue,
+    'defaultValue ($defaultValue) must be >= minValue ($minValue).',
+  );
+  final raw = _nonEmptyTrimmedOrNull(env[name]);
   if (raw == null) {
     return defaultValue;
   }
-  final parsed = int.tryParse(raw);
-  if (parsed == null || parsed < minValue) {
-    throw FormatException(
-      'Invalid integer for $name: "$raw" (expected integer >= $minValue).',
-    );
+  if (int.tryParse(raw) case final parsed? when parsed >= minValue) {
+    return parsed;
   }
-  return parsed;
+  throw FormatException(
+    'Invalid integer for $name: "$raw" (expected integer >= $minValue).',
+  );
 }
 
-String _parseUrl(
+String _readEnvUrl(
   Map<String, String> env,
   String name, {
   required bool required,
-  required bool allowInsecureHttp,
-  bool stripTrailingSlashes = false,
-  bool disallowQueryOrFragment = false,
 }) {
-  final raw = _nonEmptyOrNull(env[name]);
+  final raw = _nonEmptyTrimmedOrNull(env[name]);
   if (raw == null) {
     if (required) {
       throw FormatException('Missing required environment variable: $name.');
     }
     return '';
   }
+  return raw;
+}
 
-  final normalized = stripTrailingSlashes ? _stripTrailingSlashes(raw) : raw;
-  final Uri uri;
-  try {
-    uri = Uri.parse(normalized);
-    if (!uri.hasScheme || uri.host.isEmpty) {
-      throw FormatException('Invalid URL for $name: "$raw".');
-    }
-  } on FormatException {
-    throw FormatException('Invalid URL for $name: "$raw".');
+bool _isLoopbackHost(String host) {
+  final normalized = host.toLowerCase();
+  if (normalized == 'localhost' || normalized == '::1') {
+    return true;
+  }
+  final address = InternetAddress.tryParse(normalized);
+  return address != null && address.isLoopback;
+}
+
+void _validateUrl(
+  String value,
+  String name, {
+  required bool allowInsecureHttp,
+  bool disallowQueryOrFragment = false,
+}) {
+  final uri = Uri.tryParse(value);
+  if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+    throw FormatException('Invalid URL for $name: "$value".');
+  }
+  if (uri.userInfo.isNotEmpty) {
+    throw FormatException(
+      'Invalid URL for $name: "$value" '
+      '(must not contain embedded credentials).',
+    );
   }
   final scheme = uri.scheme.toLowerCase();
-  if (scheme != 'https' && !(allowInsecureHttp && scheme == 'http')) {
+  if (scheme == 'https') {
+    // Allowed for all hosts.
+  } else if (allowInsecureHttp &&
+      scheme == 'http' &&
+      _isLoopbackHost(uri.host)) {
+    // Allowed only for loopback hosts in local development/tests.
+  } else {
     throw FormatException(
-      'Invalid URL scheme for $name: "$raw" '
-      '(expected https://; set ALLOW_INSECURE_LOCAL_URLS=true for local http).',
+      'Invalid URL scheme or host for $name: "$value" '
+      '(expected https://; set ALLOW_INSECURE_LOCAL_URLS=true for loopback '
+      'http://).',
     );
   }
   if (disallowQueryOrFragment && (uri.hasQuery || uri.hasFragment)) {
     throw FormatException(
-      'Invalid URL for $name: "$raw" (must not contain query or fragment).',
+      'Invalid URL for $name: "$value" (must not contain query or fragment).',
     );
   }
-  return normalized;
 }
