@@ -230,7 +230,7 @@ class TaskOverlayContents extends StatelessWidget {
     );
 
     // Q1: Is the task queuing (waiting to be scheduled, or waiting for LUCI)?
-    // If yes, explain how long it is has been waiting
+    // If yes, explain how long it has been waiting
     // If no, explain how long it did wait
     var wasQueued = false;
     if (task.status == TaskStatus.waitingForBackfill) {

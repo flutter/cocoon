@@ -81,7 +81,7 @@ final class PresubmitGuard extends AppDocument<PresubmitGuard> {
     required int checkRunId,
     required CiStage stage,
   }) {
-    // Document names cannot cannot have '/' in the document id.
+    // Document names cannot have '/' in the document id.
     final docId = documentIdFor(
       slug: slug,
       prNum: prNum,

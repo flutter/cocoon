@@ -59,7 +59,7 @@ void main() {
             1,
             platform: 'Mac_ios',
             platformProperties: <String, String>{
-              // This should be overrided by the target specific property
+              // This should be overridden by the target specific property
               'ignore_flakiness': 'true',
             },
             properties: <String, String>{'ignore_flakiness': 'false'},
@@ -91,7 +91,7 @@ void main() {
           1,
           platform: 'Mac',
           platformProperties: <String, String>{
-            // This should be overrided by the target specific property
+            // This should be overridden by the target specific property
             '\$flutter/osx_sdk':
                 '{"sdk_version": "12abc", "runtime_versions": ["ios-11-0", "ios-12-0"]}',
           },

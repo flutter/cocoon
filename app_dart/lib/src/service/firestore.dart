@@ -161,7 +161,7 @@ mixin FirestoreQueries {
       );
     }
 
-    // For tasks, therer is no reason to _not_ order this way.
+    // For tasks, there is no reason to _not_ order this way.
     final orderMap = {Task.fieldCreateTimestamp: kQueryOrderDescending};
     final documents = await query(
       kTaskCollectionId,
@@ -189,7 +189,7 @@ mixin FirestoreQueries {
     );
   }
 
-  /// Returns _all_ tasks running against the speificed [commitSha].
+  /// Returns _all_ tasks running against the specified [commitSha].
   Future<List<Task>> queryAllTasksForCommit({
     required String commitSha,
     TaskStatus? status,
@@ -602,7 +602,7 @@ class FirestoreService with FirestoreQueries {
 ///
 /// Null `exists` means either update when a document exists or insert when a document doesn't.
 /// `exists = false` means inserting a new document, assuming a document doesn't exist.
-/// `exists = true` means updating an existing document, assuming it exisits.
+/// `exists = true` means updating an existing document, assuming it exists.
 List<Write> documentsToWrites(List<Document> documents, {bool? exists}) {
   return documents
       .map(

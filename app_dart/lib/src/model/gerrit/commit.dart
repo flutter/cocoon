@@ -41,7 +41,7 @@ final class GerritCommit {
   String toString() => jsonEncode(toJson());
 }
 
-/// Gerrit info containing the author/comitter of a commit.
+/// Gerrit info containing the author/committer of a commit.
 ///
 /// See more:
 ///   * https://gerrit-review.googlesource.com/Documentation/rest-api-changes.html#git-person-info

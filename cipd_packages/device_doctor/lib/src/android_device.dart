@@ -18,7 +18,7 @@ import 'utils.dart';
 
 // The minimum battery level to run a task with a scale of 100%.
 const int _kBatteryMinLevel = 15;
-// The maximum battery temprature to run a task with a Celsius degree.
+// The maximum battery temperature to run a task with a Celsius degree.
 const int _kBatteryMaxTemperatureInCelsius = 34;
 
 class AndroidDeviceDiscovery implements DeviceDiscovery {
@@ -200,7 +200,7 @@ class AndroidDeviceDiscovery implements DeviceDiscovery {
 
       /// Deal with entries spanning only one line.
       ///
-      /// This is to skip unused entries spanninning multiple lines.
+      /// This is to skip unused entries spanning multiple lines.
       /// For example:
       ///   [persist.sys.boot.reason.history]: [reboot,ota,1613677289
       ///   reboot,userrequested,1613677269
@@ -373,7 +373,7 @@ class AndroidDeviceDiscovery implements DeviceDiscovery {
 
   /// The health check to validate screensaver is off.
   ///
-  /// Screensaver`off` is expected for a healthy Android device.
+  /// Screensaver `off` is expected for a healthy Android device.
   Future<HealthCheckResult> screenSaverCheck({
     ProcessManager? processManager,
   }) async {

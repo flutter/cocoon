@@ -45,7 +45,7 @@ sealed class BuildBucketUserData {
   /// Returns a JSON object representation of this object.
   Map<String, Object?> toJson();
 
-  /// Returns a byte-serialzied representation of this object.
+  /// Returns a byte-serialized representation of this object.
   ///
   /// This format can be reinterpreted by a `*.fromBytes` constructor.
   @nonVirtual

@@ -31,7 +31,7 @@ import '../../service/scheduler/process_check_run_result.dart';
 /// This endpoint enables Cocoon to recover from outages.
 ///
 /// This endpoint takes in a POST request with the GitHub event JSON.
-// TODO(chillers): There's potential now to split this into seprate subscriptions
+// TODO(chillers): There's potential now to split this into separate subscriptions
 // for various activities (such as infra vs releases). This would mitigate
 // breakages across Cocoon.
 final class GithubWebhookSubscription extends SubscriptionHandler {
@@ -631,7 +631,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     // 1. Autosubmit bot is notified that a PR is ready (reviewed, all green, has `autosubmit` label).
     // 2. Autosubmit bot puts the PR onto the merge queue.
     // 3. The PR fails some tests in the merge queue.
-    // 4. Github kicks the PR back, removing it fom the merge queue.
+    // 4. GitHub kicks the PR back, removing it from the merge queue.
     // 5. GOTO step 1.
     //
     // Removing the `autosubmit` label will prevent the autosubmit bot from

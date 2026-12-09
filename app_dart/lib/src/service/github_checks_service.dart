@@ -132,7 +132,7 @@ class GithubChecksService {
     }
     // This is an imposed GitHub limit
     const checkSummaryLimit = 65535;
-    // This is to give buffer room incase GitHub lowers the amount.
+    // This is to give buffer room in case GitHub lowers the amount.
     final checkSummaryBufferLimit = checkSummaryLimit - 10000 - header.length;
     // Return the last [checkSummaryBufferLimit] characters as they are likely the most relevant.
     if (summary.length > checkSummaryBufferLimit) {

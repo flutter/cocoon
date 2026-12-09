@@ -169,7 +169,7 @@ Server createServer({
       luciBuildService: luciBuildService,
       firestore: firestore,
     ),
-    // I do not believe these recieve a build message.
+    // I do not believe these receive a build message.
     '/api/rerun-prod-task': RerunProdTask(
       config: config,
       authenticationProvider: dashboardAuthProvider,

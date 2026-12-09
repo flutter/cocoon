@@ -27,7 +27,7 @@ String? _action;
 String? _deviceOS;
 File? _output;
 
-/// Manage `healthcheck`, `prepare, `recovery`, and `properties` for devices.
+/// Manage `healthcheck`, `prepare`, `recovery`, and `properties` for devices.
 ///
 /// For `healthcheck`, if no device is found or any health check fails an stderr will be logged,
 /// and an exception will be thrown.

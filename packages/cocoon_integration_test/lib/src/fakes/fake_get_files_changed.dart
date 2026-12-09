@@ -5,7 +5,7 @@
 import 'package:cocoon_service/src/service/get_files_changed.dart';
 import 'package:github/src/common/model/repos.dart';
 
-/// A fake implementation of [GetFilesChanged] that always returned [cannedFiles].
+/// A fake implementation of [GetFilesChanged] that always returns [cannedFiles].
 final class FakeGetFilesChanged implements GetFilesChanged {
   FakeGetFilesChanged({required this.cannedFiles});
   FakeGetFilesChanged.inconclusive() : cannedFiles = null;

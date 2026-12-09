@@ -2,6 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// Values representing the current states of a pull requests we process with
+/// Values representing the current states of a pull request we process with
 /// the autosubmit service.
 enum PullRequestState { open, closed }

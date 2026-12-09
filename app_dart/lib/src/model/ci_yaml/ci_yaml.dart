@@ -64,12 +64,12 @@ final class CiYamlSet {
 
   final configs = <CiType, CiYaml>{};
 
-  /// Get's the [pb.SchedulerConfig] for the requested [type].
+  /// Gets the [pb.SchedulerConfig] for the requested [type].
   ///
   /// The type is expected to exist and will fail otherwise.
   pb.SchedulerConfig configFor(CiType type) => configs[type]!.config;
 
-  /// Get's the [CiYaml] for the requested [type].
+  /// Gets the [CiYaml] for the requested [type].
   ///
   /// The type is expected to exist and will fail otherwise.
   CiYaml ciYamlFor(CiType type) => configs[type]!;
@@ -108,7 +108,7 @@ final class CiYamlSet {
   List<Target> targets({CiType type = CiType.any}) => configs[type]!.targets;
 }
 
-/// This is a wrapper class around S[pb.SchedulerConfig].
+/// This is a wrapper class around [pb.SchedulerConfig].
 ///
 /// See //CI_YAML.md for high level documentation.
 class CiYaml {
@@ -239,7 +239,7 @@ class CiYaml {
     }
   }
 
-  /// Filters targets that were removed from main. [slug] is the gihub
+  /// Filters targets that were removed from main. [slug] is the GitHub
   /// slug for branch under test, [targets] is the list of targets from
   /// the branch under test and [totTargetNames] is the list of target
   /// names enabled on the default branch.
@@ -324,7 +324,7 @@ class CiYaml {
   ///   3. If a second [pb.SchedulerConfig] is passed in,
   ///   we compare the current list of [pb.Target] inside the current [pb.SchedulerConfig], i.e., [schedulerConfig],
   ///   with the list of [pb.Target] from tip of the tree [pb.SchedulerConfig], i.e., [totSchedulerConfig].
-  ///   If a [pb.Target] is indentified as a new target compared to target list from tip of the tree, The new target
+  ///   If a [pb.Target] is identified as a new target compared to target list from tip of the tree, the new target
   ///   should have its field [pb.Target.bringup] set to true.
   ///   4. No two [pb.Target]s have the same [pb.Target.name]
   ///   5. On the default branch of [slug], every entry in the `dependencies` property of a [pb.Target]
