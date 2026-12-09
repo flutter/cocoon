@@ -473,6 +473,20 @@ class BuildState extends ChangeNotifier {
     return true;
   }
 
+  /// Fetches a synthesized LUCI `led` job definition for [builderName] in
+  /// [bucket] (`try`, `staging`, or `prod`) for the current repo and branch.
+  Future<CocoonResponse<Map<String, Object?>>> fetchLedJob({
+    required String builderName,
+    required String bucket,
+  }) {
+    return cocoonService.fetchLedJob(
+      repo: currentRepo,
+      branch: currentBranch,
+      builder: builderName,
+      bucket: bucket,
+    );
+  }
+
   /// Assert that [statuses] is ordered from newest commit to oldest.
   bool _statusesInOrder(List<CommitStatus> statuses) {
     for (var i = 0; i < statuses.length - 1; i++) {

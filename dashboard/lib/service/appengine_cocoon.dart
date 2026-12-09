@@ -429,6 +429,55 @@ class AppEngineCocoonService implements CocoonService {
   }
 
   @override
+  Future<CocoonResponse<Map<String, Object?>>> fetchLedJob({
+    required String repo,
+    required String branch,
+    required String builder,
+    required String bucket,
+  }) async {
+    final getLedJobUrl = apiEndpoint(
+      '/api/public/get-led-job',
+      queryParameters: <String, String>{
+        'repo': repo,
+        'branch': branch,
+        'builder': builder,
+        'bucket': bucket,
+      },
+    );
+
+    final response = await _client.get(getLedJobUrl);
+
+    if (response.statusCode != HttpStatus.ok) {
+      String? serverError;
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded case {
+          'error': final String message,
+        } when message.isNotEmpty) {
+          serverError = message;
+        }
+      } catch (_) {
+        // Fall back to the generic status message below.
+      }
+      return CocoonResponse.error(
+        serverError ??
+            '/api/public/get-led-job returned ${response.statusCode}',
+        statusCode: response.statusCode,
+      );
+    }
+
+    try {
+      final jsonResponse = jsonDecode(response.body) as Map<String, Object?>;
+      return CocoonResponse.data(jsonResponse);
+    } catch (error) {
+      return CocoonResponse.error(
+        error.toString(),
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  @override
   Future<CocoonResponse<void>> updateTreeStatus({
     required String idToken,
     required String repo,

@@ -184,6 +184,26 @@ class BuildBucketClient {
     return build;
   }
 
+  /// The RPC request to synthesize a build definition for `led`.
+  Future<bbv2.Build> synthesizeBuild(
+    bbv2.SynthesizeBuildRequest request, {
+    String buildBucketUri = kDefaultBuildBucketBuildUri,
+  }) async {
+    final build = bbv2.Build.create();
+
+    final responseBody = await _postRequest(
+      '/SynthesizeBuild',
+      jsonEncode(request.toProto3Json()),
+      buildBucketUri: buildBucketUri,
+    );
+
+    build.mergeFromProto3Json(
+      jsonDecode(responseBody),
+      ignoreUnknownFields: true,
+    );
+    return build;
+  }
+
   /// The RPC request to get a list of builders.
   Future<bbv2.ListBuildersResponse> listBuilders(
     bbv2.ListBuildersRequest request, {

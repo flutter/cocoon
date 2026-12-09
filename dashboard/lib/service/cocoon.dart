@@ -167,6 +167,15 @@ abstract class CocoonService {
     String owner = 'flutter',
   });
 
+  /// Gets a synthesized LUCI `led` job definition JSON object for [builder] in
+  /// [bucket] (`try`, `staging`, or `prod`).
+  Future<CocoonResponse<Map<String, Object?>>> fetchLedJob({
+    required String repo,
+    required String branch,
+    required String builder,
+    required String bucket,
+  });
+
   /// Resets the data scenario for fake implementations.
   ///
   /// No-op for production services.
