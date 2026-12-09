@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-export 'src/cache/ttl_cache.dart';
+export 'src/cache/ttl_value.dart';
 export 'src/config/dummy_ci_config.dart';
 export 'src/handlers/jwks_handler.dart';
 export 'src/model/ed25519_jwk.dart';

@@ -11,18 +11,19 @@ import 'package:google_cloud_shelf/google_cloud_shelf.dart';
 Future<void> main() async {
   configureLogging();
 
+  final loggingProjectId = await _resolveProjectId();
   final config = DummyCiConfig.fromEnvironment(
     Platform.environment,
     requireUrls: false,
+    fallbackProjectId: loggingProjectId,
   );
-  final loggingProjectId = await _resolveProjectId();
   final cloudKms = await CloudKmsService.fromApplicationDefaultCredentials();
 
   try {
     final handler = createDummyCiHandler(
       config: config,
       cloudKms: cloudKms,
-      projectId: loggingProjectId,
+      loggingProjectId: loggingProjectId,
     );
     await serveHandler(handler);
   } finally {

@@ -20,11 +20,7 @@ void main() {
   const version2 = '$cryptoKeyName/cryptoKeyVersions/2';
   const version3 = '$cryptoKeyName/cryptoKeyVersions/3';
   const version10 = '$cryptoKeyName/cryptoKeyVersions/10';
-
-  const rfcPublicPem =
-      '-----BEGIN PUBLIC KEY-----\n'
-      'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n'
-      '-----END PUBLIC KEY-----';
+  const rfcPublicPem = kTestEd25519PublicKeyPem;
 
   Matcher throwsFormatExceptionContaining(String substring) {
     return throwsA(

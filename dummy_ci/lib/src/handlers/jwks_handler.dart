@@ -5,15 +5,18 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
-import '../cache/ttl_cache.dart';
+import '../cache/ttl_value.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/ed25519_jwk.dart';
 import '../service/cloud_kms_service.dart';
 
 final Logger _log = Logger('JwksHandler');
+
+typedef _JwksPayload = ({String json, bool isComplete});
 
 /// Handles `GET /api/v1/jwks` by publishing all `ENABLED` Ed25519 public key
 /// versions from Cloud KMS as an RFC 7517 / RFC 8037 JWK Set.
@@ -22,19 +25,24 @@ final class JwksHandler {
   JwksHandler({
     required DummyCiConfig config,
     required CloudKmsService cloudKms,
-    Clock? clock,
   }) : _config = config,
-       _cloudKms = cloudKms,
-       _cache = TtlCache<String?>(ttl: config.jwksCacheTtl, clock: clock);
+       _cloudKms = cloudKms {
+    _cache = TtlValue<_JwksPayload?>(
+      ttl: config.jwksCacheTtl,
+      loader: _fetchJwks,
+      shouldCache: (_JwksPayload? value) => value != null && value.isComplete,
+    );
+  }
+
+  static const int _maxConcurrentKmsFetches = 8;
 
   final DummyCiConfig _config;
   final CloudKmsService _cloudKms;
-  final TtlCache<String?> _cache;
+  late final TtlValue<_JwksPayload?> _cache;
 
   /// Handles `GET /api/v1/jwks`.
   Future<Response> call(Request request) async {
-    final cryptoKeyName = _config.jwksKmsKeyName.trim();
-    if (cryptoKeyName.isEmpty) {
+    if (_config.jwksKmsKeyName.trim().isEmpty) {
       return _jsonError(
         HttpStatus.serviceUnavailable,
         'No active JWKS public keys configured.',
@@ -42,11 +50,8 @@ final class JwksHandler {
     }
 
     try {
-      final jwksJson = await _cache.getOrLoad(
-        () => _fetchJwksJson(cryptoKeyName),
-        shouldCache: (String? value) => value != null,
-      );
-      if (jwksJson == null) {
+      final result = await _cache.getOrLoad();
+      if (result == null) {
         return _jsonError(
           HttpStatus.serviceUnavailable,
           'No active JWKS public keys configured.',
@@ -54,11 +59,10 @@ final class JwksHandler {
       }
 
       return Response.ok(
-        jwksJson,
+        result.json,
         headers: <String, String>{
           HttpHeaders.contentTypeHeader: 'application/json',
-          HttpHeaders.cacheControlHeader:
-              'public, max-age=${_config.jwksCacheTtlSeconds}',
+          HttpHeaders.cacheControlHeader: _cacheControlFor(result),
         },
       );
     } catch (error, stackTrace) {
@@ -74,13 +78,21 @@ final class JwksHandler {
     }
   }
 
-  Future<String?> _fetchJwksJson(String cryptoKeyName) async {
-    if (!CloudKmsService.isValidCryptoKeyName(cryptoKeyName)) {
-      throw FormatException(
-        'Invalid Cloud KMS CryptoKey resource name: "$cryptoKeyName".',
-      );
+  String _cacheControlFor(_JwksPayload result) {
+    if (!result.isComplete) {
+      return 'no-store';
     }
+    final remaining = _cache.remainingTtl;
+    if (remaining == null) {
+      return 'no-store';
+    }
+    final maxAgeSeconds =
+        (remaining.inMicroseconds / Duration.microsecondsPerSecond).ceil();
+    return 'public, max-age=$maxAgeSeconds';
+  }
 
+  Future<_JwksPayload?> _fetchJwks() async {
+    final cryptoKeyName = _config.jwksKmsKeyName.trim();
     final versionNames = await _cloudKms.listEnabledEd25519KeyVersionNames(
       cryptoKeyName,
     );
@@ -88,27 +100,21 @@ final class JwksHandler {
       return null;
     }
 
-    final results = await Future.wait(
-      versionNames.map((String versionName) async {
-        try {
-          final pem = await _cloudKms.getPublicKeyPem(versionName);
-          return Ed25519PublicJwk.fromPublicKeyPem(pem);
-        } catch (error, stackTrace) {
-          _log.warning(
-            'Failed to load JWKS public key version "$versionName"',
-            error,
-            stackTrace,
-          );
-          return null;
-        }
-      }),
-    );
-
     final seenKids = <String>{};
     final keys = <Map<String, Object>>[];
-    for (final jwk in results) {
-      if (jwk != null && seenKids.add(jwk.kid)) {
-        keys.add(jwk.toJson());
+    var allSucceeded = true;
+    for (final batch in versionNames.slices(_maxConcurrentKmsFetches)) {
+      final batchResults = await [
+        for (final versionName in batch) _loadPublicJwk(versionName),
+      ].wait;
+      for (final jwk in batchResults) {
+        if (jwk == null) {
+          allSucceeded = false;
+          continue;
+        }
+        if (seenKids.add(jwk.kid)) {
+          keys.add(jwk.toJson());
+        }
       }
     }
     if (keys.isEmpty) {
@@ -116,7 +122,24 @@ final class JwksHandler {
         'Failed to load any valid Ed25519 JWKS keys for "$cryptoKeyName".',
       );
     }
-    return jsonEncode(<String, Object>{'keys': keys});
+    return (
+      json: jsonEncode(<String, Object>{'keys': keys}),
+      isComplete: allSucceeded,
+    );
+  }
+
+  Future<Ed25519PublicJwk?> _loadPublicJwk(String versionName) async {
+    try {
+      final pem = await _cloudKms.getPublicKeyPem(versionName);
+      return Ed25519PublicJwk.fromPublicKeyPem(pem);
+    } catch (error, stackTrace) {
+      _log.warning(
+        'Failed to load JWKS public key version "$versionName"',
+        error,
+        stackTrace,
+      );
+      return null;
+    }
   }
 }
 
@@ -126,6 +149,7 @@ Response _jsonError(int statusCode, String message) {
     body: jsonEncode(<String, Object?>{'message': message}),
     headers: const <String, String>{
       HttpHeaders.contentTypeHeader: 'application/json',
+      HttpHeaders.cacheControlHeader: 'no-store',
     },
   );
 }

@@ -8,12 +8,6 @@ import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
 import 'package:google_cloud_shelf/google_cloud_shelf.dart';
 
-// Official RFC 8037 Appendix A.1 Ed25519 test public key for local development.
-const String _kLocalTestPublicKeyPem =
-    '-----BEGIN PUBLIC KEY-----\n'
-    'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n'
-    '-----END PUBLIC KEY-----\n';
-
 Future<void> main() async {
   configureLogging();
 
@@ -21,19 +15,21 @@ Future<void> main() async {
   final baseUrl = 'http://localhost:$port';
   final config = DummyCiConfig(
     serviceBaseUrl: baseUrl,
-    cocoonJwksUrl:
-        Platform.environment['COCOON_JWKS_URL'] ??
-        'http://localhost:8081/api/v1/jwks',
-    cocoonCallbackUrl:
-        Platform.environment['COCOON_CALLBACK_URL'] ??
-        'http://localhost:8081/api/v1/partner/callback',
+    cocoonJwksUrl: _envOrDefault(
+      'COCOON_JWKS_URL',
+      'http://localhost:8081/api/v1/jwks',
+    ),
+    cocoonCallbackUrl: _envOrDefault(
+      'COCOON_CALLBACK_URL',
+      'http://localhost:8081/api/v1/partner/callback',
+    ),
     allowInsecureLocalUrls: true,
   );
 
   final keyVersionName = '${config.jwksKmsKeyName}/cryptoKeyVersions/1';
   final cloudKms = FakeCloudKmsService()
-    ..putKeyVersion(keyVersionName, pem: _kLocalTestPublicKeyPem);
-  final jwk = Ed25519PublicJwk.fromPublicKeyPem(_kLocalTestPublicKeyPem);
+    ..putKeyVersion(keyVersionName, pem: kTestEd25519PublicKeyPem);
+  final jwk = Ed25519PublicJwk.fromPublicKeyPem(kTestEd25519PublicKeyPem);
 
   print('Starting dummy_ci local dev server on $baseUrl');
   print('  GET $baseUrl/');
@@ -42,4 +38,11 @@ Future<void> main() async {
 
   final handler = createDummyCiHandler(config: config, cloudKms: cloudKms);
   await serveHandler(handler);
+}
+
+String _envOrDefault(String key, String fallback) {
+  return switch (Platform.environment[key]?.trim()) {
+    null || '' => fallback,
+    final value => value,
+  };
 }

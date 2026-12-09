@@ -118,13 +118,25 @@ void main() {
       expect(config.allowInsecureLocalUrls, isFalse);
     });
 
-    test('prefers GCP_PROJECT_ID over GOOGLE_CLOUD_PROJECT', () {
+    test('prefers GCP_PROJECT_ID over GOOGLE_CLOUD_PROJECT and '
+        'fallbackProjectId', () {
       final config = DummyCiConfig.fromEnvironment(<String, String>{
         ...requiredProdEnv,
         'GCP_PROJECT_ID': 'primary-project',
         'GOOGLE_CLOUD_PROJECT': 'fallback-project',
-      });
+      }, fallbackProjectId: 'metadata-project');
       expect(config.projectId, 'primary-project');
+
+      final fromFallback = DummyCiConfig.fromEnvironment(
+        requiredProdEnv,
+        fallbackProjectId: 'metadata-project',
+      );
+      expect(fromFallback.projectId, 'metadata-project');
+      expect(
+        fromFallback.jwksKmsKeyName,
+        'projects/metadata-project/locations/global/'
+        'keyRings/dummy-ci-jwks/cryptoKeys/dummy-ci',
+      );
     });
 
     test('preserves explicitly empty JWKS_KMS_KEY_NAME', () {

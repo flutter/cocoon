@@ -11,11 +11,6 @@ import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
 void main() {
-  const rfcPublicPem =
-      '-----BEGIN PUBLIC KEY-----\n'
-      'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n'
-      '-----END PUBLIC KEY-----\n';
-
   group('createDummyCiHandler', () {
     late DummyCiConfig config;
     late FakeCloudKmsService cloudKms;
@@ -30,7 +25,7 @@ void main() {
       cloudKms = FakeCloudKmsService()
         ..putKeyVersion(
           '${config.jwksKmsKeyName}/cryptoKeyVersions/1',
-          pem: rfcPublicPem,
+          pem: kTestEd25519PublicKeyPem,
         );
       handler = createDummyCiHandler(config: config, cloudKms: cloudKms);
     });
@@ -77,7 +72,9 @@ void main() {
         response.headers[HttpHeaders.cacheControlHeader],
         'public, max-age=300',
       );
-      final expectedJwk = Ed25519PublicJwk.fromPublicKeyPem(rfcPublicPem);
+      final expectedJwk = Ed25519PublicJwk.fromPublicKeyPem(
+        kTestEd25519PublicKeyPem,
+      );
       expect(jsonDecode(await response.readAsString()), <String, Object?>{
         'keys': <Map<String, Object>>[expectedJwk.toJson()],
       });
@@ -91,20 +88,23 @@ void main() {
       expect(response.statusCode, HttpStatus.notFound);
     });
 
-    test('works with Cloud Logging middleware when projectId is set', () async {
-      final cloudHandler = createDummyCiHandler(
-        config: config,
-        cloudKms: cloudKms,
-        projectId: 'flutter-dashboard-dev',
-      );
-      final response = await cloudHandler(
-        Request('GET', Uri.parse('http://localhost/healthz')),
-      );
+    test(
+      'works with Cloud Logging middleware when loggingProjectId is set',
+      () async {
+        final cloudHandler = createDummyCiHandler(
+          config: config,
+          cloudKms: cloudKms,
+          loggingProjectId: 'flutter-dashboard-dev',
+        );
+        final response = await cloudHandler(
+          Request('GET', Uri.parse('http://localhost/healthz')),
+        );
 
-      expect(response.statusCode, HttpStatus.ok);
-      expect(jsonDecode(await response.readAsString()), <String, Object?>{
-        'status': 'ok',
-      });
-    });
+        expect(response.statusCode, HttpStatus.ok);
+        expect(jsonDecode(await response.readAsString()), <String, Object?>{
+          'status': 'ok',
+        });
+      },
+    );
   });
 }

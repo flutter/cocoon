@@ -11,7 +11,6 @@ import 'package:meta/meta.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
-import 'cache/ttl_cache.dart';
 import 'config/dummy_ci_config.dart';
 import 'handlers/jwks_handler.dart';
 import 'service/cloud_kms_service.dart';
@@ -23,17 +22,16 @@ const String kBlankRootHtml =
     '<title>Dummy CI</title></head><body></body></html>';
 
 /// Creates the root Shelf [Handler] for the `dummy_ci` Cloud Run service.
+///
+/// Pass [loggingProjectId] only when running on GCP to enable structured Cloud
+/// Logging JSON output with trace correlation; leave `null` for local text
+/// logging.
 Handler createDummyCiHandler({
   required DummyCiConfig config,
   required CloudKmsService cloudKms,
-  String? projectId,
-  Clock? clock,
+  String? loggingProjectId,
 }) {
-  final jwksHandler = JwksHandler(
-    config: config,
-    cloudKms: cloudKms,
-    clock: clock,
-  );
+  final jwksHandler = JwksHandler(config: config, cloudKms: cloudKms);
 
   final router = Router()
     ..get('/', _handleRoot)
@@ -41,7 +39,7 @@ Handler createDummyCiHandler({
     ..get('/api/v1/jwks', jwksHandler.call);
 
   return const Pipeline()
-      .addMiddleware(createLoggingMiddleware(projectId: projectId))
+      .addMiddleware(createLoggingMiddleware(projectId: loggingProjectId))
       .addHandler(router.call);
 }
 

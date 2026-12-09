@@ -96,9 +96,13 @@ final class DummyCiConfig {
   /// Throws a [FormatException] if any required variable is missing or invalid.
   /// Set [requireUrls] to `false` only when running endpoints that do not yet
   /// require `SERVICE_BASE_URL`, `COCOON_JWKS_URL`, or `COCOON_CALLBACK_URL`.
+  /// When [fallbackProjectId] is provided (for example from the GCP metadata
+  /// server), it is used if neither `GCP_PROJECT_ID` nor `GOOGLE_CLOUD_PROJECT`
+  /// is set.
   factory DummyCiConfig.fromEnvironment(
     Map<String, String> env, {
     bool requireUrls = true,
+    String? fallbackProjectId,
   }) {
     final allowInsecureLocalUrls = _parseBool(
       env,
@@ -109,6 +113,7 @@ final class DummyCiConfig {
     final projectId =
         _nonEmptyTrimmedOrNull(env['GCP_PROJECT_ID']) ??
         _nonEmptyTrimmedOrNull(env['GOOGLE_CLOUD_PROJECT']) ??
+        _nonEmptyTrimmedOrNull(fallbackProjectId) ??
         defaultProjectId;
     final location =
         _nonEmptyTrimmedOrNull(env['GCP_LOCATION']) ?? defaultLocation;
