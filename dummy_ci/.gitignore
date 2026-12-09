@@ -1,0 +1,8 @@
+# Files and directories created by pub and builds.
+.dart_tool/
+build/
+coverage/
+
+# Commit pubspec.lock for this standalone deployable Cloud Run application
+# (overrides the root **/pubspec.lock ignore rule).
+!pubspec.lock

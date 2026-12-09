@@ -511,7 +511,7 @@ void main() {
       expect(result['Status'], 'success');
     });
 
-    test('getIgnoreFlakiness handles non-existing builderame', () async {
+    test('getIgnoreFlakiness handles non-existing builder name', () async {
       final ci = loadYaml(ciYamlContent) as YamlMap?;
       final unCheckedSchedulerConfig = pb.SchedulerConfig()
         ..mergeFromProto3Json(ci);

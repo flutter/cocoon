@@ -31,7 +31,7 @@ final class UseTestLogging extends Check {
       return CheckResult.failed;
     }
     if (!_hasMethodCall.hasMatch(contents)) {
-      logger.error('Missing $_method');
+      logger.error('Missing useTestLoggerPerTest()');
       return CheckResult.failed;
     }
     if (!contents.contains(_voidMain)) {

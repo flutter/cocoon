@@ -253,7 +253,7 @@ void main() {
       expect(result['Status'], 'success');
     });
 
-    test('File mulitple issues and suppressions', () async {
+    test('File multiple issues and suppressions', () async {
       // when gets the content of .ci.yaml
       when(
         mockRepositoriesService.getContents(
@@ -423,7 +423,7 @@ void main() {
     );
 
     test(
-      'Can file issue when limited number of successfuly builds exist',
+      'Can file issue when limited number of successful builds exist',
       () async {
         // When queries flaky data from BigQuery.
         when(
@@ -763,7 +763,7 @@ void main() {
       expect(result['Status'], 'success');
     });
 
-    test('skips when the target doesn not exist', () {
+    test('skips when the target does not exist', () {
       final ci = loadYaml(ciYamlContent) as YamlMap?;
       final unCheckedSchedulerConfig = pb.SchedulerConfig()
         ..mergeFromProto3Json(ci);
@@ -839,7 +839,7 @@ void main() {
       expect(
         handler.shouldSkip(builderStatistic, ciYaml, targets, threshold: 0.02),
         false,
-        reason: 'falkiness greater than test specified should trigger',
+        reason: 'flakiness greater than test specified should trigger',
       );
     });
 
@@ -1171,7 +1171,7 @@ targets:
     expect(metaTags['name'], 'Mac_android android_semantics_integration_test');
   });
 
-  test('getIgnoreFlakiness handles non-existing builderame', () async {
+  test('getIgnoreFlakiness handles non-existing builder name', () async {
     final ci = loadYaml(ciYamlContent) as YamlMap?;
     final unCheckedSchedulerConfig = pb.SchedulerConfig()
       ..mergeFromProto3Json(ci);

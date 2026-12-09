@@ -8,7 +8,7 @@ library;
 import 'package:collection/collection.dart';
 
 /// Explains what happened when attempting to mark the conclusion of a check run
-/// using [PresubmitGuard.markConclusion].
+/// using [UnifiedCheckRun.markConclusion] or [CiStaging.markConclusion].
 enum PresubmitGuardConclusionResult {
   /// Check run update recorded successfully in the respective CI stage.
   ///
@@ -36,7 +36,7 @@ enum PresubmitGuardConclusionResult {
 
 /// Results from attempting to mark a staging task as completed.
 ///
-/// See: [PresubmitGuard.markConclusion]
+/// See: [UnifiedCheckRun.markConclusion] and [CiStaging.markConclusion]
 class PresubmitGuardConclusion {
   final PresubmitGuardConclusionResult result;
   final int remaining;
@@ -100,5 +100,5 @@ class PresubmitGuardConclusion {
 
   @override
   String toString() =>
-      'BuildConclusion("$result", "$remaining", "$failed", "$failedCountChanged", "$failedJobNames", "$summary", "$details", "$dashboardChecks", "$mergeQueueGuard")';
+      'PresubmitGuardConclusion("$result", "$remaining", "$failed", "$failedCountChanged", "$failedJobNames", "$summary", "$details", "$dashboardChecks", "$mergeQueueGuard")';
 }

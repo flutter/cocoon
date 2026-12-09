@@ -1,0 +1,29 @@
+# Copyright 2026 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+name: dummy_ci
+description: >-
+  Standalone Partner CI reference service implementing Flutter Pluggable CI
+  (RFC 610.0002).
+homepage: https://github.com/flutter/cocoon
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  collection: ^1.19.1
+  crypto: ^3.0.6
+  google_cloud: ^0.5.0
+  google_cloud_shelf: ^0.6.0+2
+  jose_plus: ^1.0.0
+  logging: ^1.3.0
+  meta: ^1.16.0
+  pem: ^2.0.6
+  shelf: ^1.4.2
+  shelf_router: ^1.1.4
+
+dev_dependencies:
+  dart_flutter_team_lints: ^3.5.2
+  test: ^1.25.15

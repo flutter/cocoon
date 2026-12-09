@@ -54,7 +54,7 @@ void main() {
   });
 
   group('updateCheckStatus', () {
-    test('Userdata contain check_run_id', () async {
+    test('Should update the check run with the given checkRunId', () async {
       when(
         mockGithubChecksUtil.getCheckRun(any, any, any),
       ).thenAnswer((_) async => checkRun);
@@ -92,7 +92,7 @@ void main() {
       expect(checkRunCaptured.id, checkRun.id);
       expect(checkRunCaptured.name, checkRun.name);
     });
-    test('Should rerun a failed task for a roller account', () async {
+    test('Should mark a failed check run as queued when rescheduled', () async {
       when(
         mockGithubChecksUtil.getCheckRun(any, any, any),
       ).thenAnswer((_) async => checkRun);
@@ -137,7 +137,7 @@ void main() {
       expect(captured[1], github.CheckRunStatus.queued);
       expect(captured[2], isNull);
     });
-    test('Should not rerun a failed task for a non roller account', () async {
+    test('Should complete a failed check run when not rescheduled', () async {
       when(
         mockGithubChecksUtil.getCheckRun(any, any, any),
       ).thenAnswer((_) async => checkRun);
@@ -194,7 +194,7 @@ void main() {
     });
   });
 
-  group('getGithubSummary', () {
+  group('getSummary', () {
     test('nonempty summaryMarkdown', () async {
       const summaryMarkdown = 'test';
       const expectedSummary = '$kCheckRunHeader$summaryMarkdown';

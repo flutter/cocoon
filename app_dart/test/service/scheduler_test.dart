@@ -2321,7 +2321,7 @@ targets:
         );
       });
 
-      test('triggers only specificed targets', () async {
+      test('triggers only specified targets', () async {
         final presubmitTargets = <Target>[generateTarget(1), generateTarget(2)];
         final presubmitTriggerTargets = scheduler.filterTargets(
           presubmitTargets,

@@ -89,7 +89,24 @@ class PullRequestManager {
     final pr = event.pullRequest!;
     final slug = event.repository!.slug();
     final prNumber = pr.number!;
-    final lockKey = 'pr_lock_${slug.owner}_${slug.name}_$prNumber';
+    return runWithPrLock<T>(
+      slug: slug,
+      prNumber: prNumber,
+      cache: cache,
+      action: action,
+    );
+  }
+
+  /// Runs an action with a distributed lock on the pull request identified by [slug] and [prNumber].
+  static Future<T> runWithPrLock<T>({
+    required RepositorySlug slug,
+    required int prNumber,
+    required CacheService cache,
+    required Future<T> Function() action,
+    String lockPrefix = 'pr_lock',
+  }) async {
+    final lockKey =
+        '${lockPrefix}_${slug.owner.toLowerCase()}_${slug.name.toLowerCase()}_$prNumber';
 
     T? result;
     final lockAcquired = await cache.tryLock(
@@ -643,6 +660,8 @@ class PullRequestManager {
         filename.endsWith('pubspec.yaml') ||
         filename.endsWith('pubspec.yaml.tmpl') ||
         // Exempt categories.
+        filename.startsWith('.agents/') ||
+        filename.contains('/.agents/') ||
         filename.contains('.gemini/') ||
         filename.contains('.github/') ||
         filename.endsWith('.md') ||

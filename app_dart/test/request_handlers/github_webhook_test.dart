@@ -81,7 +81,7 @@ void main() {
     expect(message.payload, '{}');
   });
 
-  test('writes merge_group events to firebase', () async {
+  test('writes merge_group events to firebase for CI-enabled repo', () async {
     final firestore = FakeFirestoreService();
 
     webhook = GithubWebhook(
@@ -94,7 +94,9 @@ void main() {
     );
 
     request.headers.set('X-GitHub-Event', 'merge_group');
-    request.body = '{"test": "data"}';
+    const payload =
+        '{"repository":{"full_name":"flutter/flutter"},"test":"data"}';
+    request.body = payload;
     final body = utf8.encode(request.body!);
     final key = utf8.encode(keyString);
     final hmac = getHmac(body, key);
@@ -106,13 +108,66 @@ void main() {
       firestore,
       existsInStorage(ghwm.GithubWebhookMessage.metadata, [
         isGithubWebhookMessage
-            .hasJsonString('{"test": "data"}')
+            .hasJsonString(payload)
             .hasEvent('merge_group')
             .hasTimestamp(DateTime.utc(2024, 1, 1, 12, 0, 0))
             .hasExpireAt(DateTime.utc(2024, 1, 8, 12, 0, 0)),
       ]),
     );
   });
+
+  test('skips firestore write for merge_group from non-CI repo', () async {
+    final firestore = FakeFirestoreService();
+
+    webhook = GithubWebhook(
+      config: config,
+      pubsub: pubsub,
+      secret: config.webhookKey,
+      topic: 'github-webhooks',
+      firestore: firestore,
+      now: () => DateTime.utc(2024, 1, 1, 12, 0, 0),
+    );
+
+    request.headers.set('X-GitHub-Event', 'merge_group');
+    const payload = '{"repository":{"full_name":"flutter/rfc"}}';
+    request.body = payload;
+    final body = utf8.encode(request.body!);
+    final key = utf8.encode(keyString);
+    final hmac = getHmac(body, key);
+    request.headers.set('X-Hub-Signature', 'sha1=$hmac');
+    await tester.post(webhook);
+
+    expect(firestore.documents, isEmpty);
+    expect(pubsub.messages, hasLength(1));
+  });
+
+  test(
+    'skips firestore write for malformed merge_group JSON and still publishes',
+    () async {
+      final firestore = FakeFirestoreService();
+
+      webhook = GithubWebhook(
+        config: config,
+        pubsub: pubsub,
+        secret: config.webhookKey,
+        topic: 'github-webhooks',
+        firestore: firestore,
+        now: () => DateTime.utc(2024, 1, 1, 12, 0, 0),
+      );
+
+      request.headers.set('X-GitHub-Event', 'merge_group');
+      const payload = '{not valid json';
+      request.body = payload;
+      final body = utf8.encode(request.body!);
+      final key = utf8.encode(keyString);
+      final hmac = getHmac(body, key);
+      request.headers.set('X-Hub-Signature', 'sha1=$hmac');
+      await tester.post(webhook);
+
+      expect(firestore.documents, isEmpty);
+      expect(pubsub.messages, hasLength(1));
+    },
+  );
 
   test('does not write non-merge_group events to firebase', () async {
     final firestore = FakeFirestoreService();

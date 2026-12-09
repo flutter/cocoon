@@ -78,6 +78,10 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// in-progress when all the failed jobs are retried.
   static const String kPresubmitCheckName = 'Presubmit';
 
+  /// A required check that blocks merging until all requested or explicitly
+  /// specified reviewers have approved the pull request.
+  static const String kWantLgtmCheckName = 'WANT_LGTM';
+
   final CacheService _cache;
   final SecretManager _secrets;
   final http.Client _httpClient;
@@ -311,7 +315,7 @@ interface class Config extends DynamicallyUpdatedConfig {
   static String newCommitIsNeeded({required String sha}) =>
       'An existing Git SHA, `$sha`, was detected, and no actions were taken.\n'
       '\n'
-      'To re-trigger presubmits after closing or re-opeing a PR, or pushing a '
+      'To re-trigger presubmits after closing or re-opening a PR, or pushing a '
       'HEAD commit (i.e. with `--force`) that already was pushed before, push '
       'a blank commit (`git commit --allow-empty -m "Trigger Build"`) or '
       'rebase to continue.';

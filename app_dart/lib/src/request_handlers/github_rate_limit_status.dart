@@ -46,7 +46,7 @@ final class GithubRateLimitStatus extends PublicApiRequestHandler {
       log.warn(
         'Remaining GitHub quota is $remainingQuota, which is less than quota '
         'usage SLO ${githubQuotaUsageSLO * quotaLimit} '
-        '(${githubQuotaUsageSLO * 100}% of the limit $quotaLimit)).',
+        '(${githubQuotaUsageSLO * 100}% of the limit $quotaLimit).',
       );
     }
 
