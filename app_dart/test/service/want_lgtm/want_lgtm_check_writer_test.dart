@@ -24,7 +24,7 @@ void main() {
   late WantLgtmCheckWriter checkWriter;
 
   setUp(() {
-    config = FakeConfig();
+    config = FakeConfig(dynamicConfig: DynamicConfig());
     mockGithubChecksUtil = MockGithubChecksUtil();
     firestoreService = FakeFirestoreService();
     checkWriter = WantLgtmCheckWriter(
