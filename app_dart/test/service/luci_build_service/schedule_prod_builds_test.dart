@@ -763,7 +763,7 @@ void main() {
     );
   });
 
-  test('return the orignal list when hitting buildbucket exception', () async {
+  test('return the original list when hitting buildbucket exception', () async {
     final commit = generateFirestoreCommit(0, repo: 'packages');
     when(mockBuildBucketClient.listBuilders(any)).thenAnswer((_) async {
       throw const BuildBucketException(1, 'error');

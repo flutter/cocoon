@@ -956,7 +956,7 @@ void main() {
     );
 
     test(
-      'fallsback to the default recipe if the branch is not found on gerrit',
+      'falls back to the default recipe if the branch is not found on gerrit',
       () async {
         await luci.scheduleTryBuilds(
           pullRequest: generatePullRequest(
@@ -1076,7 +1076,7 @@ void main() {
       );
     });
 
-    test('reschedule a a merge queue with gitiles', () async {
+    test('reschedule a merge queue with gitiles', () async {
       late final bbv2.ScheduleBuildRequest scheduleBuildRequest;
       when(mockBuildBucketClient.scheduleBuild(any)).thenAnswer((i) async {
         [scheduleBuildRequest] = i.positionalArguments;

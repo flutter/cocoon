@@ -792,7 +792,7 @@ final class _InStorage<T extends AppDocument<T>> extends Matcher {
   ) {
     if (item is! FakeFirestoreService) {
       return mismatchDescription
-          .add('Expected a FakeFirestoreService, but got a')
+          .add('Expected a FakeFirestoreService, but got a ')
           .addDescriptionOf(item);
     }
     final documentsOfType = [

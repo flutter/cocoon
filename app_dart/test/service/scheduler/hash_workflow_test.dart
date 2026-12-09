@@ -427,7 +427,7 @@ void main() {
     },
   );
 
-  test('cancelDestroyedMergeGroupTargets failes the hash document', () async {
+  test('cancelDestroyedMergeGroupTargets fails the hash document', () async {
     firestore.putDocument(
       ContentAwareHashBuilds(
         createdOn: DateTime(2025, 05, 20),

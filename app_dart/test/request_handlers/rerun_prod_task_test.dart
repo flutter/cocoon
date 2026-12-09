@@ -439,7 +439,7 @@ void main() {
     );
   });
 
-  test('Rerun all can verifies included statuses are valid', () async {
+  test('Rerun all verifies included statuses are valid', () async {
     final fsCommit = generateFirestoreCommit(1);
     firestore.putDocument(fsCommit);
 

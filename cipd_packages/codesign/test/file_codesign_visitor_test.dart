@@ -116,7 +116,7 @@ void main() {
       codesignVisitor.redactPasswords();
     });
 
-    test('procesRemotezip triggers correct workflow', () async {
+    test('processRemoteZip triggers correct workflow', () async {
       final zipFileName = '${rootDirectory.path}/remote_zip_4/folder_1/zip_1';
       fileSystem.file(zipFileName).createSync(recursive: true);
       processManager.addCommands(<FakeCommand>[
@@ -645,7 +645,7 @@ void main() {
       expect(
         messages,
         contains(
-          'current file or direcotry ${rootDirectory.path}/remote_zip_5/symlink_dir/file_a is a symlink to '
+          'current file or directory ${rootDirectory.path}/remote_zip_5/symlink_dir/file_a is a symlink to '
           '${rootDirectory.path}/remote_zip_5/target_dir/file_b, codesign is therefore skipped for the current file or directory.',
         ),
       );
@@ -658,7 +658,7 @@ void main() {
       expect(
         messages,
         contains(
-          'current file or direcotry ${rootDirectory.path}/remote_zip_5/symlink_dir_2 is a symlink to '
+          'current file or directory ${rootDirectory.path}/remote_zip_5/symlink_dir_2 is a symlink to '
           '${rootDirectory.path}/remote_zip_5/target_dir, codesign is therefore skipped for the current file or directory.',
         ),
       );
@@ -1021,7 +1021,7 @@ file_c''',
         contains(
           '${rootDirectory.absolute.path}/test_entitlement_2/without_entitlements.txt not found. '
           'by default, system will assume there is no without_entitlements.txt file. '
-          'As a result, no binary will be codesigned.'
+          'As a result, no binary will be codesigned. '
           'if this is not intended, please provide them along with the engine artifacts.',
         ),
       );
@@ -1450,7 +1450,7 @@ status: Invalid''',
       expect(
         messages,
         contains(
-          'code signing dry run has completed, this is a quick sanity check without'
+          'code signing dry run has completed, this is a quick sanity check without '
           'going through the notary service. To run the full codesign process, use --no-dryrun flag.',
         ),
       );
@@ -1542,7 +1542,7 @@ status: Invalid''',
       expect(
         messages,
         contains(
-          'Codesign completed. Codesigned zip is located at ${codesignVisitor.outputZipPath}.'
+          'Codesign completed. Codesigned zip is located at ${codesignVisitor.outputZipPath}. '
           'If you have uploaded the artifacts back to google cloud storage, please delete'
           ' the folder ${codesignVisitor.outputZipPath} and ${codesignVisitor.inputZipPath}.',
         ),
@@ -1551,7 +1551,7 @@ status: Invalid''',
         messages,
         isNot(
           contains(
-            'code signing dry run has completed, this is a quick sanity check without'
+            'code signing dry run has completed, this is a quick sanity check without '
             'going through the notary service. To run the full codesign process, use --no-dryrun flag.',
           ),
         ),

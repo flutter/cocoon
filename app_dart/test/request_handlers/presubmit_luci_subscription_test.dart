@@ -492,7 +492,7 @@ void main() {
     verifyNever(mockScheduler.processBuildCompleted(any));
   });
 
-  test('Close the MQ guard once presubmit compleated', () async {
+  test('Close the MQ guard once presubmit completed', () async {
     when(
       mockGithubChecksService.updateCheckStatus(
         build: anyNamed('build'),

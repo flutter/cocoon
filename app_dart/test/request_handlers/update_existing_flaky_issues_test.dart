@@ -294,7 +294,7 @@ void main() {
     );
 
     test(
-      'Can add bot staging and prod stats for a bringup: true builder',
+      'Can add both staging and prod stats for a bringup: true builder',
       () async {
         const existingIssueNumber = 1234;
         final existingLabels = <IssueLabel>[

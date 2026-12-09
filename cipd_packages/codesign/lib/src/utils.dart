@@ -112,7 +112,7 @@ String? getValueFromArgs(
     return null;
   }
   throw CodesignException(
-    'Expected either the CLI arg --$name '
+    'Expected the CLI arg --$name '
     'to be provided!',
   );
 }

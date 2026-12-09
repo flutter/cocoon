@@ -1479,7 +1479,7 @@ void main() {
       );
     });
 
-    test('Framework no comment if only ci.yamlchanged', () async {
+    test('Framework no comment if only ci.yaml changed', () async {
       const issueNumber = 123;
 
       tester.message = generateGithubWebhookMessage(
@@ -4168,7 +4168,7 @@ void foo() {
       expect(scheduler.triggerPresubmitTargetsCnt, 0);
     });
 
-    test('opened PR with CICD label does not schedules tests', () async {
+    test('opened PR with CICD label does not schedule tests', () async {
       tester.message = generateGithubWebhookMessage(
         action: 'opened',
         withCicdLabel: true,
@@ -4180,7 +4180,7 @@ void foo() {
     });
 
     test(
-      'opened PR with adds CICD label if author is member of flutter-hackers',
+      'opened PR adds CICD label if author is member of flutter-hackers',
       () async {
         tester.message = generateGithubWebhookMessage(
           action: 'opened',
