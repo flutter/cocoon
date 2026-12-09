@@ -1372,6 +1372,7 @@ class MockFirebaseAuth extends _i1.Mock implements _i7.FirebaseAuth {
     String? phoneNumber,
     String? smsCode,
     bool? forceRecaptchaFlow,
+    bool? migrateCurrentUser,
   }) =>
       (super.noSuchMethod(
             Invocation.method(#setSettings, [], {
@@ -1381,6 +1382,7 @@ class MockFirebaseAuth extends _i1.Mock implements _i7.FirebaseAuth {
               #phoneNumber: phoneNumber,
               #smsCode: smsCode,
               #forceRecaptchaFlow: forceRecaptchaFlow,
+              #migrateCurrentUser: migrateCurrentUser,
             }),
             returnValue: _i8.Future<void>.value(),
             returnValueForMissingStub: _i8.Future<void>.value(),
@@ -1589,15 +1591,6 @@ class MockFirebaseAuth extends _i1.Mock implements _i7.FirebaseAuth {
             Invocation.method(#revokeTokenWithAuthorizationCode, [
               authorizationCode,
             ]),
-            returnValue: _i8.Future<void>.value(),
-            returnValueForMissingStub: _i8.Future<void>.value(),
-          )
-          as _i8.Future<void>);
-
-  @override
-  _i8.Future<void> revokeAccessToken(String? accessToken) =>
-      (super.noSuchMethod(
-            Invocation.method(#revokeAccessToken, [accessToken]),
             returnValue: _i8.Future<void>.value(),
             returnValueForMissingStub: _i8.Future<void>.value(),
           )
