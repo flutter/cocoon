@@ -37,11 +37,15 @@ final class FirestoreTaskStore implements TaskStore {
        _collectionName = collectionName;
 
   /// Creates a [FirestoreTaskStore] configured from [config].
-  factory FirestoreTaskStore.fromConfig(DummyCiConfig config) {
+  factory FirestoreTaskStore.fromConfig(
+    DummyCiConfig config, {
+    Map<String, String>? environmentOverride,
+  }) {
     final firestore = Firestore(
       settings: Settings(
         projectId: config.projectId,
         databaseId: config.firestoreDatabaseId,
+        environmentOverride: environmentOverride,
       ),
     );
     return FirestoreTaskStore(
@@ -53,8 +57,12 @@ final class FirestoreTaskStore implements TaskStore {
   final Firestore _firestore;
   final String _collectionName;
 
-  DocumentReference<DocumentData> _doc(String uid) =>
-      _firestore.collection(_collectionName).doc(uid);
+  DocumentReference<DocumentData> _doc(String uid) {
+    if (!isValidTaskUid(uid)) {
+      throw ArgumentError.value(uid, 'uid', 'Invalid task UID.');
+    }
+    return _firestore.collection(_collectionName).doc(uid);
+  }
 
   @override
   Future<bool> createIfAbsent(TaskRecord task) async {

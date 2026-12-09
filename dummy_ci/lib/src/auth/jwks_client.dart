@@ -37,9 +37,10 @@ final class JwksFetchException implements Exception {
 ///
 /// Features:
 /// - 64 KB response body cap enforced while streaming.
-/// - Configurable HTTP timeout (default 3 seconds).
+/// - Single total HTTP timeout across request and body read (default 3s).
 /// - In-memory TTL cache with single-flight coalescing.
-/// - Cooldown-protected forced refresh when an unknown `kid` is encountered.
+/// - Cooldown-protected forced refresh when an unknown `kid` is encountered,
+///   with coalescing across concurrent rotation lookups.
 final class JwksClient {
   /// Creates a [JwksClient] for [jwksUri].
   JwksClient({
@@ -60,10 +61,11 @@ final class JwksClient {
   /// Remote JWKS endpoint URI.
   final Uri jwksUri;
 
-  /// Minimum duration between forced JWKS refreshes on unknown `kid`.
+  /// Minimum duration between successful forced JWKS refreshes on unknown
+  /// `kid`.
   final Duration refreshCooldown;
 
-  /// Timeout for a single HTTP fetch.
+  /// Total timeout for a single HTTP fetch (request + body read).
   final Duration requestTimeout;
 
   /// Maximum allowed response body size in bytes.
@@ -74,11 +76,13 @@ final class JwksClient {
   late final TtlValue<Map<String, JsonWebKey>> _cache;
 
   DateTime? _lastForcedRefreshAt;
+  Future<Map<String, JsonWebKey>>? _inFlightForcedRefresh;
 
   /// Looks up the [JsonWebKey] for [kid].
   ///
-  /// If [kid] is absent from a cached key set and [refreshCooldown] has elapsed
-  /// since the last forced refresh, triggers a single-flight forced refresh.
+  /// If [kid] is absent from a cached key set, joins any in-flight forced
+  /// refresh or triggers a single-flight forced refresh when [refreshCooldown]
+  /// has elapsed since the last successful forced refresh.
   Future<JsonWebKey?> getKeyById(String kid) async {
     final wasWarm = _cache.peek != null;
     final keys = await _cache.getOrLoad();
@@ -92,20 +96,39 @@ final class JwksClient {
       return null;
     }
 
+    final inFlightRefresh = _inFlightForcedRefresh;
+    if (inFlightRefresh != null) {
+      final refreshed = await inFlightRefresh;
+      return refreshed[kid];
+    }
+
     final now = clock.now().toUtc();
     final lastForced = _lastForcedRefreshAt;
     if (lastForced != null && now.isBefore(lastForced.add(refreshCooldown))) {
       return null;
     }
 
-    _lastForcedRefreshAt = now;
-    final refreshed = await _cache.getOrLoad(forceRefresh: true);
+    late final Future<Map<String, JsonWebKey>> refreshFuture;
+    refreshFuture = _cache
+        .getOrLoad(forceRefresh: true)
+        .then((Map<String, JsonWebKey> refreshed) {
+          _lastForcedRefreshAt = clock.now().toUtc();
+          return refreshed;
+        })
+        .whenComplete(() {
+          if (identical(_inFlightForcedRefresh, refreshFuture)) {
+            _inFlightForcedRefresh = null;
+          }
+        });
+    _inFlightForcedRefresh = refreshFuture;
+    final refreshed = await refreshFuture;
     return refreshed[kid];
   }
 
   Future<Map<String, JsonWebKey>> _fetchKeys() async {
     final request = http.Request('GET', jwksUri)
       ..headers['Accept'] = 'application/json';
+    final stopwatch = Stopwatch()..start();
 
     final http.StreamedResponse response;
     try {
@@ -120,10 +143,7 @@ final class JwksClient {
     }
 
     if (response.statusCode != 200) {
-      // Drain the response body to free sockets cleanly.
-      try {
-        await response.stream.drain<void>().timeout(requestTimeout);
-      } catch (_) {}
+      await _cancelResponseStream(response.stream);
       throw JwksFetchException(
         'JWKS endpoint $jwksUri returned HTTP ${response.statusCode}.',
       );
@@ -131,38 +151,108 @@ final class JwksClient {
 
     final contentLength = response.contentLength;
     if (contentLength != null && contentLength > maxResponseBytes) {
+      await _cancelResponseStream(response.stream);
       throw JwksFetchException(
         'JWKS response Content-Length ($contentLength) exceeds '
         '$maxResponseBytes bytes.',
       );
     }
 
-    final bytes = await _readBoundedBytes(response.stream);
+    final remaining = requestTimeout - stopwatch.elapsed;
+    if (remaining <= Duration.zero) {
+      await _cancelResponseStream(response.stream);
+      throw JwksFetchException(
+        'Timed out reading JWKS body from $jwksUri after '
+        '${requestTimeout.inMilliseconds}ms.',
+      );
+    }
+
+    final bytes = await _readBoundedBytes(response.stream, remaining);
     return _parseJwks(bytes);
   }
 
-  Future<Uint8List> _readBoundedBytes(http.ByteStream stream) async {
+  Future<Uint8List> _readBoundedBytes(
+    http.ByteStream stream,
+    Duration timeout,
+  ) {
     final builder = BytesBuilder(copy: false);
-    final deadline = clock.now().toUtc().add(requestTimeout);
+    final completer = Completer<Uint8List>();
+    var finished = false;
+    StreamSubscription<List<int>>? subscription;
+    Timer? timer;
 
-    try {
-      await for (final chunk in stream.timeout(requestTimeout)) {
+    Future<void> fail(JwksFetchException error) async {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      timer?.cancel();
+      try {
+        await subscription?.cancel();
+      } catch (_) {}
+      if (!completer.isCompleted) {
+        completer.completeError(error);
+      }
+    }
+
+    timer = Timer(timeout, () {
+      unawaited(
+        fail(
+          JwksFetchException(
+            'Timed out reading JWKS body from $jwksUri after '
+            '${requestTimeout.inMilliseconds}ms.',
+          ),
+        ),
+      );
+    });
+
+    subscription = stream.listen(
+      (List<int> chunk) {
+        if (finished) {
+          return;
+        }
         if (builder.length + chunk.length > maxResponseBytes) {
-          throw JwksFetchException(
-            'JWKS response exceeds maximum size of $maxResponseBytes bytes.',
+          unawaited(
+            fail(
+              JwksFetchException(
+                'JWKS response exceeds maximum size of '
+                '$maxResponseBytes bytes.',
+              ),
+            ),
           );
+          return;
         }
         builder.add(chunk);
-        if (clock.now().toUtc().isAfter(deadline)) {
-          throw JwksFetchException(
-            'Timed out reading JWKS body from $jwksUri.',
-          );
+      },
+      onError: (Object error) {
+        unawaited(
+          fail(
+            JwksFetchException(
+              'Failed reading JWKS body from $jwksUri: $error',
+            ),
+          ),
+        );
+      },
+      onDone: () {
+        if (finished) {
+          return;
         }
-      }
-    } on TimeoutException {
-      throw JwksFetchException('Timed out reading JWKS body from $jwksUri.');
+        finished = true;
+        timer?.cancel();
+        completer.complete(builder.takeBytes());
+      },
+      cancelOnError: true,
+    );
+
+    return completer.future;
+  }
+
+  Future<void> _cancelResponseStream(http.ByteStream stream) async {
+    try {
+      await stream.listen((_) {}, onError: (Object _) {}).cancel();
+    } catch (_) {
+      // Best-effort cleanup so underlying sockets are released back to pool.
     }
-    return builder.takeBytes();
   }
 
   Map<String, JsonWebKey> _parseJwks(Uint8List bytes) {
@@ -206,6 +296,11 @@ final class JwksClient {
       } catch (error) {
         _log.warning('Skipping unparseable JWK with kid "$kid": $error');
       }
+    }
+    if (keysByKid.isEmpty) {
+      throw JwksFetchException(
+        'JWKS endpoint $jwksUri returned no usable keys.',
+      );
     }
     return keysByKid;
   }

@@ -5,6 +5,7 @@
 import 'dart:convert';
 
 import 'package:dummy_ci/dummy_ci.dart';
+import 'package:dummy_ci/testing.dart';
 import 'package:google_cloud_tasks_v2/cloudtasks.dart' as tasks;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -123,5 +124,81 @@ void main() {
         );
       },
     );
+
+    test('rethrows non-409 Cloud Tasks errors', () async {
+      final config = makeConfig();
+      final mockClient = MockClient((http.Request request) async {
+        return http.Response(
+          jsonEncode(<String, Object>{
+            'error': <String, Object>{
+              'code': 500,
+              'message': 'Internal error',
+              'status': 'INTERNAL',
+            },
+          }),
+          500,
+          headers: const <String, String>{'content-type': 'application/json'},
+        );
+      });
+
+      final scheduler = CloudTasksScheduler(
+        config: config,
+        cloudTasks: tasks.CloudTasks(client: mockClient),
+      );
+      addTearDown(scheduler.close);
+
+      await expectLater(
+        scheduler.scheduleCompleteRun(
+          uid: 'err-uid',
+          scheduleTime: DateTime.utc(2026, 12, 3, 12, 5, 0),
+        ),
+        throwsA(isA<tasks.ServiceException>()),
+      );
+    });
+
+    test('fromApplicationDefaultCredentials constructs scheduler', () async {
+      final config = makeConfig();
+      final mockClient = MockClient((http.Request request) async {
+        if (request.url.path.endsWith('/scopes')) {
+          return http.Response(CloudTasksScheduler.cloudPlatformScope, 200);
+        }
+        if (request.url.path.endsWith('/universe-domain')) {
+          return http.Response('googleapis.com', 200);
+        }
+        return http.Response(
+          jsonEncode(<String, Object?>{
+            'access_token': 'fake-token',
+            'expires_in': 3600,
+            'token_type': 'Bearer',
+          }),
+          200,
+          headers: const <String, String>{'content-type': 'application/json'},
+        );
+      });
+
+      final scheduler =
+          await CloudTasksScheduler.fromApplicationDefaultCredentials(
+            config,
+            baseClient: mockClient,
+          );
+      expect(scheduler.close, returnsNormally);
+    });
+  });
+
+  group('FakeTaskScheduler', () {
+    test('records schedules, invokes onSchedule, clears, and closes', () async {
+      final observed = <ScheduledTask>[];
+      final fake = FakeTaskScheduler(
+        onSchedule: (ScheduledTask task) async => observed.add(task),
+      );
+      final when = DateTime.utc(2026, 12, 3, 12, 5, 0);
+      await fake.scheduleCompleteRun(uid: 'u-1', scheduleTime: when);
+      expect(fake.scheduledTasks, hasLength(1));
+      expect(observed.single.uid, 'u-1');
+
+      fake.clear();
+      expect(fake.scheduledTasks, isEmpty);
+      expect(fake.close, returnsNormally);
+    });
   });
 }

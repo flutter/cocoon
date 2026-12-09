@@ -23,7 +23,7 @@ final RegExp _controlCharsPattern = RegExp(r'[\x00-\x1F\x7F]');
 
 /// Returns whether [uid] is a valid, safe Firestore document ID.
 bool isValidTaskUid(String uid) {
-  if (uid.isEmpty || uid.length > kMaxTaskUidLength) {
+  if (uid.isEmpty || uid.length > kMaxTaskUidLength || uid != uid.trim()) {
     return false;
   }
   if (uid == '.' || uid == '..' || uid.contains('/')) {
@@ -148,6 +148,10 @@ final class TaskDetail {
 
   @override
   int get hashCode => Object.hash(name, status, url);
+
+  @override
+  String toString() =>
+      'TaskDetail(name: $name, status: ${status.wireValue}, url: $url)';
 }
 
 /// Validated `POST /webhook` JWT payload schema (RFC 610.0002 § 8.1.1).
@@ -185,8 +189,10 @@ final class WebhookPayload {
     final slug = _requireNonEmptyString(rawData, 'slug');
     final branch = _requireNonEmptyString(rawData, 'branch');
     final rawPr = rawData['pr'];
-    if (rawPr is! int) {
-      throw const FormatException('Field "data.pr" must be an integer.');
+    if (rawPr is! int || rawPr < 0) {
+      throw const FormatException(
+        'Field "data.pr" must be a non-negative integer.',
+      );
     }
     final sha = _requireNonEmptyString(rawData, 'sha');
 
@@ -213,13 +219,18 @@ final class WebhookPayload {
 
   /// Commit SHA.
   final String sha;
+
+  @override
+  String toString() =>
+      'WebhookPayload(uid: $uid, slug: $slug, branch: $branch, '
+      'pr: $pr, sha: $sha)';
 }
 
 /// Persisted Firestore document representing a Partner CI task run.
 @immutable
 final class TaskRecord {
   /// Creates a [TaskRecord].
-  const TaskRecord({
+  TaskRecord({
     required this.uid,
     required this.slug,
     required this.branch,
@@ -227,13 +238,13 @@ final class TaskRecord {
     required this.sha,
     required this.status,
     required this.message,
-    required this.details,
+    required List<TaskDetail> details,
     required this.taskScheduled,
     required this.callbackDelivered,
     required this.createdAt,
     required this.updatedAt,
     required this.completedAt,
-  });
+  }) : details = List<TaskDetail>.unmodifiable(details);
 
   /// Creates the initial `in_progress` [TaskRecord] from a [WebhookPayload].
   factory TaskRecord.initialFromWebhook(
@@ -269,11 +280,16 @@ final class TaskRecord {
   /// Parses a [TaskRecord] from a Firestore document data map.
   factory TaskRecord.fromFirestoreMap(Map<String, Object?> data) {
     final uid = _requireNonEmptyString(data, 'uid');
+    if (!isValidTaskUid(uid)) {
+      throw FormatException('Invalid Firestore task uid: "$uid".');
+    }
     final slug = _requireNonEmptyString(data, 'slug');
     final branch = _requireNonEmptyString(data, 'branch');
     final pr = data['pr'];
-    if (pr is! int) {
-      throw const FormatException('Firestore field "pr" must be an integer.');
+    if (pr is! int || pr < 0) {
+      throw const FormatException(
+        'Firestore field "pr" must be a non-negative integer.',
+      );
     }
     final sha = _requireNonEmptyString(data, 'sha');
     final rawStatus = _requireNonEmptyString(data, 'status');
@@ -401,15 +417,28 @@ final class TaskRecord {
   };
 
   /// Returns a copy of this record with selected fields replaced.
+  ///
+  /// Set [clearMessage] or [clearCompletedAt] to `true` to reset [message] or
+  /// [completedAt] to `null`.
   TaskRecord copyWith({
     TaskStatus? status,
-    Object? message = _unset,
+    String? message,
+    bool clearMessage = false,
     List<TaskDetail>? details,
     bool? taskScheduled,
     bool? callbackDelivered,
     DateTime? updatedAt,
-    Object? completedAt = _unset,
+    DateTime? completedAt,
+    bool clearCompletedAt = false,
   }) {
+    if (clearMessage && message != null) {
+      throw ArgumentError('Cannot provide both message and clearMessage.');
+    }
+    if (clearCompletedAt && completedAt != null) {
+      throw ArgumentError(
+        'Cannot provide both completedAt and clearCompletedAt.',
+      );
+    }
     return TaskRecord(
       uid: uid,
       slug: slug,
@@ -417,15 +446,13 @@ final class TaskRecord {
       pr: pr,
       sha: sha,
       status: status ?? this.status,
-      message: identical(message, _unset) ? this.message : message as String?,
+      message: clearMessage ? null : (message ?? this.message),
       details: details ?? this.details,
       taskScheduled: taskScheduled ?? this.taskScheduled,
       callbackDelivered: callbackDelivered ?? this.callbackDelivered,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
-      completedAt: identical(completedAt, _unset)
-          ? this.completedAt
-          : completedAt as DateTime?,
+      completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
     );
   }
 
@@ -463,9 +490,14 @@ final class TaskRecord {
     updatedAt,
     completedAt,
   );
-}
 
-const Object _unset = Object();
+  @override
+  String toString() =>
+      'TaskRecord(uid: $uid, slug: $slug, branch: $branch, pr: $pr, '
+      'sha: $sha, status: ${status.wireValue}, '
+      'taskScheduled: $taskScheduled, '
+      'callbackDelivered: $callbackDelivered)';
+}
 
 String _requireNonEmptyString(Map<Object?, Object?> map, String key) {
   final value = map[key];

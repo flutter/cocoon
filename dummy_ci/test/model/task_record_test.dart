@@ -22,8 +22,54 @@ void main() {
     });
   });
 
+  group('TaskDetail', () {
+    test('validates fields, equality, hashCode, and readable toString', () {
+      const detail = TaskDetail(
+        name: 'device_1_test_suite_1',
+        status: TaskStatus.succeeded,
+        url: 'https://dummy.example/logs/uid-1/device_1_test_suite_1',
+      );
+      final parsed = TaskDetail.fromMap(detail.toJson());
+      expect(parsed, detail);
+      expect(parsed.hashCode, detail.hashCode);
+      expect(
+        detail.toString(),
+        allOf(
+          contains('device_1_test_suite_1'),
+          contains('succeeded'),
+          contains('https://dummy.example/logs/uid-1/device_1_test_suite_1'),
+        ),
+      );
+
+      expect(
+        () => TaskDetail.fromMap(const <String, Object?>{
+          'name': '',
+          'status': 'succeeded',
+          'url': 'https://x',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => TaskDetail.fromMap(const <String, Object?>{
+          'name': 'suite',
+          'status': 123,
+          'url': 'https://x',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => TaskDetail.fromMap(const <String, Object?>{
+          'name': 'suite',
+          'status': 'succeeded',
+          'url': '',
+        }),
+        throwsFormatException,
+      );
+    });
+  });
+
   group('WebhookPayload', () {
-    test('parses valid v1 payload and ignores extra fields', () {
+    test('parses valid v1 payload (including pr=0) and ignores extras', () {
       final payload = WebhookPayload.fromClaims(<String, Object?>{
         'iss': 'cocoon',
         'version': 'v1',
@@ -43,6 +89,22 @@ void main() {
       expect(payload.branch, 'main');
       expect(payload.pr, 42);
       expect(payload.sha, 'deadbeef');
+      expect(
+        payload.toString(),
+        allOf(contains('task-abc-123'), contains('flutter/flutter')),
+      );
+
+      final zeroPr = WebhookPayload.fromClaims(<String, Object?>{
+        'version': 'v1',
+        'data': <String, Object?>{
+          'uid': 'task-0',
+          'slug': 'flutter/flutter',
+          'branch': 'main',
+          'pr': 0,
+          'sha': 'deadbeef',
+        },
+      });
+      expect(zeroPr.pr, 0);
     });
 
     test('rejects invalid version, missing fields, bad pr, and unsafe uid', () {
@@ -59,9 +121,19 @@ void main() {
         }),
         throwsFormatException,
       );
+      expect(
+        () => WebhookPayload.fromClaims(<String, Object?>{
+          'version': 'v1',
+          'data': 'not-a-map',
+        }),
+        throwsFormatException,
+      );
 
       for (final badUid in <String>[
         '',
+        ' task-1 ',
+        ' task-1',
+        'task-1 ',
         'a/b',
         '.',
         '..',
@@ -85,25 +157,28 @@ void main() {
         );
       }
 
-      // Non-integer `pr` must be rejected.
-      expect(
-        () => WebhookPayload.fromClaims(<String, Object?>{
-          'version': 'v1',
-          'data': <String, Object?>{
-            'uid': 'task-1',
-            'slug': 'flutter/flutter',
-            'branch': 'main',
-            'pr': '42',
-            'sha': 'abc',
-          },
-        }),
-        throwsFormatException,
-      );
+      // Non-integer and negative `pr` must be rejected.
+      for (final badPr in const <Object?>['42', -1, null]) {
+        expect(
+          () => WebhookPayload.fromClaims(<String, Object?>{
+            'version': 'v1',
+            'data': <String, Object?>{
+              'uid': 'task-1',
+              'slug': 'flutter/flutter',
+              'branch': 'main',
+              'pr': badPr,
+              'sha': 'abc',
+            },
+          }),
+          throwsFormatException,
+        );
+      }
     });
   });
 
   group('TaskRecord', () {
-    test('round-trips Firestore map with DateTime and Timestamp', () {
+    test('round-trips Firestore map with DateTime, Timestamp, and ISO '
+        'strings', () {
       final now = DateTime.utc(2026, 12, 3, 12, 0, 0);
       const payload = WebhookPayload(
         uid: 'uid-1',
@@ -127,21 +202,133 @@ void main() {
       expect(record.completedAt, isNull);
 
       final asMap = record.toFirestoreMap();
-      expect(TaskRecord.fromFirestoreMap(asMap), record);
+      final decoded = TaskRecord.fromFirestoreMap(asMap);
+      expect(decoded, record);
+      expect(decoded.hashCode, record.hashCode);
 
-      // Verify decoding Firestore `Timestamp` instances returned by the SDK.
+      // Verify decoding Firestore `Timestamp` and ISO string values.
       final withTimestamps = <String, Object?>{
         ...asMap,
         'created_at': firestore.Timestamp.fromDate(now),
-        'updated_at': firestore.Timestamp.fromDate(now),
+        'updated_at': now.toIso8601String(),
+        'completed_at': firestore.Timestamp.fromDate(now),
       };
-      expect(TaskRecord.fromFirestoreMap(withTimestamps), record);
+      expect(
+        TaskRecord.fromFirestoreMap(withTimestamps),
+        record.copyWith(completedAt: now),
+      );
 
-      // `toStatusResponseJson` omits `message` when null.
+      // `toStatusResponseJson` omits `message` when null, includes when set.
       final statusJson = record.toStatusResponseJson();
       expect(statusJson.containsKey('message'), isFalse);
       expect(statusJson['status'], 'in_progress');
       expect(statusJson['details'] as List<Object?>, hasLength(4));
+
+      final withMessage = record.copyWith(message: 'All green');
+      expect(withMessage.toStatusResponseJson()['message'], 'All green');
+    });
+
+    test(
+      'enforces unmodifiable details, typed copyWith, and readable toString',
+      () {
+        final now = DateTime.utc(2026, 12, 3, 12, 0, 0);
+        final later = DateTime.utc(2026, 12, 3, 12, 5, 0);
+        final mutableInput = <TaskDetail>[
+          const TaskDetail(
+            name: 'suite-1',
+            status: TaskStatus.inProgress,
+            url: 'https://x/task-1/suite-1',
+          ),
+        ];
+        final record = TaskRecord(
+          uid: 'task-1',
+          slug: 'flutter/flutter',
+          branch: 'main',
+          pr: 1,
+          sha: 'abc123',
+          status: TaskStatus.inProgress,
+          message: 'initial',
+          details: mutableInput,
+          taskScheduled: false,
+          callbackDelivered: false,
+          createdAt: now,
+          updatedAt: now,
+          completedAt: later,
+        );
+
+        // Mutating original input list does not affect the record, and
+        // `record.details` itself is unmodifiable.
+        mutableInput.clear();
+        expect(record.details, hasLength(1));
+        expect(record.details.clear, throwsUnsupportedError);
+
+        expect(
+          record.toString(),
+          allOf(
+            contains('TaskRecord('),
+            contains('task-1'),
+            contains('in_progress'),
+          ),
+        );
+
+        // copyWith updates and clears nullable fields cleanly.
+        final cleared = record.copyWith(
+          clearMessage: true,
+          clearCompletedAt: true,
+          taskScheduled: true,
+          callbackDelivered: true,
+          updatedAt: later,
+        );
+        expect(cleared.message, isNull);
+        expect(cleared.completedAt, isNull);
+        expect(cleared.taskScheduled, isTrue);
+        expect(cleared.callbackDelivered, isTrue);
+        expect(cleared.updatedAt, later);
+
+        expect(
+          () => record.copyWith(message: 'x', clearMessage: true),
+          throwsArgumentError,
+        );
+        expect(
+          () => record.copyWith(completedAt: later, clearCompletedAt: true),
+          throwsArgumentError,
+        );
+      },
+    );
+
+    test('fromFirestoreMap rejects malformed fields', () {
+      final now = DateTime.utc(2026, 12, 3, 12, 0, 0);
+      final valid = TaskRecord.initialFromWebhook(
+        const WebhookPayload(
+          uid: 'uid-1',
+          slug: 'flutter/flutter',
+          branch: 'main',
+          pr: 1,
+          sha: 'abcdef',
+        ),
+        now: now,
+        logUrlBuilder: (String u, String s) => 'https://x/$u/$s',
+      ).toFirestoreMap();
+
+      final invalidVariants = <Map<String, Object?>>[
+        <String, Object?>{...valid, 'uid': ' uid-1 '},
+        <String, Object?>{...valid, 'pr': -5},
+        <String, Object?>{...valid, 'message': 42},
+        <String, Object?>{...valid, 'details': 'not-a-list'},
+        <String, Object?>{
+          ...valid,
+          'details': <Object?>['not-a-map'],
+        },
+        <String, Object?>{...valid, 'task_scheduled': 'yes'},
+        <String, Object?>{...valid, 'callback_delivered': 1},
+        <String, Object?>{...valid, 'created_at': 12345},
+      ];
+      for (final variant in invalidVariants) {
+        expect(
+          () => TaskRecord.fromFirestoreMap(variant),
+          throwsFormatException,
+        );
+      }
     });
   });
 }

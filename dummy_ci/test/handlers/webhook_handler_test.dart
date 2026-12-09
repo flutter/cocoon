@@ -152,6 +152,7 @@ void main() {
         makeWebhookRequest(makeSignedWebhookJwt(), contentType: null),
       );
       expect(missing.statusCode, HttpStatus.badRequest);
+      expect(missing.headers[HttpHeaders.cacheControlHeader], 'no-store');
 
       final wrong = await handler(
         makeWebhookRequest(
@@ -162,10 +163,71 @@ void main() {
       expect(wrong.statusCode, HttpStatus.badRequest);
     });
 
-    test('rejects bodies exceeding 64 KB with 413', () async {
+    test('rejects bodies exceeding 64 KB with 413 (Content-Length and '
+        'chunked stream)', () async {
       final oversized = 'a' * (kMaxWebhookBodyBytes + 1);
-      final response = await handler(makeWebhookRequest(oversized));
-      expect(response.statusCode, HttpStatus.requestEntityTooLarge);
+      final withContentLength = await handler(makeWebhookRequest(oversized));
+      expect(withContentLength.statusCode, HttpStatus.requestEntityTooLarge);
+
+      final chunk = List<int>.filled(32 * 1024, 0x61);
+      final chunkedRequest = Request(
+        'POST',
+        Uri.parse('http://localhost/webhook'),
+        body: Stream<List<int>>.fromIterable(<List<int>>[
+          chunk,
+          chunk,
+          <int>[0x61],
+        ]),
+        headers: const <String, String>{
+          HttpHeaders.contentTypeHeader: 'application/jwt',
+        },
+      );
+      expect(chunkedRequest.contentLength, isNull);
+      final chunkedResponse = await handler(chunkedRequest);
+      expect(chunkedResponse.statusCode, HttpStatus.requestEntityTooLarge);
+    });
+
+    test('rejects malformed UTF-8 body stream with 401', () async {
+      final malformedRequest = Request(
+        'POST',
+        Uri.parse('http://localhost/webhook'),
+        body: Stream<List<int>>.value(const <int>[0xFF, 0xFE]),
+        headers: const <String, String>{
+          HttpHeaders.contentTypeHeader: 'application/jwt',
+        },
+      );
+      final response = await handler(malformedRequest);
+      expect(response.statusCode, HttpStatus.unauthorized);
+      expect(jsonDecode(await response.readAsString()), <String, Object?>{
+        'message': 'Invalid JWT encoding.',
+      });
+    });
+
+    test('returns 503 Service Unavailable on transient JWKS outage', () async {
+      final outageVerifier = CocoonJwtVerifier(
+        jwksClient: JwksClient(
+          jwksUri: Uri.parse(cocoonJwksUrl),
+          httpClient: MockClient(
+            (_) async => http.Response('unavailable', 503),
+          ),
+        ),
+        expectedIssuer: config.cocoonIssuer,
+        clockSkew: config.jwtClockSkew,
+      );
+      final outageHandler = WebhookHandler(
+        config: config,
+        jwtVerifier: outageVerifier,
+        taskStore: taskStore,
+        taskScheduler: taskScheduler,
+      );
+
+      final response = await withClock(
+        Clock.fixed(now),
+        () => outageHandler(makeWebhookRequest(makeSignedWebhookJwt())),
+      );
+      expect(response.statusCode, HttpStatus.serviceUnavailable);
+      expect(response.headers[HttpHeaders.cacheControlHeader], 'no-store');
+      expect(taskScheduler.scheduledTasks, isEmpty);
     });
 
     test('rejects invalid or expired JWT with 401', () async {
@@ -210,6 +272,83 @@ void main() {
       });
       expect(taskScheduler.scheduledTasks, hasLength(1));
     });
+
+    test(
+      'recovery branch rejects terminal tasks and conflicting metadata',
+      () async {
+        final terminal = TaskRecord.initialFromWebhook(
+          const WebhookPayload(
+            uid: 'task-uid-1',
+            slug: 'flutter/flutter',
+            branch: 'main',
+            pr: 99,
+            sha: '0123456789abcdef',
+          ),
+          now: now,
+          logUrlBuilder: config.logUrl,
+        ).copyWith(status: TaskStatus.succeeded, completedAt: now);
+        await taskStore.createIfAbsent(terminal);
+
+        final terminalRetry = await callAtNow(
+          makeWebhookRequest(makeSignedWebhookJwt()),
+        );
+        expect(terminalRetry.statusCode, HttpStatus.conflict);
+        expect(taskScheduler.scheduledTasks, isEmpty);
+
+        await taskStore.createIfAbsent(
+          TaskRecord.initialFromWebhook(
+            const WebhookPayload(
+              uid: 'task-uid-2',
+              slug: 'flutter/flutter',
+              branch: 'main',
+              pr: 99,
+              sha: 'aaaaaaaaaaaaaaaa',
+            ),
+            now: now,
+            logUrlBuilder: config.logUrl,
+          ),
+        );
+
+        final mismatches = <Map<String, Object?>>[
+          <String, Object?>{
+            'uid': 'task-uid-2',
+            'slug': 'flutter/engine',
+            'branch': 'main',
+            'pr': 99,
+            'sha': 'aaaaaaaaaaaaaaaa',
+          },
+          <String, Object?>{
+            'uid': 'task-uid-2',
+            'slug': 'flutter/flutter',
+            'branch': 'beta',
+            'pr': 99,
+            'sha': 'aaaaaaaaaaaaaaaa',
+          },
+          <String, Object?>{
+            'uid': 'task-uid-2',
+            'slug': 'flutter/flutter',
+            'branch': 'main',
+            'pr': 100,
+            'sha': 'aaaaaaaaaaaaaaaa',
+          },
+          <String, Object?>{
+            'uid': 'task-uid-2',
+            'slug': 'flutter/flutter',
+            'branch': 'main',
+            'pr': 99,
+            'sha': 'bbbbbbbbbbbbbbbb',
+          },
+        ];
+
+        for (final data in mismatches) {
+          final response = await callAtNow(
+            makeWebhookRequest(makeSignedWebhookJwt(dataOverride: data)),
+          );
+          expect(response.statusCode, HttpStatus.conflict);
+        }
+        expect(taskScheduler.scheduledTasks, isEmpty);
+      },
+    );
 
     test('returns 500 on enqueue failure and recovers on retry when '
         'task_scheduled is false', () async {

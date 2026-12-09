@@ -38,26 +38,23 @@ Handler createDummyCiHandler({
   required TaskStore taskStore,
   required TaskScheduler taskScheduler,
   required http.Client httpClient,
-  CocoonJwtVerifier? cocoonJwtVerifier,
   String? loggingProjectId,
 }) {
-  final effectiveJwtVerifier =
-      cocoonJwtVerifier ??
-      CocoonJwtVerifier(
-        jwksClient: JwksClient(
-          jwksUri: Uri.parse(config.cocoonJwksUrl),
-          httpClient: httpClient,
-          cacheTtl: config.jwksCacheTtl,
-          refreshCooldown: config.jwksRefreshCooldown,
-        ),
-        expectedIssuer: config.cocoonIssuer,
-        clockSkew: config.jwtClockSkew,
-      );
+  final jwtVerifier = CocoonJwtVerifier(
+    jwksClient: JwksClient(
+      jwksUri: Uri.parse(config.cocoonJwksUrl),
+      httpClient: httpClient,
+      cacheTtl: config.jwksCacheTtl,
+      refreshCooldown: config.jwksRefreshCooldown,
+    ),
+    expectedIssuer: config.cocoonIssuer,
+    clockSkew: config.jwtClockSkew,
+  );
 
   final jwksHandler = JwksHandler(config: config, cloudKms: cloudKms);
   final webhookHandler = WebhookHandler(
     config: config,
-    jwtVerifier: effectiveJwtVerifier,
+    jwtVerifier: jwtVerifier,
     taskStore: taskStore,
     taskScheduler: taskScheduler,
   );

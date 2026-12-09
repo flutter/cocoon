@@ -11,10 +11,12 @@ import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
 import '../auth/cocoon_jwt_verifier.dart';
+import '../auth/jwks_client.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/task_record.dart';
 import '../service/task_scheduler.dart';
 import '../service/task_store.dart';
+import 'json_error_response.dart';
 
 final Logger _log = Logger('WebhookHandler');
 
@@ -45,7 +47,7 @@ final class WebhookHandler {
     if (!_isApplicationJwtContentType(
       request.headers[HttpHeaders.contentTypeHeader],
     )) {
-      return _jsonError(
+      return jsonErrorResponse(
         HttpStatus.badRequest,
         'Content-Type must be application/jwt.',
       );
@@ -53,7 +55,7 @@ final class WebhookHandler {
 
     final contentLength = request.contentLength;
     if (contentLength != null && contentLength > kMaxWebhookBodyBytes) {
-      return _jsonError(
+      return jsonErrorResponse(
         HttpStatus.requestEntityTooLarge,
         'Request body exceeds 64 KB limit.',
       );
@@ -63,7 +65,7 @@ final class WebhookHandler {
     try {
       bodyBytes = await _readBoundedBody(request, kMaxWebhookBodyBytes);
     } on _PayloadTooLargeException {
-      return _jsonError(
+      return jsonErrorResponse(
         HttpStatus.requestEntityTooLarge,
         'Request body exceeds 64 KB limit.',
       );
@@ -73,7 +75,10 @@ final class WebhookHandler {
     try {
       compactJwt = utf8.decode(bodyBytes);
     } on FormatException {
-      return _jsonError(HttpStatus.unauthorized, 'Invalid JWT encoding.');
+      return jsonErrorResponse(
+        HttpStatus.unauthorized,
+        'Invalid JWT encoding.',
+      );
     }
 
     final Map<String, Object?> claims;
@@ -84,7 +89,13 @@ final class WebhookHandler {
       );
     } on JwtVerificationException catch (error) {
       _log.warning('Rejected webhook JWT: ${error.message}');
-      return _jsonError(HttpStatus.unauthorized, 'Invalid webhook JWT.');
+      return jsonErrorResponse(HttpStatus.unauthorized, 'Invalid webhook JWT.');
+    } on JwksFetchException catch (error) {
+      _log.warning('Failed to fetch Cocoon JWKS during webhook auth: $error');
+      return jsonErrorResponse(
+        HttpStatus.serviceUnavailable,
+        'Unable to verify webhook JWT; JWKS unavailable.',
+      );
     }
 
     final WebhookPayload payload;
@@ -92,7 +103,7 @@ final class WebhookHandler {
       payload = WebhookPayload.fromClaims(claims);
     } on FormatException catch (error) {
       _log.warning('Rejected invalid webhook payload: ${error.message}');
-      return _jsonError(HttpStatus.badRequest, error.message);
+      return jsonErrorResponse(HttpStatus.badRequest, error.message);
     }
 
     try {
@@ -106,8 +117,11 @@ final class WebhookHandler {
       final created = await _taskStore.createIfAbsent(initialTask);
       if (!created) {
         final existing = await _taskStore.get(payload.uid);
-        if (existing == null || existing.taskScheduled) {
-          return _jsonError(HttpStatus.conflict, 'Task already exists.');
+        if (existing == null ||
+            existing.taskScheduled ||
+            existing.status.isTerminal ||
+            !_matchesWebhookPayload(existing, payload)) {
+          return jsonErrorResponse(HttpStatus.conflict, 'Task already exists.');
         }
         _log.info(
           'Recovering previously unscheduled task "${payload.uid}" by '
@@ -130,7 +144,7 @@ final class WebhookHandler {
         error,
         stackTrace,
       );
-      return _jsonError(
+      return jsonErrorResponse(
         HttpStatus.internalServerError,
         'Failed to process webhook task.',
       );
@@ -143,6 +157,13 @@ final class WebhookHandler {
       },
     );
   }
+}
+
+bool _matchesWebhookPayload(TaskRecord existing, WebhookPayload payload) {
+  return existing.slug == payload.slug &&
+      existing.branch == payload.branch &&
+      existing.pr == payload.pr &&
+      existing.sha == payload.sha;
 }
 
 bool _isApplicationJwtContentType(String? header) {
@@ -166,14 +187,4 @@ Future<Uint8List> _readBoundedBody(Request request, int maxBytes) async {
 
 final class _PayloadTooLargeException implements Exception {
   const _PayloadTooLargeException();
-}
-
-Response _jsonError(int statusCode, String message) {
-  return Response(
-    statusCode,
-    body: jsonEncode(<String, Object?>{'message': message}),
-    headers: const <String, String>{
-      HttpHeaders.contentTypeHeader: 'application/json',
-    },
-  );
 }

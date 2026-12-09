@@ -37,22 +37,25 @@ final class CocoonJwtVerifier {
   /// Expected `iss` claim value on inbound Cocoon JWTs.
   final String expectedIssuer;
 
-  /// Allowed clock skew for `exp` and `iat` checks.
+  /// Allowed clock skew for `exp`, `iat`, and `nbf` checks.
   final Duration clockSkew;
 
   /// Verifies [compactJwt] and returns its decoded JSON claims map.
   ///
-  /// Throws [JwtVerificationException] on any structural, header, key lookup,
-  /// signature, or claim validation failure.
+  /// Throws [JwtVerificationException] on any structural, header, key
+  /// validation, signature, or claim validation failure. Throws
+  /// [JwksFetchException] when fetching or parsing the remote JWKS fails so
+  /// callers can return a retryable `503 Service Unavailable`.
   Future<Map<String, Object?>> verify(
     String compactJwt, {
     required String expectedAudience,
   }) async {
     final trimmed = compactJwt.trim();
     final parts = trimmed.split('.');
-    if (parts.length != 3 || parts.any((String part) => part.isEmpty)) {
+    if (parts.length != 3 ||
+        parts.any((String part) => part.isEmpty || part.contains('='))) {
       throw const JwtVerificationException(
-        'JWT must be a 3-part compact JWS serialization.',
+        'JWT must be a 3-part unpadded compact JWS serialization.',
       );
     }
 
@@ -76,20 +79,32 @@ final class CocoonJwtVerifier {
       );
     }
 
-    final JsonWebKey? key;
-    try {
-      key = await _jwksClient.getKeyById(kid);
-    } on JwksFetchException catch (error) {
-      throw JwtVerificationException(
-        'Failed to fetch Cocoon JWKS for kid "$kid": ${error.message}',
-      );
-    }
+    final key = await _jwksClient.getKeyById(kid);
     if (key == null) {
       throw JwtVerificationException('Unknown JWT key ID: "$kid".');
     }
     if (key['kty'] != 'OKP' || key['crv'] != 'Ed25519') {
       throw JwtVerificationException(
         'Key "$kid" is not an Ed25519 OKP public key.',
+      );
+    }
+    final keyUse = key['use'];
+    if (keyUse != null && keyUse != 'sig') {
+      throw JwtVerificationException(
+        'Key "$kid" has unsupported "use" value "$keyUse"; expected "sig".',
+      );
+    }
+    final keyAlg = key['alg'];
+    if (keyAlg != null && keyAlg != 'EdDSA') {
+      throw JwtVerificationException(
+        'Key "$kid" has unsupported "alg" value "$keyAlg"; expected "EdDSA".',
+      );
+    }
+    final keyOps = key['key_ops'];
+    if (keyOps != null &&
+        (keyOps is! List<Object?> || !keyOps.contains('verify'))) {
+      throw JwtVerificationException(
+        'Key "$kid" does not permit signature verification in "key_ops".',
       );
     }
 
@@ -166,6 +181,17 @@ final class CocoonJwtVerifier {
       throw const JwtVerificationException(
         'JWT "iat" claim is too far in the future.',
       );
+    }
+    if (claims.containsKey('nbf')) {
+      final nbf = claims['nbf'];
+      if (nbf is! num || !nbf.isFinite) {
+        throw const JwtVerificationException(
+          'JWT "nbf" claim must be a finite number.',
+        );
+      }
+      if (nbf > nowSeconds + skewSeconds) {
+        throw const JwtVerificationException('JWT is not yet valid ("nbf").');
+      }
     }
   }
 }
