@@ -135,18 +135,23 @@ void main() {
 
         final yaml = loadYaml(rawConfigText) as YamlMap;
         final parsed = DynamicConfig.fromYaml(yaml);
-        expect(parsed.ciEnabledRepos, [
-          'flutter/cocoon',
-          'flutter/flutter',
-          'flutter/packages',
-        ]);
-        expect(parsed.githubAppInstallations, {
-          'flutter/cocoon': 10381585,
-          'flutter/core-packages': 10381585,
-          'flutter/flutter': 10381585,
-          'flutter/packages': 10381585,
-          'flutter/rfc': 10381585,
-        });
+        expect(
+          DynamicConfig.fromLocalFileSystem().toJson(),
+          equals(parsed.toJson()),
+          reason: 'generated_config.dart must stay in sync with config.yaml',
+        );
+        expect(parsed.ciEnabledRepos, isNotEmpty);
+        expect(
+          parsed.ciEnabledRepos.toSet().length,
+          parsed.ciEnabledRepos.length,
+          reason: 'ciEnabledRepos must not contain duplicate entries',
+        );
+        expect(parsed.githubAppInstallations, isNotEmpty);
+        expect(
+          parsed.wantLgtm.enabledRepos.toSet().length,
+          parsed.wantLgtm.enabledRepos.length,
+          reason: 'wantLgtm.enabledRepos must not contain duplicate entries',
+        );
 
         // Every repo referenced in ciEnabledRepos or wantLgtm.enabledRepos must
         // have a valid positive GitHub App installation ID.
@@ -272,8 +277,27 @@ githubAppInstallations:
           }).githubAppInstallations,
           isEmpty,
         );
+        expect(
+          () => parsed.githubAppInstallations['flutter/other'] = 1,
+          throwsUnsupportedError,
+        );
       },
     );
+
+    test('ciEnabledRepos and githubAppInstallations are unmodifiable', () {
+      final dynamicConfig = DynamicConfig(
+        ciEnabledRepos: ['flutter/flutter'],
+        githubAppInstallations: {'flutter/flutter': 10381585},
+      );
+      expect(
+        () => dynamicConfig.ciEnabledRepos.add('flutter/other'),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => dynamicConfig.githubAppInstallations['flutter/other'] = 1,
+        throwsUnsupportedError,
+      );
+    });
 
     test('isOrderedPresubmitEnabledForUser when useForAll is true', () {
       final config = DynamicConfig(

@@ -203,10 +203,17 @@ githubAppInstallations:
         interval: const Duration(milliseconds: 10),
       );
 
+      clearTestLogger();
       final requestsAfterFirstUpdate = requestUris.length;
       await pollUntil(
         () => requestUris.length >= requestsAfterFirstUpdate + 2,
         interval: const Duration(milliseconds: 10),
+      );
+      expect(
+        log,
+        bufferedLoggerOf(
+          isNot(contains(logThat(message: startsWith('ConfigUpdater:')))),
+        ),
       );
 
       // Add a new installation key and a CI repo.
@@ -265,6 +272,54 @@ githubAppInstallations:
                 'ConfigUpdater: flags.githubAppInstallations.flutter/rfc 10381585 -> null',
               ),
               severity: atMostInfo,
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'refuses to overwrite non-empty githubAppInstallations with empty map',
+    () async {
+      mockHttpFile = '''
+githubAppInstallations:
+  flutter/flutter: 10381585
+''';
+      updater.startUpdateLoop(config);
+
+      await pollUntil(
+        () =>
+            config.flags.githubAppInstallations['flutter/flutter'] == 10381585,
+        interval: const Duration(milliseconds: 10),
+      );
+
+      clearTestLogger();
+      mockHttpFile = '''
+backfillerCommitLimit: 75
+''';
+      final requestsBeforeEmpty = requestUris.length;
+      await pollUntil(
+        () => requestUris.length >= requestsBeforeEmpty + 2,
+        interval: const Duration(milliseconds: 10),
+      );
+
+      updater.stopUpdateLoop();
+
+      expect(config.flags.githubAppInstallations, {
+        'flutter/flutter': 10381585,
+      });
+      expect(config.flags.backfillerCommitLimit, 50);
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: equals(
+                'ConfigUpdater: Refusing to apply DynamicConfig with empty '
+                'githubAppInstallations; keeping previous config.',
+              ),
+              severity: atLeastError,
             ),
           ),
         ),
