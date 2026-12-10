@@ -439,6 +439,69 @@ void main() {
       expect(result['Status'], 'success');
     });
 
+    test('Do not unsuppress if the records have flaky runs', () async {
+      // When queries flaky data from BigQuery.
+      when(
+        mockBigQueryService.listRecentBuildRecordsForBuilder(
+          kBigQueryProjectId,
+          builder: captureAnyNamed('builder'),
+          limit: captureAnyNamed('limit'),
+        ),
+      ).thenAnswer((Invocation invocation) {
+        return Future<List<BuilderRecord>>.value(
+          semanticsIntegrationTestRecordsFlaky,
+        );
+      });
+
+      // Seed Firestore with a suppressed test
+      final suppressedTest =
+          SuppressedTest(
+              name: 'Mac_android android_semantics_integration_test',
+              repository: 'flutter/flutter',
+              issueLink: existingIssueURL,
+              isSuppressed: true,
+              createTimestamp: fakeNow,
+            )
+            ..name = firestore.resolveDocumentName(
+              SuppressedTest.kCollectionId,
+              'doc1',
+            );
+      firestore.putDocument(suppressedTest);
+
+      // When get issue
+      when(mockIssuesService.get(captureAny, captureAny)).thenAnswer((_) {
+        return Future<Issue>.value(
+          Issue(
+            number: existingIssueNumber,
+            state: 'CLOSED',
+            htmlUrl: existingIssueURL,
+            closedAt: fakeNow.subtract(const Duration(days: 50)),
+          ),
+        );
+      });
+
+      config.minimumPassingTestsToDeflake =
+          semanticsIntegrationTestRecordsFlaky.length;
+      final result =
+          await utf8.decoder
+                  .bind((await tester.get(handler)).body as Stream<List<int>>)
+                  .transform(json.decoder)
+                  .single
+              as Map<String, dynamic>;
+
+      // Verify firestore remains suppressed
+      expect(
+        firestore,
+        existsInStorage(SuppressedTest.metadata, [
+          isSuppressedTest
+              .hasTestName('Mac_android android_semantics_integration_test')
+              .hasIsSuppressed(isTrue),
+        ]),
+      );
+
+      expect(result['Status'], 'success');
+    });
+
     test('Do not unsuppress if not enough records', () async {
       // When queries flaky data from BigQuery.
       when(
