@@ -279,6 +279,7 @@ interface class ContentAwareHashService {
     final doc = await ContentAwareHashBuilds.getByContentHash(
       _firestore,
       contentHash: hash,
+      transaction: transaction,
     );
 
     // There isn't a doc - so we're the first request. Start one.
@@ -309,6 +310,7 @@ interface class ContentAwareHashService {
       log.info(
         'CAHS(headSha: $headSha, hash: $hash): artifacts already built - would auto-complete merge group here',
       );
+      await _firestore.rollback(transaction);
       return MergeQueueHashStatus.complete;
     }
 
