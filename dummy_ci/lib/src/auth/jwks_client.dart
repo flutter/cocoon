@@ -128,7 +128,7 @@ final class JwksClient {
   Future<Map<String, JsonWebKey>> _fetchKeys() async {
     final request = http.Request('GET', jwksUri)
       ..headers['Accept'] = 'application/json';
-    final stopwatch = Stopwatch()..start();
+    final stopwatch = clock.stopwatch()..start();
 
     final http.StreamedResponse response;
     try {
@@ -181,27 +181,26 @@ final class JwksClient {
     StreamSubscription<List<int>>? subscription;
     Timer? timer;
 
-    Future<void> fail(JwksFetchException error) async {
+    void fail(JwksFetchException error) {
       if (finished) {
         return;
       }
       finished = true;
       timer?.cancel();
-      try {
-        await subscription?.cancel();
-      } catch (_) {}
+      final sub = subscription;
+      if (sub != null) {
+        unawaited(sub.cancel().catchError((Object _) {}));
+      }
       if (!completer.isCompleted) {
         completer.completeError(error);
       }
     }
 
     timer = Timer(timeout, () {
-      unawaited(
-        fail(
-          JwksFetchException(
-            'Timed out reading JWKS body from $jwksUri after '
-            '${requestTimeout.inMilliseconds}ms.',
-          ),
+      fail(
+        JwksFetchException(
+          'Timed out reading JWKS body from $jwksUri after '
+          '${requestTimeout.inMilliseconds}ms.',
         ),
       );
     });
@@ -212,12 +211,10 @@ final class JwksClient {
           return;
         }
         if (builder.length + chunk.length > maxResponseBytes) {
-          unawaited(
-            fail(
-              JwksFetchException(
-                'JWKS response exceeds maximum size of '
-                '$maxResponseBytes bytes.',
-              ),
+          fail(
+            JwksFetchException(
+              'JWKS response exceeds maximum size of '
+              '$maxResponseBytes bytes.',
             ),
           );
           return;
@@ -225,12 +222,8 @@ final class JwksClient {
         builder.add(chunk);
       },
       onError: (Object error) {
-        unawaited(
-          fail(
-            JwksFetchException(
-              'Failed reading JWKS body from $jwksUri: $error',
-            ),
-          ),
+        fail(
+          JwksFetchException('Failed reading JWKS body from $jwksUri: $error'),
         );
       },
       onDone: () {

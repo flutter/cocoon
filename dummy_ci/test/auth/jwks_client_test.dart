@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:dummy_ci/dummy_ci.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
@@ -350,22 +351,30 @@ void main() {
       },
     );
 
-    test(
-      'enforces requestTimeout on stalled send and slow-drip stream',
-      () async {
+    test('enforces requestTimeout on stalled send and slow-drip stream', () {
+      fakeAsync((FakeAsync async) {
         final stalledSendClient = JwksClient(
           jwksUri: jwksUri,
           requestTimeout: const Duration(milliseconds: 20),
           httpClient: MockClient((_) => Completer<http.Response>().future),
         );
-        await expectLater(
-          stalledSendClient.getKeyById('any'),
-          throwsA(
-            isA<JwksFetchException>().having(
-              (JwksFetchException e) => e.message,
-              'message',
-              contains('Timed out fetching JWKS'),
-            ),
+        Object? stalledError;
+        stalledSendClient
+            .getKeyById('any')
+            .then<void>(
+              (_) {},
+              onError: (Object error) => stalledError = error,
+            );
+
+        async.elapse(const Duration(milliseconds: 19));
+        expect(stalledError, isNull);
+        async.elapse(const Duration(milliseconds: 1));
+        expect(
+          stalledError,
+          isA<JwksFetchException>().having(
+            (JwksFetchException e) => e.message,
+            'message',
+            contains('Timed out fetching JWKS'),
           ),
         );
 
@@ -375,9 +384,9 @@ void main() {
             streamCancelled = true;
           },
         );
-        addTearDown(() async {
+        addTearDown(() {
           if (!controller.isClosed) {
-            await controller.close();
+            unawaited(controller.close());
           }
         });
 
@@ -385,33 +394,42 @@ void main() {
           jwksUri: jwksUri,
           requestTimeout: const Duration(milliseconds: 50),
           httpClient: MockClient.streaming((_, _) async {
-            unawaited(
-              Future<void>.delayed(const Duration(milliseconds: 40), () {
-                if (!controller.isClosed) {
-                  controller.add(utf8.encode('{'));
-                }
-              }),
-            );
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+            Timer(const Duration(milliseconds: 30), () {
+              if (!controller.isClosed) {
+                controller.add(utf8.encode('{'));
+              }
+            });
             return http.StreamedResponse(controller.stream, 200);
           }),
         );
 
-        final sw = Stopwatch()..start();
-        await expectLater(
-          slowDripClient.getKeyById('any'),
-          throwsA(
-            isA<JwksFetchException>().having(
-              (JwksFetchException e) => e.message,
-              'message',
-              contains('Timed out reading JWKS body'),
-            ),
+        Object? slowDripError;
+        slowDripClient
+            .getKeyById('any')
+            .then<void>(
+              (_) {},
+              onError: (Object error) => slowDripError = error,
+            );
+
+        // 10ms send + 30ms chunk drip = 40ms elapsed; must not reset deadline.
+        async.elapse(const Duration(milliseconds: 49));
+        expect(slowDripError, isNull);
+        expect(streamCancelled, isFalse);
+
+        // At 50ms total (10ms after the chunk), single deadline fires.
+        async.elapse(const Duration(milliseconds: 1));
+        expect(
+          slowDripError,
+          isA<JwksFetchException>().having(
+            (JwksFetchException e) => e.message,
+            'message',
+            contains('Timed out reading JWKS body'),
           ),
         );
-        sw.stop();
-        expect(sw.elapsedMilliseconds, lessThan(75));
         expect(streamCancelled, isTrue);
-      },
-    );
+      });
+    });
 
     test(
       'throws JwksFetchException on empty or invalid JWKS without caching',
