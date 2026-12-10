@@ -75,32 +75,6 @@ targets:
       task_name: native_ui_tests_ios
 ''';
 
-const String testOwnersContent = '''
-
-# Below is a list of Flutter team members' GitHub handles who are
-# test owners of this repository.
-#
-# These owners are mainly team leaders and their sub-teams. Please feel
-# free to claim ownership by adding your handle to corresponding tests.
-#
-# This file will be used as a reference when new flaky bugs are filed and
-# the TL will be assigned and the sub-team will be labeled by default
-# for further triage.
-
-## Linux Android DeviceLab tests
-/dev/devicelab/bin/tasks/android_semantics_integration_test.dart @HansMuller @flutter/framework
-
-## Host only framework tests
-# Linux analyze
-/dev/bots/analyze.dart @HansMuller @flutter/framework
-
-## Shards tests
-# framework_tests @HansMuller @flutter/framework
-
-
-/dev/devicelab/bin/tasks/android_semantics_integration_test.dart @HansMuller @flutter/framework
-''';
-
 final List<BuilderRecord> semanticsIntegrationTestRecordsAllPassed =
     <BuilderRecord>[
       BuilderRecord(commit: 'abc', isFlaky: false, isFailed: false),

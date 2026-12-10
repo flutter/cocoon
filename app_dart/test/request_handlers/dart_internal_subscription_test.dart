@@ -2,16 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:convert';
-
-import 'package:buildbucket/buildbucket_pb.dart' as bbv2;
 import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
 import 'package:cocoon_service/src/model/firestore/task.dart' as fs;
 import 'package:cocoon_service/src/model/luci/pubsub_message.dart';
-import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
 import '../src/request_handling/subscription_tester.dart';
@@ -68,7 +64,6 @@ void main() {
 
   late DartInternalSubscription handler;
   late FakeHttpRequest request;
-  late MockBuildBucketClient buildBucketClient;
   late SubscriptionTester tester;
   late FakeFirestoreService firestore;
 
@@ -86,7 +81,6 @@ void main() {
 
   setUp(() async {
     firestore = FakeFirestoreService();
-    buildBucketClient = MockBuildBucketClient();
     handler = DartInternalSubscription(
       cache: CacheService.inMemory(),
       config: FakeConfig(),
@@ -96,25 +90,6 @@ void main() {
 
     request = FakeHttpRequest();
     tester = SubscriptionTester(request: request);
-
-    final build = bbv2.Build().createEmptyInstance();
-    build.mergeFromProto3Json(
-      jsonDecode(buildJsonSuccess) as Map<String, Object?>,
-    );
-
-    const pushMessage = PushMessage(
-      data: buildJsonSuccess,
-      messageId: '798274983',
-    );
-    tester.message = pushMessage;
-
-    when(
-      buildBucketClient.getBuild(
-        any,
-        buildBucketUri:
-            'https://cr-buildbucket.appspot.com/prpc/buildbucket.v2.Builds',
-      ),
-    ).thenAnswer((_) async => build);
 
     // Setup Firestore:
     firestore.putDocument(fsCommit);
