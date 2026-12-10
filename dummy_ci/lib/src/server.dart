@@ -16,6 +16,8 @@ import 'auth/cocoon_jwt_verifier.dart';
 import 'auth/jwks_client.dart';
 import 'config/dummy_ci_config.dart';
 import 'handlers/jwks_handler.dart';
+import 'handlers/logs_handler.dart';
+import 'handlers/status_handler.dart';
 import 'handlers/webhook_handler.dart';
 import 'service/cloud_kms_service.dart';
 import 'service/task_scheduler.dart';
@@ -58,12 +60,20 @@ Handler createDummyCiHandler({
     taskStore: taskStore,
     taskScheduler: taskScheduler,
   );
+  final statusHandler = StatusHandler(
+    config: config,
+    jwtVerifier: jwtVerifier,
+    taskStore: taskStore,
+  );
+  final logsHandler = LogsHandler(taskStore: taskStore);
 
   final router = Router()
     ..get('/', _handleRoot)
     ..get('/healthz', _handleHealthz)
     ..get('/api/v1/jwks', jwksHandler.call)
-    ..post('/webhook', webhookHandler.call);
+    ..post('/webhook', webhookHandler.call)
+    ..get('/status', statusHandler.call)
+    ..get('/logs/<uid>/<testName>', logsHandler.call);
 
   return const Pipeline()
       .addMiddleware(createLoggingMiddleware(projectId: loggingProjectId))
