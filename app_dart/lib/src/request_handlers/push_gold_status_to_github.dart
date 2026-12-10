@@ -111,7 +111,7 @@ final class PushGoldStatusToGithub extends ApiRequestHandler {
 
       log.debug(
         'Querying builds for pull request #${pr.number} with sha: '
-        '${githubGoldStatus.head}...',
+        '${pr.head!.sha}...',
       );
       final gitHubGraphQLClient = await config.createGitHubGraphQLClient();
       final data = (await _queryGraphQL(
