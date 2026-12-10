@@ -29,7 +29,8 @@ import '../../service/scheduler/policy.dart';
 final class BackfillGrid {
   /// Creates an indexed data structure from the provided `(commit, [tasks])`.
   ///
-  /// Some automatic filtering is applied, removing targets/tasks where:
+  /// Some automatic filtering is applied, excluding from [eligibleTasks]
+  /// targets/tasks where:
   /// - [postsubmitTargets] that does not use [BatchPolicy];
   /// - [postsubmitTargets] without a task;
   /// - task that does not have a matching [postsubmitTargets].

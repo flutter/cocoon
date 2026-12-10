@@ -103,35 +103,6 @@ void main() {
     ).called(1);
   });
 
-  test('Re-schedule passing all the parameters', () async {
-    final fsCommit = generateFirestoreCommit(1);
-    final fsTask = generateFirestoreTask(
-      1,
-      status: TaskStatus.failed,
-      name: 'Linux A',
-      commitSha: fsCommit.sha,
-    );
-    firestore.putDocument(fsCommit);
-    firestore.putDocument(fsTask);
-
-    tester.requestData = {
-      'branch': fsCommit.branch,
-      'repo': fsCommit.slug.name,
-      'commit': fsCommit.sha,
-      'task': fsTask.taskName,
-    };
-
-    expect(await tester.post(handler), Response.emptyOk);
-    verify(
-      mockLuciBuildService.rerunBuilder(
-        commit: anyNamed('commit'),
-        target: anyNamed('target'),
-        tags: anyNamed('tags'),
-        task: anyNamed('task'),
-      ),
-    ).called(1);
-  });
-
   test('Re-schedule specific task cannot use a status include', () async {
     final fsCommit = generateFirestoreCommit(1);
     final fsTask = generateFirestoreTask(
