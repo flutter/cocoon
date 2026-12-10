@@ -1411,39 +1411,9 @@ status: Invalid''',
             '*',
           ],
         ),
-        FakeCommand(
-          command: <String>[
-            'xcrun',
-            'notarytool',
-            'submit',
-            codesignVisitor.outputZipPath,
-            '--apple-id',
-            fakeAppleID,
-            '--password',
-            fakePassword,
-            '--team-id',
-            fakeTeamID,
-            '--verbose',
-          ],
-          stdout: 'id: $uuid',
-        ),
-        const FakeCommand(
-          command: <String>[
-            'xcrun',
-            'notarytool',
-            'info',
-            uuid,
-            '--apple-id',
-            fakeAppleID,
-            '--password',
-            fakePassword,
-            '--team-id',
-            fakeTeamID,
-          ],
-          stdout: 'status: Accepted',
-        ),
       ]);
       await codesignVisitor.validateAll();
+      expect(processManager, hasNoRemainingExpectations);
       final messages = records
           .where((LogRecord record) => record.level == Level.INFO)
           .map((LogRecord record) => record.message)
@@ -1536,6 +1506,7 @@ status: Invalid''',
       codesignVisitor.codesignTeamId = fakeTeamID;
       codesignVisitor.directoriesVisited.clear();
       await codesignVisitor.validateAll();
+      expect(processManager, hasNoRemainingExpectations);
       final messages = records
           .where((LogRecord record) => record.level == Level.INFO)
           .map((LogRecord record) => record.message)
