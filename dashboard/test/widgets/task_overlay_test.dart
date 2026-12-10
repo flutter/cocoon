@@ -484,7 +484,7 @@ void main() {
     await tester.tapAt(const Offset(_cellSize * 1.5, _cellSize * 1.5));
     await tester.pump();
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsNothing);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsNothing);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsNothing);
 
     // Click the rerun task button
@@ -492,14 +492,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 750)); // open animation
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsNothing);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsNothing);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsOneWidget);
 
     // Snackbar message should go away after its duration
     await tester.pump(TaskOverlayContents.rerunSnackBarDuration);
     await tester.pump(const Duration(milliseconds: 1500)); // close animation
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsNothing);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsNothing);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsNothing);
   });
 
@@ -544,7 +544,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 750)); // open animation
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsOneWidget);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsOneWidget);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsNothing);
 
     // Snackbar message should go away after its duration
@@ -554,7 +554,7 @@ void main() {
     await tester.pump(); // schedule animation
     await tester.pump(const Duration(milliseconds: 1500)); // close animation
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsNothing);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsNothing);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsNothing);
   });
 

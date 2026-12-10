@@ -11,7 +11,6 @@ import 'package:flutter_dashboard/service/cocoon.dart';
 import 'package:flutter_dashboard/service/firebase_auth.dart';
 import 'package:flutter_dashboard/service/scenarios.dart';
 import 'package:flutter_dashboard/state/build.dart';
-import 'package:flutter_dashboard/widgets/task_overlay.dart';
 
 import 'mocks.dart';
 
@@ -52,7 +51,7 @@ class FakeBuildState extends ChangeNotifier implements BuildState {
   @override
   Future<bool> rerunTask(Task task, Commit commit) async {
     if (!rerunTaskResult) {
-      errors.send(TaskOverlayContents.rerunErrorMessage);
+      errors.send(BuildState.errorMessageRerunTasks);
       return false;
     }
     return true;

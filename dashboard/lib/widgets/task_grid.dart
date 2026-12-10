@@ -43,15 +43,6 @@ class TaskGridContainer extends StatelessWidget {
 
   final bool useAnimatedLoading;
 
-  @visibleForTesting
-  static const String errorFetchCommitStatus =
-      'An error occurred fetching commit statuses';
-  @visibleForTesting
-  static const String errorFetchTreeStatus =
-      'An error occurred fetching tree build status';
-  @visibleForTesting
-  static const Duration errorSnackbarDuration = Duration(seconds: 8);
-
   @override
   Widget build(BuildContext context) {
     final buildState = Provider.of<BuildState>(context);
@@ -236,7 +227,6 @@ class _TaskGridState extends State<TaskGrid> {
         .toList();
     // 2: WALK ALL TASKS
     final scores = <QualifiedTask, double>{};
-    final taskLookupMap = <QualifiedTask, Task>{};
 
     var commitCount = 0;
     for (final status in filteredStatuses) {
@@ -246,7 +236,6 @@ class _TaskGridState extends State<TaskGrid> {
         if (!filter.matchesTask(qualifiedTask)) {
           continue;
         }
-        taskLookupMap[qualifiedTask] = task;
         if (commitCount <= 25) {
           var weightStatus = task.status.value;
           if (isTaskFromDartInternalBuilder(builderName: task.builderName)) {
