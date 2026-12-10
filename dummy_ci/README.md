@@ -69,3 +69,68 @@ gcloud run deploy dummy-ci \
   --service-account dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com \
   --allow-unauthenticated
 ```
+
+## Cloud KMS Provisioning & Key Rotation
+
+`dummy_ci` signs outbound callback JWTs and publishes its Ed25519 JWKS from a Google Cloud KMS `EC_SIGN_ED25519` asymmetric signing key so private key material never leaves Cloud KMS.
+
+### 1. Create the Key Ring, CryptoKey, and Initial Version
+
+```bash
+gcloud kms keyrings create dummy-ci-jwks \
+  --location=global \
+  --project=flutter-dashboard-dev
+
+gcloud kms keys create dummy-ci \
+  --keyring=dummy-ci-jwks \
+  --location=global \
+  --project=flutter-dashboard-dev \
+  --purpose=asymmetric-signing \
+  --default-algorithm=ec-sign-ed25519 \
+  --protection-level=software
+
+# Inspect the initial public key:
+gcloud kms keys versions get-public-key 1 \
+  --key=dummy-ci \
+  --keyring=dummy-ci-jwks \
+  --location=global \
+  --project=flutter-dashboard-dev
+```
+
+### 2. Grant IAM Roles to the Cloud Run Service Account
+
+```bash
+gcloud kms keys add-iam-policy-binding dummy-ci \
+  --keyring=dummy-ci-jwks \
+  --location=global \
+  --project=flutter-dashboard-dev \
+  --member="serviceAccount:dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com" \
+  --role="roles/cloudkms.viewer"
+
+gcloud kms keys add-iam-policy-binding dummy-ci \
+  --keyring=dummy-ci-jwks \
+  --location=global \
+  --project=flutter-dashboard-dev \
+  --member="serviceAccount:dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com" \
+  --role="roles/cloudkms.signerVerifier"
+```
+
+### 3. Zero-Downtime Key Rotation
+
+1. Create a new enabled Ed25519 key version (`dummy_ci` automatically signs with the highest numeric enabled version and publishes all enabled versions):
+   ```bash
+   gcloud kms keys versions create \
+     --key=dummy-ci \
+     --keyring=dummy-ci-jwks \
+     --location=global \
+     --project=flutter-dashboard-dev
+   ```
+2. Wait at least the JWKS cache TTL plus outbound JWT TTL (10+ minutes) so Cocoon caches the new key and in-flight callbacks finish.
+3. Disable the old version:
+   ```bash
+   gcloud kms keys versions disable <OLD_VERSION> \
+     --key=dummy-ci \
+     --keyring=dummy-ci-jwks \
+     --location=global \
+     --project=flutter-dashboard-dev
+   ```
