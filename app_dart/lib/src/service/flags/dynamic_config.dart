@@ -35,12 +35,18 @@ part 'dynamic_config.g.dart';
 @immutable
 final class DynamicConfig {
   /// Default configuration for flags.
-  static const defaultInstance = DynamicConfig._(
+  static final defaultInstance = DynamicConfig._(
     backfillerCommitLimit: 50,
+    ciEnabledRepos: const <String>[
+      'flutter/cocoon',
+      'flutter/flutter',
+      'flutter/packages',
+    ],
     ciYaml: CiYamlFlags.defaultInstance,
     contentAwareHashing: ContentAwareHashing.defaultInstance,
     closeMqGuardAfterPresubmit: false,
     enableGeminiLogAnalysis: false,
+    githubAppInstallations: const <String, int>{},
     resetFailedCheckRun: ResetFailedCheckRun.defaultInstance,
     orderedPresubmit: OrderedPresubmit.defaultInstance,
     dynamicTestSuppression: false,
@@ -54,6 +60,18 @@ final class DynamicConfig {
   /// are idle, we hope to scan as many commit rows as possible.
   @JsonKey()
   final int backfillerCommitLimit;
+
+  /// GitHub repository slugs (`owner/name`) enabled for Flutter CI.
+  @JsonKey()
+  final List<String> ciEnabledRepos;
+
+  /// Precomputed unmodifiable [RepositorySlug] set for [ciEnabledRepos].
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  final Set<RepositorySlug> ciEnabledRepoSlugs;
+
+  /// GitHub App installation IDs keyed by `owner/name` slug.
+  @JsonKey()
+  final Map<String, int> githubAppInstallations;
 
   /// Flags associated with content-aware hashing.
   @JsonKey()
@@ -92,28 +110,34 @@ final class DynamicConfig {
   @JsonKey()
   final WantLgtmFlags wantLgtm;
 
-  const DynamicConfig._({
+  DynamicConfig._({
     required this.backfillerCommitLimit,
+    required this.ciEnabledRepos,
     required this.ciYaml,
     required this.contentAwareHashing,
     required this.closeMqGuardAfterPresubmit,
     required this.enableGeminiLogAnalysis,
+    required this.githubAppInstallations,
     required this.resetFailedCheckRun,
     required this.orderedPresubmit,
     required this.dynamicTestSuppression,
     required this.geminiModel,
     required this.wantLgtm,
-  });
+  }) : ciEnabledRepoSlugs = Set<RepositorySlug>.unmodifiable(
+         ciEnabledRepos.map(RepositorySlug.full),
+       );
 
   /// Creates [DynamicConfig] flags from a [json] object.
   ///
   /// Any omitted fields default to the values in [defaultInstance].
   factory DynamicConfig({
     int? backfillerCommitLimit,
+    List<String>? ciEnabledRepos,
     CiYamlFlags? ciYaml,
     ContentAwareHashing? contentAwareHashing,
     bool? closeMqGuardAfterPresubmit,
     bool? enableGeminiLogAnalysis,
+    Map<String, int>? githubAppInstallations,
     ResetFailedCheckRun? resetFailedCheckRun,
     OrderedPresubmit? orderedPresubmit,
     bool? dynamicTestSuppression,
@@ -123,6 +147,7 @@ final class DynamicConfig {
     return DynamicConfig._(
       backfillerCommitLimit:
           backfillerCommitLimit ?? defaultInstance.backfillerCommitLimit,
+      ciEnabledRepos: ciEnabledRepos ?? defaultInstance.ciEnabledRepos,
       ciYaml: ciYaml ?? defaultInstance.ciYaml,
       contentAwareHashing:
           contentAwareHashing ?? defaultInstance.contentAwareHashing,
@@ -131,6 +156,8 @@ final class DynamicConfig {
           defaultInstance.closeMqGuardAfterPresubmit,
       enableGeminiLogAnalysis:
           enableGeminiLogAnalysis ?? defaultInstance.enableGeminiLogAnalysis,
+      githubAppInstallations:
+          githubAppInstallations ?? defaultInstance.githubAppInstallations,
       resetFailedCheckRun:
           resetFailedCheckRun ?? defaultInstance.resetFailedCheckRun,
       orderedPresubmit: orderedPresubmit ?? defaultInstance.orderedPresubmit,
