@@ -2195,9 +2195,19 @@ targets:
       test(
         'triggers all presubmit targets on release branch pull request',
         () async {
+          // README.md does not match the runIf of 'Linux runIf'.
+          getFilesChanged.cannedFiles = ['README.md'];
           final releasePullRequest = generatePullRequest(
             branch: 'flutter-1.24-candidate.1',
           );
+          final targets = await scheduler.getPresubmitTargets(
+            releasePullRequest,
+          );
+          expect(targets.map((Target target) => target.name).toList(), [
+            'Linux A',
+            'Linux runIf',
+          ]);
+
           await scheduler.triggerPresubmitTargets(
             pullRequest: releasePullRequest,
           );
