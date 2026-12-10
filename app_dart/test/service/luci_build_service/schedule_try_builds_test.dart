@@ -19,11 +19,11 @@ import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:cocoon_service/src/service/flags/ordered_presubmit_flags.dart';
 import 'package:cocoon_service/src/service/flags/reset_failed_check_run.dart';
+import 'package:cocoon_service/src/service/github_checks_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service/build_tags.dart';
 import 'package:cocoon_service/src/service/luci_build_service/engine_artifacts.dart';
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
-import 'package:cocoon_service/src/service/scheduler.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:github/github.dart';
 import 'package:mockito/mockito.dart';
@@ -719,7 +719,7 @@ void main() {
             Config.kPresubmitCheckName,
             output: const CheckRunOutput(
               title: Config.kPresubmitCheckName,
-              summary: Scheduler.kPresubmitCheckDescription,
+              summary: GithubChecksService.kPresubmitCheckDescription,
             ),
             status: CheckRunStatus.inProgress,
             detailsUrl: checkRunGuard.detailsUrl,

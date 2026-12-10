@@ -15,7 +15,7 @@ final class FakeSecretManager extends SecretManager {
     _secrets[name] = Uint8List.fromList(value);
   }
 
-  /// Adds (or replace an existing) secrets as a UTF-16 string.
+  /// Adds (or replaces an existing) secret as a UTF-16 string.
   void putString(String name, String value) {
     putBytes(name, value.codeUnits);
   }

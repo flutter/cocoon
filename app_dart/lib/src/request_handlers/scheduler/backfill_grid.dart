@@ -72,7 +72,7 @@ final class BackfillGrid {
   final Map<String, List<TaskRef>> _tasksByName;
   final Map<String, Target> _targetsByName;
 
-  /// Returns the cooresponding commit for the given [task].
+  /// Returns the corresponding commit for the given [task].
   CommitRef getCommit(TaskRef task) {
     final commit = _commitsBySha[task.commitSha];
     if (commit == null) {

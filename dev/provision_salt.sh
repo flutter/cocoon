@@ -10,7 +10,7 @@ MINION_PLIST_PATH=/Library/LaunchDaemons/com.saltstack.salt.minion.plist
 LINUX_SALT_CLIENT_PATH="$HOME/salt-client"
 # NOTE: https://github.com/flutter/flutter/issues/142627#issuecomment-1919922724
 # before increasing this
-SALT_VERSION='3006.9'
+SALT_VERSION='3006.10'
 
 # Installs salt minion.
 # Pins the version to $SALT_VERSION to be compatible with Fuchsia salt master.

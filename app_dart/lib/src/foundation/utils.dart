@@ -260,7 +260,7 @@ List<String> validateOwnership(
   return noOwnerBuilders;
 }
 
-/// Utility to class to wrap related objects in.
+/// Utility class to wrap related objects in.
 class Tuple<S, T, U> {
   const Tuple(this.first, this.second, this.third);
 

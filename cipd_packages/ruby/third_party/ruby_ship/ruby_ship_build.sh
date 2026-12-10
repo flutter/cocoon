@@ -242,7 +242,7 @@ $DIR/../build/bin/gem cleanup bundler
 $DIR/../build/bin/gem install -f bundler
 remove_dylib_signatures "$DIR/../build/bin/darwin_ruby/dylibs"
 
-# Install cococoapods
+# Install cocoapods
 $DIR/../build/bin/gem install activesupport -v 7.0.8 # Pin this dep version.
 $DIR/../build/bin/gem install cocoapods -v $COCOAPODS_VERSION
 remove_dylib_signatures "$DIR/../build/bin/darwin_ruby/dylibs"

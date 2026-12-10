@@ -36,7 +36,7 @@ Set<RepositorySlug> kNeedsTests = <RepositorySlug>{
   Config.packagesSlug,
 };
 
-// Extentions for files that use // for single line comments.
+// Extensions for files that use // for single line comments.
 const Set<String> knownCommentCodeExtensions = <String>{
   'cc',
   'cpp',
@@ -757,7 +757,7 @@ class PullRequestManager {
     return linesAdded > 0 || linesDeleted != linesTotal;
   }
 
-  // Runs automated test checks for both flutter/packages.
+  // Runs automated test checks for flutter/packages.
   Future<bool> _applyPackageTestChecks(
     GitHub gitHubClient,
     PullRequest pr,
@@ -897,7 +897,7 @@ class PullRequestManager {
     final linesAdded = file.additionsCount;
     final linesDeleted = file.deletionsCount;
     final patch = file.patch;
-    // If information is missing, err or the side of assuming it's a non-comment
+    // If information is missing, err on the side of assuming it's a non-comment
     // change.
     if (linesAdded == null || linesDeleted == null || patch == null) {
       return false;

@@ -6,10 +6,22 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:google_cloud_shelf/google_cloud_shelf.dart';
+import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
+
+import 'auth/cocoon_jwt_verifier.dart';
+import 'auth/jwks_client.dart';
+import 'config/dummy_ci_config.dart';
+import 'handlers/jwks_handler.dart';
+import 'handlers/logs_handler.dart';
+import 'handlers/status_handler.dart';
+import 'handlers/webhook_handler.dart';
+import 'service/cloud_kms_service.dart';
+import 'service/task_scheduler.dart';
+import 'service/task_store.dart';
 
 /// Minimal blank HTML document served at `GET /`.
 @visibleForTesting
@@ -18,13 +30,53 @@ const String kBlankRootHtml =
     '<title>Dummy CI</title></head><body></body></html>';
 
 /// Creates the root Shelf [Handler] for the `dummy_ci` Cloud Run service.
-Handler createDummyCiHandler({String? projectId}) {
+///
+/// Pass [loggingProjectId] only when running on GCP to enable structured Cloud
+/// Logging JSON output with trace correlation; leave `null` for local text
+/// logging.
+Handler createDummyCiHandler({
+  required DummyCiConfig config,
+  required CloudKmsService cloudKms,
+  required TaskStore taskStore,
+  required TaskScheduler taskScheduler,
+  required http.Client httpClient,
+  String? loggingProjectId,
+}) {
+  final jwtVerifier = CocoonJwtVerifier(
+    jwksClient: JwksClient(
+      jwksUri: Uri.parse(config.cocoonJwksUrl),
+      httpClient: httpClient,
+      cacheTtl: config.jwksCacheTtl,
+      refreshCooldown: config.jwksRefreshCooldown,
+    ),
+    expectedIssuer: config.cocoonIssuer,
+    clockSkew: config.jwtClockSkew,
+  );
+
+  final jwksHandler = JwksHandler(config: config, cloudKms: cloudKms);
+  final webhookHandler = WebhookHandler(
+    config: config,
+    jwtVerifier: jwtVerifier,
+    taskStore: taskStore,
+    taskScheduler: taskScheduler,
+  );
+  final statusHandler = StatusHandler(
+    config: config,
+    jwtVerifier: jwtVerifier,
+    taskStore: taskStore,
+  );
+  final logsHandler = LogsHandler(taskStore: taskStore);
+
   final router = Router()
     ..get('/', _handleRoot)
-    ..get('/healthz', _handleHealthz);
+    ..get('/healthz', _handleHealthz)
+    ..get('/api/v1/jwks', jwksHandler.call)
+    ..post('/webhook', webhookHandler.call)
+    ..get('/status', statusHandler.call)
+    ..get('/logs/<uid>/<testName>', logsHandler.call);
 
   return const Pipeline()
-      .addMiddleware(createLoggingMiddleware(projectId: projectId))
+      .addMiddleware(createLoggingMiddleware(projectId: loggingProjectId))
       .addHandler(router.call);
 }
 

@@ -76,9 +76,9 @@ class FileCodesignVisitor {
   final Duration notarizationTimerDuration;
   final RetryOptions retryOptions;
 
-  // 'Apple developer account email used for authentication with notary service.'
+  // Apple developer account email used for authentication with notary service.
   late String codesignAppstoreId;
-  // Unique password of the apple developer account.'
+  // Unique password of the Apple developer account.
   late String appSpecificPassword;
   // Team-id is used by notary service for xcode version 13+.
   late String codesignTeamId;
