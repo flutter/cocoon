@@ -546,8 +546,6 @@ class Scheduler {
     return ciValidationCheckRun;
   }
 
-  static Duration debugCheckPretendDelay = const Duration(minutes: 1);
-
   Future<void> handleMergeGroupEvent({
     required cocoon_checks.MergeGroupEvent mergeGroupEvent,
   }) async {
@@ -556,7 +554,7 @@ class Scheduler {
     final isFusion = slug == Config.flutterSlug;
 
     final logCrumb =
-        'triggerTargetsForMergeGroup($slug, $headSha, ${isFusion ? 'real' : 'simulated'})';
+        'handleMergeGroupEvent($slug, $headSha, ${isFusion ? 'real' : 'simulated'})';
 
     if (isFusion) {
       // Temporarily trigger content-aware-hash for merge groups.

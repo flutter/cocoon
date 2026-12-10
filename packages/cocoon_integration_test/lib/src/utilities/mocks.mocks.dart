@@ -2694,19 +2694,6 @@ class MockGithubService extends _i1.Mock implements _i9.GithubService {
           as _i13.Future<bool>);
 
   @override
-  _i13.Future<_i7.User> getUserByAccountId(String? accountId) =>
-      (super.noSuchMethod(
-            Invocation.method(#getUserByAccountId, [accountId]),
-            returnValue: _i13.Future<_i7.User>.value(
-              _FakeUser_24(
-                this,
-                Invocation.method(#getUserByAccountId, [accountId]),
-              ),
-            ),
-          )
-          as _i13.Future<_i7.User>);
-
-  @override
   _i13.Future<bool> hasUserWritePermissions(
     _i7.RepositorySlug? slug,
     String? user,

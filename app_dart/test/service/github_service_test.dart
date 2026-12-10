@@ -112,17 +112,6 @@ void main() {
     );
   });
 
-  test('getUserByAccountId calls github users.getUser', () async {
-    final mockGitHub = MockGitHub();
-    final mockUsersService = MockUsersService();
-    when(mockGitHub.users).thenReturn(mockUsersService);
-    const accountId = 'some-account-id';
-    when(mockUsersService.getUser(accountId)).thenAnswer((_) async => User());
-    githubService = GithubService(mockGitHub);
-    await githubService.getUserByAccountId(accountId);
-    verify(mockUsersService.getUser(accountId)).called(1);
-  });
-
   test(
     'hasUserWritePermissions is true when user have write permissions',
     () async {
