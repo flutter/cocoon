@@ -134,7 +134,7 @@ void main() {
       configureView(tester.view);
       await tester.pumpWidget(const FakeInserter(child: MyApp()));
 
-      void test({required bool isHome}) {
+      void test() {
         final build =
             tester.widget(
                   find.ancestor(
@@ -143,7 +143,7 @@ void main() {
                   ),
                 )
                 as ListTile;
-        expect(build.selected, !isHome);
+        expect(build.selected, isTrue);
       }
 
       await tester.tap(find.byIcon(Icons.menu));
@@ -151,7 +151,7 @@ void main() {
       await tester.pump(
         const Duration(seconds: 1),
       ); // end animation of drawer opening
-      test(isHome: false);
+      test();
 
       await tester.tap(find.text('Build'));
       await tester.pump(); // drawer closes and new page arrives
@@ -162,7 +162,7 @@ void main() {
       await tester.pump(
         const Duration(seconds: 1),
       ); // end animation of drawer opening
-      test(isHome: false);
+      test();
     });
   });
 }

@@ -112,7 +112,7 @@ void main() {
     });
 
     testWidgets(
-      'opens expected luci log url for when there are multiple tasks',
+      'opens expected luci log url for when there are multiple attempts',
       (WidgetTester tester) async {
         final urlLauncher = FakeUrlLauncher();
         UrlLauncherPlatform.instance = urlLauncher;

@@ -23,7 +23,7 @@ void main() {
       service = AppEngineCocoonService(client: client);
     });
 
-    test('returns empty list when no checks exist', () async {
+    test('returns 404 error when no checks exist', () async {
       final response = await service.fetchPresubmitJobDetails(
         checkRunId: 123,
         jobName: 'linux_android',

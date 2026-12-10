@@ -42,7 +42,7 @@ void main() {
 
   void configureView(TestFlutterView view) {
     // device pixel ratio of 1.0 works well on web app and emulator
-    // If not set, flutter test uses a Pixel 4 device pixel ratio of roughly 2.75, which doesn't quite work
+    // If not set, flutter test uses a device pixel ratio of 3.0, which doesn't quite work
     // I am using the default settings of Pixel 4 in this test, as referenced in the link below
     // https://android.googlesource.com/platform/external/qemu/+/b5b78438ae9ff3b90aafdab0f4f25585affc22fb/android/avd/hardware-properties.ini
     view.devicePixelRatio = 1.0;
@@ -749,7 +749,7 @@ void main() {
     );
   });
 
-  group('schedulePostsubmitsForCommit', () {
+  group('Run all tasks button', () {
     final commit = generateCommitForTest(
       author: 'foo@bar.com',
       sha: 'abcdefghijkl1234567890',
@@ -757,13 +757,13 @@ void main() {
 
     late MockCocoonService cocoonService;
     late FakeBuildState buildState;
-    late bool isAuthenticatd;
+    late bool isAuthenticated;
 
     setUp(() {
       cocoonService = MockCocoonService();
       throwOnMissingStub(cocoonService);
 
-      when(fakeAuthService.isAuthenticated).thenAnswer((_) => isAuthenticatd);
+      when(fakeAuthService.isAuthenticated).thenAnswer((_) => isAuthenticated);
       when(fakeAuthService.idToken).thenAnswer((_) async => '1234567890');
 
       buildState = FakeBuildState(
@@ -784,7 +784,7 @@ void main() {
     });
 
     testWidgets('is disabled if signed out', (WidgetTester tester) async {
-      isAuthenticatd = false;
+      isAuthenticated = false;
       configureView(tester.view);
 
       await tester.pumpWidget(
@@ -819,7 +819,7 @@ void main() {
     testWidgets('is disabled on flutter/flutter master', (
       WidgetTester tester,
     ) async {
-      isAuthenticatd = true;
+      isAuthenticated = true;
       configureView(tester.view);
 
       await tester.pumpWidget(
@@ -851,7 +851,7 @@ void main() {
     testWidgets('is disabled on flutter/cocoon non-master', (
       WidgetTester tester,
     ) async {
-      isAuthenticatd = true;
+      isAuthenticated = true;
       configureView(tester.view);
 
       await tester.pumpWidget(
@@ -886,7 +886,7 @@ void main() {
     testWidgets('is enabled if signed in, on flutter/flutter, on non-master', (
       WidgetTester tester,
     ) async {
-      isAuthenticatd = true;
+      isAuthenticated = true;
       configureView(tester.view);
 
       await tester.pumpWidget(
@@ -924,6 +924,7 @@ void main() {
       final tooltip = tester.firstWidget<Tooltip>(
         find.byKey(const ValueKey('schedulePostsubmit')),
       );
+      expect(tooltip.message, contains('must be manually scheduled'));
       await tester.tap(find.byWidget(tooltip.child!));
     });
   });
