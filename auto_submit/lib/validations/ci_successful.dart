@@ -15,7 +15,7 @@ import 'validation.dart';
 class CiSuccessful extends Validation {
   /// The status checks that are not related to changes in this PR.
   static const Set<String> notInAuthorsControl = <String>{
-    'tree-status', // flutter/engine repo
+    'tree-status', // flutter/flutter and flutter/packages repos
     'submit-queue', // packages repo
   };
 
