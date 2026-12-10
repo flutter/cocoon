@@ -583,7 +583,7 @@ void main() {
       tester.message = generateGithubWebhookMessage(
         action: 'opened',
         number: issueNumber,
-        baseRef: 'master',
+        baseRef: 'dev',
         slug: RepositorySlug.full('flutter/engine'),
       );
 
@@ -606,16 +606,12 @@ void main() {
       expect(tester.post(webhook), throwsA(isA<InternalServerError>()));
 
       verifyNever(
-        pullRequestsService.edit(
-          Config.flutterSlug,
-          issueNumber,
-          base: kDefaultBranchName,
-        ),
+        pullRequestsService.edit(any, issueNumber, base: kDefaultBranchName),
       );
 
       verifyNever(
         issuesService.createComment(
-          Config.flutterSlug,
+          any,
           issueNumber,
           argThat(contains('-> master')),
         ),
