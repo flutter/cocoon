@@ -75,18 +75,16 @@ final class UpdateDiscordStatus extends GetBuildStatus {
 
     final diff = latest.diffContents(previous);
 
-    // Determine how much time has gone by since the last green, if applicable.
-    final Duration? durationSinceGreen;
-    if (latest.status != BuildStatus.success) {
-      durationSinceGreen = null;
-    } else if (previous.status == BuildStatus.failure) {
-      assert(latest.status == BuildStatus.success);
-      durationSinceGreen = latest.createdOn.difference(previous.createdOn);
-    } else if (await BuildStatusSnapshot.getLatestPassing(_firestore)
-        case final previousGreen?) {
-      durationSinceGreen = latest.createdOn.difference(previousGreen.createdOn);
+    // Find the snapshot that turned the tree red, if it just became green.
+    final BuildStatusSnapshot? firstFailing;
+    if (latest.status == BuildStatus.success &&
+        previous.status == BuildStatus.failure) {
+      firstFailing =
+          await BuildStatusSnapshot.getFirstFailingSinceLatestPassing(
+            _firestore,
+          );
     } else {
-      durationSinceGreen = null;
+      firstFailing = null;
     }
 
     // Record the new status.
@@ -109,8 +107,8 @@ final class UpdateDiscordStatus extends GetBuildStatus {
       message.writeln('still :red_circle:!');
     }
 
-    if (durationSinceGreen != null) {
-      final duration = latest.createdOn.difference(previous.createdOn);
+    if (firstFailing != null) {
+      final duration = latest.createdOn.difference(firstFailing.createdOn);
       message.writeln('It took ${duration.inMinutes} minutes to become green');
     }
 
