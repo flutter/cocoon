@@ -6,8 +6,6 @@
 /// @docImport 'dynamic_config_updater.dart';
 library;
 
-import 'dart:collection';
-
 import 'package:github/github.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:meta/meta.dart';
@@ -125,8 +123,8 @@ final class DynamicConfig {
     required this.dynamicTestSuppression,
     required this.geminiModel,
     required this.wantLgtm,
-  }) : ciEnabledRepoSlugs = UnmodifiableSetView<RepositorySlug>(
-         ciEnabledRepos.map(RepositorySlug.full).toSet(),
+  }) : ciEnabledRepoSlugs = Set<RepositorySlug>.unmodifiable(
+         ciEnabledRepos.map(RepositorySlug.full),
        );
 
   /// Creates [DynamicConfig] flags from a [json] object.
