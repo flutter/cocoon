@@ -260,6 +260,55 @@ void main() {
     },
   );
 
+  test(
+    'PresubmitState fetchIfNeeded does not refetch available shas if pr is unchanged',
+    () async {
+      presubmitState.pr = '123';
+      presubmitState.sha = 'sha1';
+      await presubmitState.fetchIfNeeded();
+      clearInteractions(mockCocoonService);
+
+      await presubmitState.fetchIfNeeded();
+
+      verifyNever(
+        mockCocoonService.fetchPresubmitGuardSummaries(
+          repo: anyNamed('repo'),
+          pr: anyNamed('pr'),
+        ),
+      );
+    },
+  );
+
+  test(
+    'PresubmitState fetchIfNeeded fetches available shas for pr learned from guard status',
+    () async {
+      const guardResponse = PresubmitGuardResponse(
+        prNum: 123,
+        author: 'dash',
+        guardStatus: GuardStatus.succeeded,
+        checkRunId: 456,
+        stages: [],
+      );
+      when(
+        mockCocoonService.fetchPresubmitGuard(sha: 'sha1', repo: 'flutter'),
+      ).thenAnswer(
+        (_) async =>
+            const CocoonResponse<PresubmitGuardResponse>.data(guardResponse),
+      );
+
+      presubmitState.sha = 'sha1';
+      await presubmitState.fetchIfNeeded();
+
+      expect(presubmitState.pr, '123');
+      verify(
+        mockCocoonService.fetchPresubmitGuardSummaries(
+          pr: '123',
+          repo: 'flutter',
+        ),
+      ).called(1);
+    },
+  );
+
   test('PresubmitState refresh timer management', () async {
     presubmitState.addListener(() {}); // Trigger timer start
     expect(presubmitState.refreshTimer, isNotNull);

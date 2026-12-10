@@ -544,7 +544,7 @@ class PresubmitState extends ChangeNotifier {
       await fetchGuardStatus();
     }
     // We got pr during fetchGuardStatus, so we need to fetch available SHAs.
-    if (!prFetched && pr != null) {
+    if (!prFetched && pr != null && _lastFetchedPr != pr) {
       await fetchAvailableShas();
     }
   }
