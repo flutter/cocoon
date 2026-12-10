@@ -108,6 +108,7 @@ final class FakeTaskStore implements TaskStore {
     final updated = existing.copyWith(
       status: status,
       message: message,
+      clearMessage: message == null,
       details: details,
       completedAt: completedAt.toUtc(),
       updatedAt: updatedAt.toUtc(),

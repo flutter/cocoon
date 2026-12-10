@@ -78,44 +78,6 @@ void main() {
       );
     });
 
-    test('selectLatestKeyVersionName compares version IDs numerically', () {
-      expect(
-        CloudKmsService.selectLatestKeyVersionName(<String>[
-          version2,
-          version10,
-          version1,
-          version3,
-        ]),
-        version10,
-      );
-      expect(
-        CloudKmsService.selectLatestKeyVersionName(<String>[version2]),
-        version2,
-      );
-      expect(
-        () => CloudKmsService.selectLatestKeyVersionName(const <String>[]),
-        throwsStateErrorContaining('No enabled'),
-      );
-      expect(
-        () => CloudKmsService.selectLatestKeyVersionName(<String>[
-          '$cryptoKeyName/cryptoKeyVersions/abc',
-        ]),
-        throwsFormatExceptionContaining('Invalid Cloud KMS CryptoKeyVersion'),
-      );
-      expect(
-        () => CloudKmsService.selectLatestKeyVersionName(<String>[
-          '$cryptoKeyName/cryptoKeyVersions/999999999999999999999999999999',
-        ]),
-        throwsFormatExceptionContaining('expected positive integer'),
-      );
-      expect(
-        () => CloudKmsService.selectLatestKeyVersionName(<String>[
-          'invalid/version',
-        ]),
-        throwsFormatExceptionContaining('Invalid Cloud KMS CryptoKeyVersion'),
-      );
-    });
-
     test('selectOldestKeyVersionName compares version IDs numerically', () {
       expect(
         CloudKmsService.selectOldestKeyVersionName(<String>[
@@ -134,8 +96,24 @@ void main() {
         version2,
       );
       expect(
+        CloudKmsService.selectOldestKeyVersionName(<String>[version2]),
+        version2,
+      );
+      expect(
         () => CloudKmsService.selectOldestKeyVersionName(const <String>[]),
         throwsStateErrorContaining('No enabled'),
+      );
+      expect(
+        () => CloudKmsService.selectOldestKeyVersionName(<String>[
+          '$cryptoKeyName/cryptoKeyVersions/abc',
+        ]),
+        throwsFormatExceptionContaining('Invalid Cloud KMS CryptoKeyVersion'),
+      );
+      expect(
+        () => CloudKmsService.selectOldestKeyVersionName(<String>[
+          '$cryptoKeyName/cryptoKeyVersions/999999999999999999999999999999',
+        ]),
+        throwsFormatExceptionContaining('expected positive integer'),
       );
       expect(
         () => CloudKmsService.selectOldestKeyVersionName(<String>[

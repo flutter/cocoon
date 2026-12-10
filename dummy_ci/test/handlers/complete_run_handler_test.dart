@@ -454,23 +454,36 @@ void main() {
       },
     );
 
-    test(
-      'returns 200 and marks callback_delivered on permanent 409/4xx rejection',
-      () async {
-        seedInProgressTask('task-409');
-        callbackStatusCode = 409;
-        final handler = buildHandler();
+    test('returns 200 delivered on 409 Conflict and permanent_failure on 4xx '
+        'rejection', () async {
+      seedInProgressTask('task-409');
+      callbackStatusCode = 409;
+      final handler = buildHandler();
 
-        final response = await handler(
-          makeRequest(<String, String>{'uid': 'task-409'}),
-        );
-        expect(response.statusCode, HttpStatus.ok);
+      final conflictResp = await handler(
+        makeRequest(<String, String>{'uid': 'task-409'}),
+      );
+      expect(conflictResp.statusCode, HttpStatus.ok);
+      final conflictJson =
+          jsonDecode(await conflictResp.readAsString()) as Map<String, Object?>;
+      expect(conflictJson['status'], 'delivered');
+      expect((await taskStore.get('task-409'))!.callbackDelivered, isTrue);
 
-        final stored = await taskStore.get('task-409');
-        expect(stored!.status.isTerminal, isTrue);
-        expect(stored.callbackDelivered, isTrue);
-      },
-    );
+      seedInProgressTask('task-400');
+      callbackStatusCode = 400;
+      final rejectedResp = await handler(
+        makeRequest(<String, String>{'uid': 'task-400'}),
+      );
+      expect(rejectedResp.statusCode, HttpStatus.ok);
+      final rejectedJson =
+          jsonDecode(await rejectedResp.readAsString()) as Map<String, Object?>;
+      expect(rejectedJson['status'], 'permanent_failure');
+      expect(rejectedJson['http_status'], 400);
+
+      final stored = await taskStore.get('task-400');
+      expect(stored!.status.isTerminal, isTrue);
+      expect(stored.callbackDelivered, isTrue);
+    });
 
     test('returns 503 when markCallbackDelivered fails after delivered or '
         'permanent failure', () async {
@@ -510,8 +523,8 @@ void main() {
       );
       expect(deliveredDbFail.statusCode, HttpStatus.serviceUnavailable);
 
-      // Permanent failure (409) followed by DB error -> 503 retryable.
-      callbackStatusCode = 409;
+      // Permanent failure (400) followed by DB error -> 503 retryable.
+      callbackStatusCode = 400;
       final permanentDbFail = await handler(
         makeRequest(<String, String>{'uid': 'task-db-fail'}),
       );

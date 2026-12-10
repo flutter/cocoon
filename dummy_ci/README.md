@@ -129,7 +129,7 @@ gcloud kms keys add-iam-policy-binding dummy-ci \
      --project=flutter-dashboard-dev
    ```
 2. Wait at least 10 minutes (per RFC 610.0002 §9.3) so `/api/v1/jwks` and Cocoon cache the new public key before any callbacks are signed with it.
-3. Disable the old version (`dummy_ci` invalidates its cached signing key on KMS sign failure and immediately cuts over to the next oldest enabled version):
+3. During a quiet window (or after in-flight callbacks signed with `<OLD_VERSION>` finish), disable the old version (`dummy_ci` invalidates its cached signing key on KMS sign failure and immediately cuts over to the next oldest enabled version). Note that `/api/v1/jwks` publishes only `ENABLED` KMS versions, so disabling `<OLD_VERSION>` drops it on cold instances and cache refreshes rather than keeping it published for the 10-minute post-retirement grace window in RFC 610.0002 §9.3:
    ```bash
    gcloud kms keys versions disable <OLD_VERSION> \
      --key=dummy-ci \

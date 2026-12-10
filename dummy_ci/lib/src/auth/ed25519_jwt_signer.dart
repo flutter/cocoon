@@ -42,6 +42,8 @@ final class Ed25519JwtSigner {
   final String cryptoKeyName;
 
   late final TtlValue<_ResolvedSigningKey> _signingKeyCache;
+  Future<_ResolvedSigningKey>? _inFlightRotationRefresh;
+  String? _refreshingFailedVersion;
 
   /// Signs an outbound Pluggable CI callback JWT for terminal [task]
   /// (RFC 610.0002 §§ 4.2, 8.1.2).
@@ -103,10 +105,9 @@ final class Ed25519JwtSigner {
     } on FormatException {
       rethrow;
     } catch (error, stackTrace) {
-      _signingKeyCache.invalidate();
       final _ResolvedSigningKey refreshed;
       try {
-        refreshed = await _signingKeyCache.getOrLoad(forceRefresh: true);
+        refreshed = await _refreshAfterSignFailure(resolved.versionName);
       } catch (_) {
         Error.throwWithStackTrace(error, stackTrace);
       }
@@ -115,6 +116,29 @@ final class Ed25519JwtSigner {
       }
       return _signWithKey(refreshed, encodedPayload);
     }
+  }
+
+  Future<_ResolvedSigningKey> _refreshAfterSignFailure(
+    String failedVersionName,
+  ) {
+    final current = _signingKeyCache.peek;
+    if (current != null && current.versionName != failedVersionName) {
+      return Future<_ResolvedSigningKey>.value(current);
+    }
+    final inFlight = _inFlightRotationRefresh;
+    if (inFlight != null && _refreshingFailedVersion == failedVersionName) {
+      return inFlight;
+    }
+    _signingKeyCache.invalidate();
+    _refreshingFailedVersion = failedVersionName;
+    late final Future<_ResolvedSigningKey> refresh;
+    refresh = _signingKeyCache.getOrLoad(forceRefresh: true).whenComplete(() {
+      if (identical(_inFlightRotationRefresh, refresh)) {
+        _inFlightRotationRefresh = null;
+        _refreshingFailedVersion = null;
+      }
+    });
+    return _inFlightRotationRefresh = refresh;
   }
 
   Future<String> _signWithKey(

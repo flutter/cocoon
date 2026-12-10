@@ -61,26 +61,34 @@ final class GoogleOidcVerifier implements OidcVerifier {
     Duration cacheTtl = const Duration(seconds: 300),
     Duration refreshCooldown = const Duration(seconds: 30),
     this.clockSkew = const Duration(seconds: 60),
-  }) : _verifier = JwksJwtVerifier<OidcVerificationException>(
-         jwksClient: _resolveJwksClient(
-           jwksClient: jwksClient,
-           certsUri: certsUri,
-           httpClient: httpClient,
-           cacheTtl: cacheTtl,
-           refreshCooldown: refreshCooldown,
-         ),
-         algorithm: 'RS256',
-         tokenLabel: 'OIDC',
-         requireTypHeader: false,
-         validateKey: _validateRsaKey,
-         createException: OidcVerificationException.new,
-         clockSkew: clockSkew,
-       );
+  }) {
+    final effectiveJwksClient = _resolveJwksClient(
+      jwksClient: jwksClient,
+      certsUri: certsUri,
+      httpClient: httpClient,
+      cacheTtl: cacheTtl,
+      refreshCooldown: refreshCooldown,
+    );
+    _ownedJwksClient = jwksClient == null ? effectiveJwksClient : null;
+    _verifier = JwksJwtVerifier<OidcVerificationException>(
+      jwksClient: effectiveJwksClient,
+      algorithm: 'RS256',
+      tokenLabel: 'OIDC',
+      requireTypHeader: false,
+      validateKey: _validateRsaKey,
+      createException: OidcVerificationException.new,
+      clockSkew: clockSkew,
+    );
+  }
 
-  final JwksJwtVerifier<OidcVerificationException> _verifier;
+  late final JwksJwtVerifier<OidcVerificationException> _verifier;
+  late final JwksClient? _ownedJwksClient;
 
   /// Allowed clock skew for `exp`, `iat`, and `nbf` checks.
   final Duration clockSkew;
+
+  /// Releases any HTTP resources owned by this verifier.
+  void close() => _ownedJwksClient?.close();
 
   @override
   Future<Map<String, Object?>> verify(

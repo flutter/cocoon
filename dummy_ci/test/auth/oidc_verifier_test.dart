@@ -356,26 +356,102 @@ void main() {
       });
     });
 
-    test('rejects conflicting jwksClient with certsUri or httpClient', () {
-      final injected = JwksClient(
-        jwksUri: GoogleOidcVerifier.defaultGoogleCertsUri,
-        httpClient: MockClient((_) async => http.Response('{"keys":[]}', 200)),
-      );
+    test(
+      'rejects conflicting constructor args, negative clockSkew, closes owned '
+      'client, and omits untrusted header values from errors',
+      () async {
+        final injected = JwksClient(
+          jwksUri: GoogleOidcVerifier.defaultGoogleCertsUri,
+          httpClient: MockClient(
+            (_) async => http.Response('{"keys":[]}', 200),
+          ),
+        );
 
-      expect(
-        () => GoogleOidcVerifier(
-          jwksClient: injected,
-          certsUri: Uri.parse('https://other.example.com/certs'),
-        ),
-        throwsArgumentError,
-      );
-      expect(
-        () => GoogleOidcVerifier(
-          jwksClient: injected,
-          httpClient: MockClient((_) async => http.Response('', 500)),
-        ),
-        throwsArgumentError,
-      );
-    });
+        expect(
+          () => GoogleOidcVerifier(
+            jwksClient: injected,
+            certsUri: Uri.parse('https://other.example.com/certs'),
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => GoogleOidcVerifier(
+            jwksClient: injected,
+            httpClient: MockClient((_) async => http.Response('', 500)),
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => GoogleOidcVerifier(
+            jwksClient: injected,
+            clockSkew: const Duration(seconds: -1),
+          ),
+          throwsArgumentError,
+        );
+
+        // Owned and injected close() paths succeed cleanly.
+        GoogleOidcVerifier().close();
+        GoogleOidcVerifier(jwksClient: injected).close();
+
+        // Untrusted alg / typ values and raw malformed segments must not be
+        // echoed into exception messages logged by handlers.
+        await withClock(Clock.fixed(now), () async {
+          const forgedAlg = 'EVIL\nINJECTED_LOG_LINE';
+          await expectLater(
+            verifier.verify(
+              googleKey.signJwt(validClaims(), alg: forgedAlg),
+              expectedAudience: expectedAudience,
+              expectedEmail: expectedEmail,
+            ),
+            throwsA(
+              isA<OidcVerificationException>()
+                  .having(
+                    (OidcVerificationException e) => e.message,
+                    'message',
+                    contains('Unsupported OIDC algorithm'),
+                  )
+                  .having(
+                    (OidcVerificationException e) => e.message,
+                    'message',
+                    isNot(contains('INJECTED_LOG_LINE')),
+                  ),
+            ),
+          );
+
+          await expectLater(
+            verifier.verify(
+              googleKey.signJwt(validClaims(), typ: 'BAD\nTYP'),
+              expectedAudience: expectedAudience,
+              expectedEmail: expectedEmail,
+            ),
+            throwsA(
+              isA<OidcVerificationException>().having(
+                (OidcVerificationException e) => e.message,
+                'message',
+                isNot(contains('BAD\nTYP')),
+              ),
+            ),
+          );
+
+          final hugeBadHeader = base64UrlEncode(
+            utf8.encode('not-json-${'x' * 200}'),
+          ).replaceAll('=', '');
+          await expectLater(
+            verifier.verify(
+              '$hugeBadHeader.e30.sig',
+              expectedAudience: expectedAudience,
+              expectedEmail: expectedEmail,
+            ),
+            throwsA(
+              isA<OidcVerificationException>().having(
+                (OidcVerificationException e) => e.message,
+                'message',
+                isNot(contains('xxxx')),
+              ),
+            ),
+          );
+        });
+      },
+    );
   });
 }

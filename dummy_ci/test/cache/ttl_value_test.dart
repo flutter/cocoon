@@ -188,5 +188,45 @@ void main() {
       expect(await cache.getOrLoad(), 'v2');
       expect(loadCount, 2);
     });
+
+    test('invalidate detaches in-flight load so stale result cannot repopulate '
+        'cache or clear newer in-flight load', () async {
+      final completer1 = Completer<String>();
+      final completer2 = Completer<String>();
+      var loadCount = 0;
+      final cache = TtlValue<String>(
+        ttl: const Duration(minutes: 5),
+        loader: () {
+          loadCount++;
+          return loadCount == 1 ? completer1.future : completer2.future;
+        },
+      );
+
+      final firstLoad = cache.getOrLoad();
+      expect(loadCount, 1);
+
+      // Invalidate while load 1 is still pending -> load 2 must start fresh.
+      cache.invalidate();
+      final secondLoad = cache.getOrLoad(forceRefresh: true);
+      final coalescedSecond = cache.getOrLoad();
+      expect(loadCount, 2);
+
+      // Completing stale load 1 first must not cache 'stale-v1' or clear
+      // load 2's in-flight slot.
+      completer1.complete('stale-v1');
+      expect(await firstLoad, 'stale-v1');
+      expect(cache.peek, isNull);
+
+      // Another caller while load 2 is still running still coalesces on load 2.
+      final coalescedAfterStale = cache.getOrLoad();
+      expect(loadCount, 2);
+
+      completer2.complete('fresh-v2');
+      expect(
+        await [secondLoad, coalescedSecond, coalescedAfterStale].wait,
+        <String>['fresh-v2', 'fresh-v2', 'fresh-v2'],
+      );
+      expect(cache.peek, 'fresh-v2');
+    });
   });
 }

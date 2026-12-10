@@ -498,6 +498,48 @@ void main() {
       expect(parsed.status, TaskStatus.failed);
       expect(parsed.completedAt, completedAt);
       expect(parsed.callbackDelivered, isTrue);
+
+      // Clearing a previously non-null message to null clears it on the
+      // returned TaskRecord (not just in the Firestore update map).
+      final withExistingMessage = makeTask(
+        uid: 'task-tx-clear',
+      ).copyWith(message: 'temporary in-progress note');
+      handler = (HttpRequest req, Map<String, Object?> body) async {
+        req.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json;
+        if (req.uri.path.endsWith(':batchGet')) {
+          req.response.write(
+            jsonEncode(<Map<String, Object?>>[
+              <String, Object?>{
+                'transaction': 'dHgz',
+                'found': firestoreDocumentFor(withExistingMessage),
+                'readTime': '2026-12-03T12:05:00Z',
+              },
+            ]),
+          );
+        } else if (req.uri.path.endsWith(':commit')) {
+          req.response.write(
+            jsonEncode(<String, Object?>{
+              'writeResults': <Map<String, Object?>>[
+                <String, Object?>{'updateTime': '2026-12-03T12:05:00Z'},
+              ],
+              'commitTime': '2026-12-03T12:05:00Z',
+            }),
+          );
+        }
+        await req.response.close();
+      };
+      final cleared = await store.saveTerminalOutcome(
+        'task-tx-clear',
+        status: TaskStatus.succeeded,
+        message: null,
+        details: terminalDetails,
+        completedAt: completedAt,
+        updatedAt: completedAt,
+      );
+      expect(cleared, isNotNull);
+      expect(cleared!.message, isNull);
     });
 
     test('saveTerminalOutcome returns existing terminal record untouched and '
@@ -764,6 +806,31 @@ void main() {
           updatedAt: now,
         );
         expect(saved!.status, TaskStatus.succeeded);
+
+        // Passing message: null clears any prior non-null message.
+        fake.put(
+          TaskRecord.initialFromWebhook(
+            const WebhookPayload(
+              uid: 'fake-clear',
+              slug: 'flutter/flutter',
+              branch: 'main',
+              pr: 1,
+              sha: 'abc',
+            ),
+            now: now,
+            logUrlBuilder: (String u, String s) => 'https://x/$u/$s',
+          ).copyWith(message: 'in progress note'),
+        );
+        final clearedFake = await fake.saveTerminalOutcome(
+          'fake-clear',
+          status: TaskStatus.succeeded,
+          message: null,
+          details: const <TaskDetail>[],
+          completedAt: now,
+          updatedAt: now,
+        );
+        expect(clearedFake!.message, isNull);
+        expect((await fake.get('fake-clear'))!.message, isNull);
         final second = await fake.saveTerminalOutcome(
           'fake-1',
           status: TaskStatus.failed,

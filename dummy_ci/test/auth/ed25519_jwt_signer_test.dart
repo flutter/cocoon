@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -295,6 +296,77 @@ void main() {
           ).getPayload(keyStore, allowedAlgorithms: const <String>['EdDSA']);
           expect(jsonDecode(payload.stringContent), <String, Object?>{'n': 2});
         });
+      },
+    );
+
+    test(
+      'coalesces concurrent disabled-key refreshes and reuses already-rotated '
+      'key without evicting it',
+      () async {
+        final keyV1 = TestEd25519KeyPair.rfc8037();
+        final keyV2 = TestEd25519KeyPair.generate();
+        var v1Disabled = false;
+        final allEnteredV1 = Completer<void>();
+        final caller3FailGate = Completer<void>();
+        var v1FailureCount = 0;
+
+        late final FakeCloudKmsService kms;
+        kms =
+            FakeCloudKmsService(
+              signHandler: (String version, Uint8List data) async {
+                if (version.endsWith('/1') && v1Disabled) {
+                  final attempt = ++v1FailureCount;
+                  if (attempt == 3) {
+                    kms.removeKeyVersion('$cryptoKeyName/cryptoKeyVersions/1');
+                    allEnteredV1.complete();
+                    // Caller 3 fails after cache has already rotated to v2.
+                    await caller3FailGate.future;
+                    throw StateError('FAILED_PRECONDITION: v1 disabled');
+                  }
+                  await allEnteredV1.future;
+                  // Callers 1 and 2 fail concurrently while refresh runs.
+                  throw StateError('FAILED_PRECONDITION: v1 disabled');
+                }
+                return version.endsWith('/2')
+                    ? keyV2.signBytes(data)
+                    : keyV1.signBytes(data);
+              },
+            )..putKeyVersion(
+              '$cryptoKeyName/cryptoKeyVersions/1',
+              pem: keyV1.publicJwk.toPublicKeyPem(),
+            );
+
+        final signer = Ed25519JwtSigner(
+          cloudKms: kms,
+          cryptoKeyName: cryptoKeyName,
+        );
+
+        // Warm cache with v1.
+        await signer.signClaims(<String, Object?>{'n': 0});
+        expect(kms.listCallCount, 1);
+
+        // Pre-publish v2; v1 will be disabled as soon as all 3 concurrent
+        // callers enter KMS sign with cached v1.
+        kms.putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/2',
+          pem: keyV2.publicJwk.toPublicKeyPem(),
+        );
+        v1Disabled = true;
+
+        final f1 = signer.signClaims(<String, Object?>{'n': 1});
+        final f2 = signer.signClaims(<String, Object?>{'n': 2});
+        final f3 = signer.signClaims(<String, Object?>{'n': 3});
+
+        final jwts12 = await [f1, f2].wait;
+        // Release caller 3 after v2 is already cached -> must reuse peek.
+        caller3FailGate.complete();
+        final jwt3 = await f3;
+
+        for (final jwt in <String>[...jwts12, jwt3]) {
+          expect(decodeHeader(jwt)['kid'], keyV2.kid);
+        }
+        // Only ONE rotation list call (initial 1 + single coalesced refresh 1).
+        expect(kms.listCallCount, 2);
       },
     );
 

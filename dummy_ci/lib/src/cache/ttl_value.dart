@@ -31,6 +31,7 @@ final class TtlValue<V> {
   V? _value;
   DateTime? _expiresAt;
   Future<V>? _inFlight;
+  int _generation = 0;
 
   /// Returns the cached value if present and not expired, otherwise `null`.
   V? get peek => _isFresh ? _value : null;
@@ -52,10 +53,13 @@ final class TtlValue<V> {
     _ => false,
   };
 
-  /// Clears any cached entry so the next [getOrLoad] invokes the loader.
+  /// Clears any cached entry and detaches any in-flight load so the next
+  /// [getOrLoad] invokes the loader without caching pre-invalidation results.
   void invalidate() {
+    _generation++;
     _value = null;
     _expiresAt = null;
+    _inFlight = null;
   }
 
   /// Returns the cached value if fresh, or invokes the configured loader to
@@ -73,21 +77,26 @@ final class TtlValue<V> {
       return existing;
     }
 
-    return _inFlight = _runLoader();
+    final generation = _generation;
+    return _inFlight = _runLoader(generation);
   }
 
-  Future<V> _runLoader() async {
+  Future<V> _runLoader(int generation) async {
     try {
       final loaded = await Future<V>.sync(_loader);
       final cacheIt =
-          ttl > Duration.zero && (_shouldCache?.call(loaded) ?? true);
+          _generation == generation &&
+          ttl > Duration.zero &&
+          (_shouldCache?.call(loaded) ?? true);
       if (cacheIt) {
         _value = loaded;
         _expiresAt = clock.now().toUtc().add(ttl);
       }
       return loaded;
     } finally {
-      _inFlight = null;
+      if (_generation == generation) {
+        _inFlight = null;
+      }
     }
   }
 }

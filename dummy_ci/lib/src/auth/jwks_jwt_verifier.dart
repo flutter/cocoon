@@ -10,6 +10,9 @@ import 'package:jose_plus/jose.dart';
 import '../model/ed25519_jwk.dart';
 import 'jwks_client.dart';
 
+final RegExp _controlCharsPattern = RegExp(r'[\x00-\x1F\x7F]');
+const int _kMaxDiagnosticChars = 80;
+
 /// Shared compact JWS signature and temporal-claim verifier backed by
 /// [JwksClient].
 ///
@@ -27,7 +30,15 @@ final class JwksJwtVerifier<E extends Exception> {
     required this.validateKey,
     required this.createException,
     this.clockSkew = const Duration(seconds: 60),
-  }) : _jwksClient = jwksClient;
+  }) : _jwksClient = jwksClient {
+    if (clockSkew.isNegative) {
+      throw ArgumentError.value(
+        clockSkew,
+        'clockSkew',
+        'Must be non-negative.',
+      );
+    }
+  }
 
   final JwksClient _jwksClient;
 
@@ -84,15 +95,13 @@ final class JwksJwtVerifier<E extends Exception> {
     final alg = header['alg'];
     if (alg != algorithm) {
       throw createException(
-        'Unsupported $tokenLabel algorithm "$alg"; expected "$algorithm".',
+        'Unsupported $tokenLabel algorithm; expected "$algorithm".',
       );
     }
 
     final typ = header['typ'];
     if ((requireTypHeader && typ != 'JWT') || (typ != null && typ != 'JWT')) {
-      throw createException(
-        'Unsupported $tokenLabel type "$typ"; expected "JWT".',
-      );
+      throw createException('Unsupported $tokenLabel type; expected "JWT".');
     }
 
     final kid = header['kid'];
@@ -147,7 +156,8 @@ final class JwksJwtVerifier<E extends Exception> {
       );
     } catch (error) {
       throw createException(
-        '$tokenLabel signature verification failed: $error',
+        '$tokenLabel signature verification failed: '
+        '${_safeErrorSummary(error)}',
       );
     }
 
@@ -155,7 +165,9 @@ final class JwksJwtVerifier<E extends Exception> {
     try {
       decodedClaims = jsonDecode(verifiedPayload.stringContent);
     } on FormatException catch (error) {
-      throw createException('$tokenLabel payload is not valid JSON: $error');
+      throw createException(
+        '$tokenLabel payload is not valid JSON: ${_safeErrorSummary(error)}',
+      );
     }
     if (decodedClaims is! Map<String, Object?>) {
       throw createException('$tokenLabel payload must be a JSON object.');
@@ -210,7 +222,18 @@ final class JwksJwtVerifier<E extends Exception> {
     } on E {
       rethrow;
     } catch (error) {
-      throw createException('Malformed $tokenLabel $label: $error');
+      throw createException(
+        'Malformed $tokenLabel $label: ${_safeErrorSummary(error)}',
+      );
     }
   }
+}
+
+String _safeErrorSummary(Object error) {
+  final raw = error is FormatException ? error.message : '${error.runtimeType}';
+  final cleaned = raw.replaceAll(_controlCharsPattern, ' ').trim();
+  if (cleaned.length <= _kMaxDiagnosticChars) {
+    return cleaned;
+  }
+  return '${cleaned.substring(0, _kMaxDiagnosticChars)}...';
 }

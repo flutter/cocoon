@@ -165,6 +165,7 @@ final class FirestoreTaskStore implements TaskStore {
       return existing.copyWith(
         status: status,
         message: message,
+        clearMessage: message == null,
         details: details,
         completedAt: completedAtUtc,
         updatedAt: updatedAtUtc,

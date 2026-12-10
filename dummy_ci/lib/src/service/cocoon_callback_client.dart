@@ -25,13 +25,14 @@ const int _kMaxDiagnosticSnippetChars = 256;
 const int _kMaxDiagnosticBodyBytes = _kMaxDiagnosticSnippetChars * 4 + 1;
 
 /// Classification of an outbound callback attempt to Cocoon (RFC 610.0002
-/// § 3.2.5).
+/// §§ 3.2.5, 9.4.2.2).
 enum CallbackDeliveryResult {
-  /// Cocoon acknowledged the callback (`2xx`).
+  /// Cocoon acknowledged the callback (`2xx`) or returned `409 Conflict`
+  /// (already processed; idempotent success).
   delivered,
 
-  /// Cocoon permanently rejected the callback (`409 Conflict` or non-retryable
-  /// `4xx`); Cloud Tasks should not retry.
+  /// Cocoon permanently rejected the callback (non-retryable `4xx` other than
+  /// `408`, `409`, or `429`); Cloud Tasks should not retry.
   permanentFailure,
 
   /// Transient failure (`3xx` redirect, `5xx`, `408`, `429`, timeout, or
@@ -64,7 +65,11 @@ final class CocoonCallbackClient {
     http.Client? httpClient,
     this.timeout = kDefaultCallbackTimeout,
   }) : _httpClient = httpClient ?? http.Client(),
-       _ownsClient = httpClient == null;
+       _ownsClient = httpClient == null {
+    if (timeout <= Duration.zero) {
+      throw ArgumentError.value(timeout, 'timeout', 'Must be positive.');
+    }
+  }
 
   /// Cocoon callback endpoint URI.
   final Uri callbackUri;
@@ -90,15 +95,23 @@ final class CocoonCallbackClient {
       ..bodyBytes = utf8.encode(signedJwt);
     final stopwatch = clock.stopwatch()..start();
 
+    final sendFuture = _httpClient.send(request);
     final http.StreamedResponse response;
     try {
-      response = await _httpClient.send(request).timeout(timeout);
+      response = await sendFuture.timeout(timeout);
     } on TimeoutException catch (error) {
+      unawaited(
+        sendFuture.then(
+          (http.StreamedResponse lateResponse) =>
+              _cancelStreamBestEffort(lateResponse.stream),
+          onError: (Object _) {},
+        ),
+      );
       return CallbackResponse(
         result: CallbackDeliveryResult.retryableFailure,
         detail: 'Callback POST timed out: $error',
       );
-    } catch (error) {
+    } on Exception catch (error) {
       return CallbackResponse(
         result: CallbackDeliveryResult.retryableFailure,
         detail: 'Callback network error: $error',
@@ -109,7 +122,7 @@ final class CocoonCallbackClient {
     final remaining = timeout - stopwatch.elapsed;
     final bodySnippet = await _readBoundedSnippet(response.stream, remaining);
 
-    if (status >= 200 && status < 300) {
+    if ((status >= 200 && status < 300) || status == HttpStatus.conflict) {
       return CallbackResponse(
         result: CallbackDeliveryResult.delivered,
         statusCode: status,

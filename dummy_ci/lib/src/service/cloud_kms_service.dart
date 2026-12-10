@@ -43,16 +43,6 @@ abstract interface class CloudKmsService {
   static bool isValidCryptoKeyVersionName(String name) =>
       _cryptoKeyVersionNamePattern.hasMatch(name);
 
-  /// Selects the latest CryptoKeyVersion from [versionNames] by comparing the
-  /// trailing numeric version ID (for example, `.../cryptoKeyVersions/10` is
-  /// newer than `.../cryptoKeyVersions/2`).
-  ///
-  /// Throws a [StateError] if [versionNames] is empty, or a [FormatException]
-  /// if any entry is not a valid CryptoKeyVersion name with a positive integer
-  /// version ID.
-  static String selectLatestKeyVersionName(List<String> versionNames) =>
-      _selectKeyVersionName(versionNames, oldest: false);
-
   /// Selects the oldest CryptoKeyVersion from [versionNames] by comparing the
   /// trailing numeric version ID (for example, `.../cryptoKeyVersions/2` is
   /// older than `.../cryptoKeyVersions/10`).
@@ -64,13 +54,7 @@ abstract interface class CloudKmsService {
   /// Throws a [StateError] if [versionNames] is empty, or a [FormatException]
   /// if any entry is not a valid CryptoKeyVersion name with a positive integer
   /// version ID.
-  static String selectOldestKeyVersionName(List<String> versionNames) =>
-      _selectKeyVersionName(versionNames, oldest: true);
-
-  static String _selectKeyVersionName(
-    List<String> versionNames, {
-    required bool oldest,
-  }) {
+  static String selectOldestKeyVersionName(List<String> versionNames) {
     if (versionNames.isEmpty) {
       throw StateError('No enabled Cloud KMS key versions available.');
     }
@@ -91,10 +75,7 @@ abstract interface class CloudKmsService {
           '(expected positive integer).',
         );
       }
-      final isBetter =
-          bestVersion == null ||
-          (oldest ? versionNumber < bestVersion : versionNumber > bestVersion);
-      if (isBetter) {
+      if (bestVersion == null || versionNumber < bestVersion) {
         bestVersion = versionNumber;
         bestName = name;
       }

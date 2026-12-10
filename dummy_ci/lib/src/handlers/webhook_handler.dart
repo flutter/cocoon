@@ -62,6 +62,12 @@ final class WebhookHandler {
         HttpStatus.requestEntityTooLarge,
         'Request body exceeds 64 KB limit.',
       );
+    } on IOException catch (error) {
+      _log.warning('Failed reading webhook request body: $error');
+      return jsonErrorResponse(
+        HttpStatus.internalServerError,
+        'Failed to read request body.',
+      );
     }
 
     final String compactJwt;
