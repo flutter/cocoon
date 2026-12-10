@@ -64,6 +64,16 @@ class PresubmitCompletedJob {
     this.author,
   });
 
+  /// Whether a presubmit build belongs to a GitHub merge queue.
+  ///
+  /// Checks both [InMergeQueueBuildTag] and GitHub's `gh-readonly-queue/...`
+  /// branch naming convention so scheduling failure and build completion
+  /// handlers classify merge-queue builds consistently.
+  static bool isMergeQueue({required BuildTags tags, required String? branch}) {
+    return tags.containsType<InMergeQueueBuildTag>() ||
+        (branch != null && tryParseGitHubMergeQueueBranch(branch).parsed);
+  }
+
   /// Creates a [PresubmitCompletedJob] from a BuildBucket [Build].
   factory PresubmitCompletedJob.fromBuild(
     Build build,
@@ -71,18 +81,19 @@ class PresubmitCompletedJob {
     TaskStatus? status,
     String? summaryPrepend,
   }) {
+    final tagSet = BuildTags.fromStringPairs(build.tags);
     return PresubmitCompletedJob(
       name: build.builder.builder,
       sha: userData.commit.sha,
       slug: userData.commit.slug,
       status: status ?? build.status.toTaskStatus(),
-      isMergeGroup: _isMergeGroup(userData.commit.branch),
+      isMergeGroup: isMergeQueue(tags: tagSet, branch: userData.commit.branch),
       checkRunId: userData.guardCheckRunId ?? userData.checkRunId!,
       checkSuiteId: userData.checkSuiteId,
       headBranch: userData.commit.branch,
       stage: userData.stage,
       prNum: userData.pullRequestNumber,
-      attempt: _getAttempt(build),
+      attempt: tagSet.currentAttempt,
       startTime: build.startTime.toDateTime().millisecondsSinceEpoch,
       endTime: build.endTime.toDateTime().millisecondsSinceEpoch,
       summary: [
@@ -91,13 +102,8 @@ class PresubmitCompletedJob {
       ].join('\n---\n'),
       buildNumber: build.number,
       buildId: build.id,
-      author: BuildTags.fromStringPairs(build.tags).author,
+      author: tagSet.author,
     );
-  }
-
-  static int _getAttempt(Build build) {
-    final tagSet = BuildTags.fromStringPairs(build.tags);
-    return tagSet.currentAttempt;
   }
 
   cocoon_checks.CheckRun get checkRun {
@@ -140,12 +146,5 @@ class PresubmitCompletedJob {
       buildNumber: buildNumber,
       buildId: buildId,
     );
-  }
-
-  static bool _isMergeGroup(String? headBranch) {
-    if (headBranch == null) {
-      return false;
-    }
-    return tryParseGitHubMergeQueueBranch(headBranch).parsed;
   }
 }

@@ -148,7 +148,10 @@ base class PresubmitSubscription extends SubscriptionHandler {
     tagSet ??= BuildTags.fromStringPairs(build.tags);
     final builderName = build.builder.builder;
     var rescheduled = false;
-    final isMergeQueue = tagSet.containsType<InMergeQueueBuildTag>();
+    final isMergeQueue = PresubmitCompletedJob.isMergeQueue(
+      tags: tagSet,
+      branch: userData.commit.branch,
+    );
     log.info(
       'Processing Build for ${isMergeQueue ? 'Merge Queue' : 'Presubmit'}',
     );
@@ -278,7 +281,10 @@ base class PresubmitSubscription extends SubscriptionHandler {
     final properties = target.getProperties();
     if (!properties.containsKey('presubmit_max_attempts')) {
       // Give any test in the merge queue another try... its expensive otherwise.
-      return tags.containsType<InMergeQueueBuildTag>()
+      return PresubmitCompletedJob.isMergeQueue(
+            tags: tags,
+            branch: commit.branch,
+          )
           ? LuciBuildService.kMergeQueueMaxRetries
           : 1;
     }
