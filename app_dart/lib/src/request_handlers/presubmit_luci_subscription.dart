@@ -30,7 +30,7 @@ final class PresubmitLuciSubscription extends PresubmitSubscription {
     required super.luciBuildService,
     required super.githubChecksService,
     required super.ciYamlFetcher,
-    required super.scheduler,
+    required super.presubmitBuildCompletionService,
     required super.firestore,
     this.pubsub = const PubSub(),
     super.authProvider,
