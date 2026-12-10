@@ -469,7 +469,7 @@ class LuciBuildService {
               Config.kPresubmitCheckName,
               output: const CheckRunOutput(
                 title: Config.kPresubmitCheckName,
-                summary: Scheduler.kPresubmitCheckDescription,
+                summary: GithubChecksService.kPresubmitCheckDescription,
               ),
               status: CheckRunStatus.inProgress,
               detailsUrl: checkRun.detailsUrl,

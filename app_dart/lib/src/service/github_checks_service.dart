@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
+
 import 'package:buildbucket/buildbucket_pb.dart' as bbv2;
 import 'package:cocoon_server/logging.dart';
 import 'package:github/github.dart' as github;
@@ -30,6 +32,49 @@ class GithubChecksService {
 
   Config config;
   GithubChecksUtil githubChecksUtil;
+
+  /// Briefly describes what the "Merge Queue Guard" check is for.
+  ///
+  /// Find more details about this check at [Config.kMergeQueueLockName].
+  ///
+  /// This description appears next to the Github check run in the pull request
+  /// and merge queue UI.
+  static const String kMergeQueueLockDescription =
+      'The merge queue guard is a GitHub check that prevents a PR from being '
+      'merged or enqueued before it is ready. It becomes green automatically '
+      'when all tests pass. No manual action is required. If you suspect that '
+      'this check is not working correctly, contact #hackers-infra on Discord. '
+      'If you need to merge your PR without tests (a rare situation, typically '
+      'an emergency), then you can use the `emergency` label.';
+
+  /// Briefly describes what the legacy "Dashboard Checks" check is for.
+  static const String kDashboardChecksDescription =
+      'Dashboard Checks is a set of presubmit jobs to ensure nothing breaks '
+      'when changes are landed. For details on individual job executions, '
+      'please see the presubmit dashboard via the link below. It becomes '
+      'green automatically when all jobs successfully complete. If it fails, '
+      'you can view failure details, get execution logs, and re-run failed '
+      'jobs on the presubmit dashboard page. If you suspect that this check is '
+      'not working correctly, contact #hackers-infra on Discord. If you need '
+      'to merge your PR without presubmit checks (a rare situation, typically '
+      'an emergency), then you can use the `emergency` label.';
+
+  /// Briefly describes what the "Presubmit" check is for.
+  ///
+  /// Find more details about this check at [Config.kPresubmitCheckName].
+  ///
+  /// This description appears next to the Github check run in the pull request
+  /// and merge queue UI.
+  static const String kPresubmitCheckDescription =
+      'The Presubmit check is a GitHub check that prevents a PR from being '
+      'merged or enqueued before it is ready. It becomes green automatically '
+      'when all tests pass. It will fail if at least one job is failed and '
+      'reset to in-progress when all the failed jobs are retried. If it fails, '
+      'you can view failure details, get execution logs, and re-run failed '
+      'jobs on the presubmit dashboard page. If you suspect that this check is '
+      'not working correctly, contact #hackers-infra on Discord. If you need '
+      'to merge your PR without presubmit checks (a rare situation, typically '
+      'an emergency), then you can use the `emergency` label.';
 
   static Set<github.CheckRunConclusion> failedStatesSet =
       <github.CheckRunConclusion>{
@@ -215,5 +260,156 @@ class GithubChecksService {
     }
 
     return null;
+  }
+
+  /// Completes a guard or presubmit check run with a successful conclusion.
+  Future<void> unlockCheckRun(
+    github.RepositorySlug slug,
+    String headSha,
+    github.CheckRun lock,
+  ) async {
+    log.info('Unlocking check-run: ${lock.name} for $slug/$headSha');
+    await githubChecksUtil.updateCheckRun(
+      config,
+      slug,
+      lock,
+      status: github.CheckRunStatus.completed,
+      conclusion: github.CheckRunConclusion.success,
+    );
+  }
+
+  /// Fails the "Merge Queue Guard" check for a merge group.
+  ///
+  /// This removes the merge group from the merge queue without landing it. The
+  /// corresponding pull request will have to be fixed and re-enqueued again.
+  Future<void> failGuardForMergeGroup({
+    required github.RepositorySlug slug,
+    required github.CheckRun lock,
+    required String headSha,
+    required String summary,
+    required String details,
+    String? detailsUrl,
+  }) async {
+    log.info('Failing merge group guard for merge group $headSha in $slug');
+    await githubChecksUtil.updateCheckRun(
+      config,
+      slug,
+      lock,
+      status: github.CheckRunStatus.completed,
+      conclusion: github.CheckRunConclusion.failure,
+      output: github.CheckRunOutput(
+        title: Config.kMergeQueueLockName,
+        summary: summary,
+        text: details,
+      ),
+      detailsUrl: detailsUrl,
+    );
+  }
+
+  /// Marks a guard check run as requiring action with a "Re-run Failed" button.
+  Future<void> requireActionForGuard({
+    required github.RepositorySlug slug,
+    required github.CheckRun lock,
+    required String headSha,
+    required String summary,
+    required String details,
+    required String title,
+    String? detailsUrl,
+  }) async {
+    log.info('''
+Require action for $title (${lock.id}) for:
+head sha: $headSha
+slug: $slug
+summary: $summary
+details: $details
+detailsUrl: $detailsUrl
+''');
+    await githubChecksUtil.updateCheckRun(
+      config,
+      slug,
+      lock,
+      status: github.CheckRunStatus.completed,
+      conclusion: github.CheckRunConclusion.actionRequired,
+      output: github.CheckRunOutput(
+        title: title,
+        summary: summary,
+        text: details,
+      ),
+      detailsUrl: detailsUrl,
+      actions: [
+        const github.CheckRunAction(
+          label: 'Re-run Failed',
+          description: 'Re-run failed tests',
+          identifier: 're_run_failed',
+        ),
+      ],
+    );
+  }
+
+  /// Marks the "Presubmit" check run in [checkSuiteId] as requiring action
+  /// with a "Re-run Failed" button.
+  Future<void> requireActionForPresubmit({
+    required github.RepositorySlug slug,
+    required int checkSuiteId,
+    required String headSha,
+    required String summary,
+    required String details,
+    String? detailsUrl,
+  }) async {
+    log.info('''
+Require action for ${Config.kPresubmitCheckName}
+with:
+  summary: $summary
+  details: $details
+  detailsUrl: $detailsUrl
+defined in:
+  repository: $slug
+  check suite: $checkSuiteId
+  head sha: $headSha
+''');
+    final checks = await githubChecksUtil.allCheckRuns(
+      config,
+      slug,
+      checkSuiteId,
+    );
+    log.info('Found check runs: ${checks.keys.join(', ')}');
+    final presubmitCheck = checks[Config.kPresubmitCheckName];
+    if (presubmitCheck == null) {
+      log.warn(
+        '${Config.kPresubmitCheckName} check run not found in check suite $checkSuiteId for $slug/$headSha',
+      );
+      return;
+    }
+
+    await githubChecksUtil.updateCheckRun(
+      config,
+      slug,
+      presubmitCheck,
+      status: github.CheckRunStatus.completed,
+      conclusion: github.CheckRunConclusion.actionRequired,
+      output: github.CheckRunOutput(
+        title: Config.kPresubmitCheckName,
+        summary: summary,
+        text: details,
+      ),
+      detailsUrl: detailsUrl,
+      actions: [
+        const github.CheckRunAction(
+          label: 'Re-run Failed',
+          description: 'Re-run failed tests',
+          identifier: 're_run_failed',
+        ),
+      ],
+    );
+  }
+
+  /// Parses [github.CheckRun] from a previously JSON-encoded string.
+  static github.CheckRun checkRunFromString(String input) {
+    final checkRunJson = json.decode(input) as Map<String, dynamic>;
+    // Workaround for https://github.com/SpinlockLabs/github.dart/issues/412
+    if (checkRunJson['conclusion'] == 'null') {
+      checkRunJson.remove('conclusion');
+    }
+    return github.CheckRun.fromJson(checkRunJson);
   }
 }

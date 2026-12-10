@@ -8,6 +8,7 @@ import 'package:buildbucket/buildbucket_pb.dart';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/model/commit_ref.dart';
+import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/github_checks_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
 import 'package:fixnum/fixnum.dart';
@@ -220,6 +221,165 @@ void main() {
         lessThan(65535),
       );
     });
+  });
+
+  group('guard check run helpers', () {
+    test('checkRunFromString handles null conclusion string', () {
+      final data = GithubChecksService.checkRunFromString(
+        '{"name":"Merge Queue Guard","id":33947747856,"external_id":"","status":"queued","head_sha":"","check_suite":{"id":31681571627},"details_url":"https://flutter-dashboard.appspot.com","started_at":"2024-12-05T01:05:24.000Z","conclusion":"null"}',
+      );
+      expect(data.name, Config.kMergeQueueLockName);
+      expect(data.id, 33947747856);
+      expect(data.conclusion, github.CheckRunConclusion.empty);
+    });
+
+    test('unlockCheckRun completes check run with success', () async {
+      await githubChecksService.unlockCheckRun(slug, 'the_sha', checkRun);
+
+      verify(
+        mockGithubChecksUtil.updateCheckRun(
+          any,
+          slug,
+          checkRun,
+          status: github.CheckRunStatus.completed,
+          conclusion: github.CheckRunConclusion.success,
+        ),
+      ).called(1);
+    });
+
+    test('failGuardForMergeGroup fails guard with output', () async {
+      await githubChecksService.failGuardForMergeGroup(
+        slug: slug,
+        lock: checkRun,
+        headSha: 'the_sha',
+        summary: 'summary text',
+        details: 'details text',
+        detailsUrl: 'https://example.com',
+      );
+
+      final output =
+          verify(
+                mockGithubChecksUtil.updateCheckRun(
+                  any,
+                  slug,
+                  checkRun,
+                  status: github.CheckRunStatus.completed,
+                  conclusion: github.CheckRunConclusion.failure,
+                  output: captureAnyNamed('output'),
+                  detailsUrl: 'https://example.com',
+                ),
+              ).captured.single
+              as github.CheckRunOutput;
+      expect(output.title, Config.kMergeQueueLockName);
+      expect(output.summary, 'summary text');
+      expect(output.text, 'details text');
+    });
+
+    test(
+      'requireActionForGuard marks guard actionRequired with rerun action',
+      () async {
+        await githubChecksService.requireActionForGuard(
+          slug: slug,
+          lock: checkRun,
+          headSha: 'the_sha',
+          summary: 'summary text',
+          details: 'details text',
+          title: Config.kMergeQueueLockName,
+          detailsUrl: 'https://example.com',
+        );
+
+        final captured = verify(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            slug,
+            checkRun,
+            status: github.CheckRunStatus.completed,
+            conclusion: github.CheckRunConclusion.actionRequired,
+            output: captureAnyNamed('output'),
+            detailsUrl: 'https://example.com',
+            actions: captureAnyNamed('actions'),
+          ),
+        ).captured;
+        final output = captured[0] as github.CheckRunOutput;
+        final actions = captured[1] as List<github.CheckRunAction>;
+        expect(output.title, Config.kMergeQueueLockName);
+        expect(output.summary, 'summary text');
+        expect(output.text, 'details text');
+        expect(actions.single.identifier, 're_run_failed');
+      },
+    );
+
+    test(
+      'requireActionForPresubmit updates Presubmit check run when present',
+      () async {
+        final presubmitCheckRun = generateCheckRun(
+          999,
+          name: Config.kPresubmitCheckName,
+          checkSuite: 456,
+        );
+        when(mockGithubChecksUtil.allCheckRuns(any, slug, 456)).thenAnswer(
+          (_) async => {Config.kPresubmitCheckName: presubmitCheckRun},
+        );
+
+        await githubChecksService.requireActionForPresubmit(
+          slug: slug,
+          checkSuiteId: 456,
+          headSha: 'the_sha',
+          summary: 'summary text',
+          details: 'details text',
+          detailsUrl: 'https://example.com',
+        );
+
+        final captured = verify(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            slug,
+            presubmitCheckRun,
+            status: github.CheckRunStatus.completed,
+            conclusion: github.CheckRunConclusion.actionRequired,
+            output: captureAnyNamed('output'),
+            detailsUrl: 'https://example.com',
+            actions: captureAnyNamed('actions'),
+          ),
+        ).captured;
+        final output = captured[0] as github.CheckRunOutput;
+        final actions = captured[1] as List<github.CheckRunAction>;
+        expect(output.title, Config.kPresubmitCheckName);
+        expect(output.summary, 'summary text');
+        expect(output.text, 'details text');
+        expect(actions.single.identifier, 're_run_failed');
+      },
+    );
+
+    test(
+      'requireActionForPresubmit skips update when Presubmit check is missing',
+      () async {
+        when(
+          mockGithubChecksUtil.allCheckRuns(any, slug, 456),
+        ).thenAnswer((_) async => {});
+
+        await githubChecksService.requireActionForPresubmit(
+          slug: slug,
+          checkSuiteId: 456,
+          headSha: 'the_sha',
+          summary: 'summary text',
+          details: 'details text',
+        );
+
+        verifyNever(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            output: anyNamed('output'),
+            detailsUrl: anyNamed('detailsUrl'),
+            actions: anyNamed('actions'),
+          ),
+        );
+      },
+    );
   });
 }
 

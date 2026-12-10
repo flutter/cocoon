@@ -71,6 +71,14 @@ Server createServer({
     suppressionService: suppressionService,
   );
 
+  final presubmitBuildCompletionService = PresubmitBuildCompletionService(
+    config: config,
+    firestore: firestore,
+    githubChecksService: githubChecksService,
+    contentAwareHash: contentAwareHashService,
+    scheduler: scheduler,
+  );
+
   final handlers = <String, RequestHandler>{
     '/api/analyze-logs': AnalyzeLogs(
       config: config,
@@ -122,7 +130,7 @@ Server createServer({
       config: config,
       luciBuildService: luciBuildService,
       githubChecksService: githubChecksService,
-      scheduler: scheduler,
+      presubmitBuildCompletionService: presubmitBuildCompletionService,
       ciYamlFetcher: ciYamlFetcher,
       firestore: firestore,
     ),
@@ -131,7 +139,7 @@ Server createServer({
       config: config,
       luciBuildService: luciBuildService,
       githubChecksService: githubChecksService,
-      scheduler: scheduler,
+      presubmitBuildCompletionService: presubmitBuildCompletionService,
       ciYamlFetcher: ciYamlFetcher,
       firestore: firestore,
     ),
