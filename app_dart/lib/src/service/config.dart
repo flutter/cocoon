@@ -89,16 +89,13 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// The [http.Client] to use for requests.
   http.Client get httpClient => _httpClient;
 
-  /// List of Github presubmit supported repos.
+  /// List of Github presubmit supported repos, backed by dynamic
+  /// `ciEnabledRepos` configuration.
   ///
   /// This adds support for the `waiting for tree to go green label` to the repo.
   ///
   /// Relies on the GitHub Checks API being enabled for this repo.
-  Set<gh.RepositorySlug> get supportedRepos => <gh.RepositorySlug>{
-    cocoonSlug,
-    flutterSlug,
-    packagesSlug,
-  };
+  Set<gh.RepositorySlug> get supportedRepos => flags.ciEnabledRepoSlugs;
 
   /// Repositories that have all tasks scheduled immediately upon merge.
   ///
@@ -192,13 +189,6 @@ interface class Config extends DynamicallyUpdatedConfig {
       _getSingleValue('APP_DART_GITHUBAPP_PUBLIC_PEM');
 
   Future<String> get githubAppId => _getSingleValue('APP_DART_GITHUBAPP_ID');
-
-  Future<Map<String, dynamic>> get githubAppInstallations async {
-    final installations = await _getSingleValue(
-      'APP_DART_GITHUBAPP_INSTALLATIONS',
-    );
-    return jsonDecode(installations) as Map<String, dynamic>;
-  }
 
   // Default recipe bundle used when the PR's base branch name does not exist in
   // the recipes GoB project.
@@ -473,9 +463,15 @@ interface class Config extends DynamicallyUpdatedConfig {
   }
 
   Future<Uint8List> _generateGithubToken(gh.RepositorySlug slug) async {
-    final appInstallations = await githubAppInstallations;
     final appInstallation =
-        appInstallations[slug.fullName]['installation_id'] as String?;
+        flags.githubAppInstallations[slug.fullName] ??
+        flags.githubAppInstallations[slug.fullName.toLowerCase()];
+    if (appInstallation == null) {
+      throw StateError(
+        'Missing GitHub App installation ID for ${slug.fullName} '
+        'in dynamic config githubAppInstallations',
+      );
+    }
     final jsonWebToken = generateGitHubJws(
       privateKeyPem: await githubPrivateKey,
       githubAppId: await githubAppId,

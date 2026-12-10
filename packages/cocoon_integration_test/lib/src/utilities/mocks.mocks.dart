@@ -812,16 +812,6 @@ class MockConfig extends _i1.Mock implements _i2.Config {
           as _i13.Future<String>);
 
   @override
-  _i13.Future<Map<String, dynamic>> get githubAppInstallations =>
-      (super.noSuchMethod(
-            Invocation.getter(#githubAppInstallations),
-            returnValue: _i13.Future<Map<String, dynamic>>.value(
-              <String, dynamic>{},
-            ),
-          )
-          as _i13.Future<Map<String, dynamic>>);
-
-  @override
   _i22.CipdVersion get defaultRecipeBundleRef =>
       (super.noSuchMethod(
             Invocation.getter(#defaultRecipeBundleRef),

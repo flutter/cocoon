@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -9,6 +10,8 @@ import 'package:cocoon_server_test/fake_secret_manager.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
 import 'package:github/github.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
@@ -29,19 +32,6 @@ void main() {
     );
   });
 
-  test('githubAppInstallations when builder config does not exist', () async {
-    const configValue = '{"godofredoc/cocoon":{"installation_id":"123"}}';
-    final cachedValue = Uint8List.fromList(configValue.codeUnits);
-
-    await cacheService.set(
-      Config.configCacheName,
-      'APP_DART_GITHUBAPP_INSTALLATIONS',
-      cachedValue,
-    );
-    final installation = await config.githubAppInstallations;
-    expect(installation['godofredoc/cocoon']['installation_id'], equals('123'));
-  });
-
   test('generateGithubToken pulls from cache', () async {
     const configValue = 'githubToken';
     final cachedValue = Uint8List.fromList(configValue.codeUnits);
@@ -54,6 +44,56 @@ void main() {
     final githubToken = await config.generateGithubToken(Config.flutterSlug);
     expect(githubToken, 'githubToken');
   });
+
+  test(
+    'generateGithubToken resolves installation ID from dynamic config',
+    () async {
+      secrets.putString('APP_DART_GITHUBAPP_PRIVATE_PEM', _testKeyPem);
+      secrets.putString('APP_DART_GITHUBAPP_ID', '99999');
+
+      Uri? requestedUri;
+      final mockClient = MockClient((request) async {
+        requestedUri = request.url;
+        return http.Response(jsonEncode({'token': 'minted-token'}), 201);
+      });
+      final dynamicConfig = Config(
+        cacheService,
+        secrets,
+        httpClient: mockClient,
+        initialConfig: DynamicConfig(
+          githubAppInstallations: {'flutter/rfc': 10381585},
+        ),
+      );
+
+      final token = await dynamicConfig.generateGithubToken(
+        RepositorySlug('Flutter', 'RFC'),
+      );
+      expect(token, 'minted-token');
+      expect(
+        requestedUri,
+        Uri.https('api.github.com', 'app/installations/10381585/access_tokens'),
+      );
+    },
+  );
+
+  test(
+    'generateGithubToken throws StateError when repo is missing from config',
+    () async {
+      await expectLater(
+        config.generateGithubToken(RepositorySlug('flutter', 'unknown')),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('flutter/unknown'),
+              contains('githubAppInstallations'),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   test('geminiLogAnalyzerKey pulls from cache', () async {
     const secretValue = 'my-gemini-key';
@@ -83,8 +123,66 @@ void main() {
     test('current config.yaml is parsable', () async {
       final yaml =
           loadYaml(await File('config.yaml').readAsString()) as YamlMap;
-      DynamicConfig.fromYaml(yaml);
+      final parsed = DynamicConfig.fromYaml(yaml);
+      expect(parsed.ciEnabledRepos, [
+        'flutter/cocoon',
+        'flutter/flutter',
+        'flutter/packages',
+      ]);
+      expect(parsed.githubAppInstallations, {
+        'flutter/cocoon': 10381585,
+        'flutter/core-packages': 10381585,
+        'flutter/flutter': 10381585,
+        'flutter/packages': 10381585,
+        'flutter/rfc': 10381585,
+      });
     });
+
+    test('supportedRepos defaults to CI repos and reflects ciEnabledRepos', () {
+      expect(config.supportedRepos, {
+        Config.cocoonSlug,
+        Config.flutterSlug,
+        Config.packagesSlug,
+      });
+
+      final customConfig = Config(
+        cacheService,
+        secrets,
+        initialConfig: DynamicConfig(
+          ciEnabledRepos: ['flutter/flutter', 'flutter/core-packages'],
+        ),
+      );
+      expect(customConfig.supportedRepos, {
+        Config.flutterSlug,
+        RepositorySlug('flutter', 'core-packages'),
+      });
+    });
+
+    test(
+      'parses githubAppInstallations from YAML and defaults when omitted',
+      () {
+        final yaml =
+            loadYaml('''
+githubAppInstallations:
+  flutter/cocoon: 10381585
+  flutter/rfc: 10381585
+''')
+                as YamlMap;
+        final parsed = DynamicConfig.fromYaml(yaml);
+        expect(parsed.githubAppInstallations, {
+          'flutter/cocoon': 10381585,
+          'flutter/rfc': 10381585,
+        });
+
+        expect(DynamicConfig.fromJson({}).githubAppInstallations, isEmpty);
+        expect(
+          DynamicConfig.fromJson({
+            'githubAppInstallations': null,
+          }).githubAppInstallations,
+          isEmpty,
+        );
+      },
+    );
 
     test('isOrderedPresubmitEnabledForUser when useForAll is true', () {
       final config = DynamicConfig(
@@ -105,3 +203,35 @@ void main() {
     });
   });
 }
+
+/// Random RSA 2048 test key for exercising JWT signing in unit tests.
+const _testKeyPem = '''
+-----BEGIN PRIVATE KEY-----
+MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC309JyNJthKTto
+Bk18X3ECr4jQoQvZu9c3/B4plTU+a3eGX3sYvDG4V91HZmFdW+boHoK539dvvGhq
+Ox8TTbqY3AnxVCyheokao/+2PUXKNlc65TlpWqr8hhC3wuBuZWPxuekJzZrV7QoB
+UuZM7eAhgZF2s//sX/YGpDIRNiTdPel8r7N2WejEZxW4mWG3O8LfUiXLHhNdSe01
+/z+/Ka40waqQGwoOEdrELC5CyZIdI7NRHFJ4cqvtJ9rEtgzO0PU6mmTXx1PwPqq3
+MftXmiDZhwcvDU1gv8Xzo5eZ17W2ftnfTmjIc7mYpovF5drv0BgSg9vnPOpXAcPE
+n7PoQ1V5AgMBAAECggEAArAdmzHRpaaZpxGe24SAlZMYF2yKwhwqVK1HynXzXXvA
+N4t+SawtzMXhzHqZePOgMUZ0mk/E5GNp7PIQnXgFCZlqaU2WFKXjAEFZOr1TtQtd
+SZU4D9DwNV6nUFfl2iNle4TrXLX1j27RVxfdhM7eeJWeuTCUW6ItvybdPGMb6qK9
+KG6wxuj6YZFQnhfhZP5r7PnilVrT70z11ucxkUwIpwoKe9gKBc8xBBqc+2Qw8D3P
+ObtwGv9PTIlLx1jc9KXl+bg1kOWRVMS1fpShivFbvm0lz7XXx68IwSxg2fhQabgg
+K+zoYnqrtmkKsaQEmjMoBXXmXv5OQtP/gs3PfwqPYQKBgQD9oDqRMYoKZ3Eca0JQ
+bDAgVz8ONDlOimPHG+r/M3JS28LEH/sI//vSRVbxwLYTjFAkKxDaSaYbcaXmyNGq
+1boXQu9g0wAL8733Hh3UUvuLiSMTgvMW3CiW/tQDL0yCOeLWPPZNV6o08CV1kw55
+0oGDq7xnq5Hf04mGpYpb/6KGoQKBgQC5jFVJvAL7XoW/OSYvDrK+G571YCzrhmyb
+Np7+6MQSGQqajk5SdmdKgDNvxqE21XXP8RLZHfVYyoMD8NtdGxa5BpyuQpBYStqM
+AX9r6Os0AmcdxiE6X41N9MOkCj1FfNgPr7l/cAP1v7u63X0Nxla5XpMM1UWo04VT
+wkm+167X2QKBgQDueZhYKVJ4kecDJ79Ey1U9M4vwmR5BQVKsRw3hQ8h9LHGn48Ix
+JjDr95LW4bLSEp7QQ0YnWhS7vVKW+8BZd3jwollem0dx9Y9rKoA1wokPHLVEhV54
+4i2wPI+xJuozkKY/dzbIZmN+P0eZk9qKpWpuGi6e8+3Hnam0VzcPZgC1wQKBgHOM
+tixl/oFmOup7/5B8mcmUT+jFTRQbsZTzbg6XDEus9pKLnrDx9Z9KuT2ZuBn60xR9
+L9ywMHNsIi0ZGLMhxIPTX02SPGwPqYxY/m5ILflEqcy770N37/qlPBTzH3cfqToT
+l/SJ4J1xGsrjVhZ29tkX0YHDa08Y8sXXj69eiA75AoGBAMZi3u/gsNULJcoXkRSu
+jmAhOGj5YThvLIL7RdZQZQ3R76BTKHXg8Us8RjIaAG7xpHrf3vDWMzn4O/ByvJ09
+xdoQ3VGeZRfMZcdoip3i9at1KSUAIq1HuDiEZR4G5+jMExFJBCEAeN3WV9wx+QUJ
+XkwJjkpDPRiZILdY2vkk4Dqw
+-----END PRIVATE KEY-----
+''';
