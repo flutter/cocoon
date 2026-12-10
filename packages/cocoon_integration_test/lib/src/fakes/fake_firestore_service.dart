@@ -585,7 +585,9 @@ abstract base class _FakeInMemoryFirestoreService
       for (var key in orderMap.keys) {
         if (!queryKeyValidator.hasMatch(key)) {
           throw ArgumentError.value(
-            'order map key($key) does not match firestore regex',
+            key,
+            'orderMap',
+            'key does not match firestore regex',
           );
         }
       }

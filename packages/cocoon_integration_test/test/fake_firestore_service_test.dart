@@ -966,6 +966,21 @@ void main() {
           endsWith('1'),
         ]);
       });
+
+      test('rejects a key that is not a valid field name', () async {
+        await expectLater(
+          firestore.query(
+            'items',
+            {},
+            orderMap: {'not a field': kQueryOrderAscending},
+          ),
+          throwsA(
+            isA<ArgumentError>()
+                .having((e) => e.name, 'name', 'orderMap')
+                .having((e) => e.invalidValue, 'invalidValue', 'not a field'),
+          ),
+        );
+      });
     });
   });
 
