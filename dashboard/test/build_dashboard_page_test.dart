@@ -749,7 +749,7 @@ void main() {
     );
   });
 
-  group('schedulePostsubmitsForCommit', () {
+  group('Run all tasks button', () {
     final commit = generateCommitForTest(
       author: 'foo@bar.com',
       sha: 'abcdefghijkl1234567890',
