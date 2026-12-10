@@ -44,12 +44,21 @@ sealed class TimeRange {
   @override
   @nonVirtual
   bool operator ==(Object other) {
-    return other is TimeRange && start == other.start && end == other.end;
+    return other is TimeRange &&
+        start == other.start &&
+        end == other.end &&
+        _exclusive == other._exclusive;
   }
 
   @override
   @nonVirtual
-  int get hashCode => Object.hash(start, end);
+  int get hashCode => Object.hash(start, end, _exclusive);
+
+  /// Whether the instants described by [start] and [end] are excluded.
+  bool get _exclusive => switch (this) {
+    SpecificTimeRange(:final exclusive) => exclusive,
+    IndefiniteTimeRange() => false,
+  };
 
   /// A starting point in time.
   ///
@@ -124,7 +133,7 @@ final class SpecificTimeRange extends TimeRange {
     DateTime this.end, {
     this.exclusive = false,
   }) {
-    if (start!.isAfter(end!)) {
+    if (!start!.isBefore(end!)) {
       throw ArgumentError.value(
         start,
         'start',

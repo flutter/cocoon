@@ -62,6 +62,14 @@ void main() {
       expect(range.contains(start.subtract(const Duration(days: 1))), isFalse);
       expect(range.contains(end.add(const Duration(days: 1))), isFalse);
     });
+
+    test('throws if start is not before end', () {
+      final start = DateTime(2020, 1, 1);
+      final end = DateTime(2020, 1, 2);
+
+      expect(() => TimeRange.between(start, start), throwsArgumentError);
+      expect(() => TimeRange.between(end, start), throwsArgumentError);
+    });
   });
 
   group('TimeRange.before', () {
@@ -126,6 +134,52 @@ void main() {
       final range = TimeRange.after(start);
 
       expect(range.contains(start.add(const Duration(days: 1))), isTrue);
+    });
+  });
+
+  group('equality', () {
+    final start = DateTime(2020, 1, 1);
+    final end = DateTime(2020, 1, 2);
+
+    test('ranges with the same start, end and exclusivity are equal', () {
+      expect(TimeRange.between(start, end), TimeRange.between(start, end));
+      expect(
+        TimeRange.between(start, end).hashCode,
+        TimeRange.between(start, end).hashCode,
+      );
+
+      expect(
+        TimeRange.between(start, end, exclusive: true),
+        TimeRange.between(start, end, exclusive: true),
+      );
+      expect(
+        TimeRange.between(start, end, exclusive: true).hashCode,
+        TimeRange.between(start, end, exclusive: true).hashCode,
+      );
+    });
+
+    test('ranges with a different start or end are not equal', () {
+      expect(
+        TimeRange.between(start, end),
+        isNot(TimeRange.between(start, end.add(const Duration(days: 1)))),
+      );
+      expect(TimeRange.before(end), isNot(TimeRange.after(end)));
+      expect(TimeRange.after(start), isNot(TimeRange.indefinite));
+    });
+
+    test('ranges that differ only in exclusivity are not equal', () {
+      expect(
+        TimeRange.between(start, end, exclusive: true),
+        isNot(TimeRange.between(start, end)),
+      );
+      expect(
+        TimeRange.before(end, exclusive: true),
+        isNot(TimeRange.before(end)),
+      );
+      expect(
+        TimeRange.after(start, exclusive: true),
+        isNot(TimeRange.after(start)),
+      );
     });
   });
 }
