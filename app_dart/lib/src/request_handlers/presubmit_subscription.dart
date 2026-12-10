@@ -32,7 +32,7 @@ import '../service/scheduler/ci_yaml_fetcher.dart';
 /// This class is responsible for:
 /// * Checking remaining build attempts and rescheduling failed builds.
 /// * Suppressing failing conclusions if a test is marked as suppressed.
-/// * Updating GitHub Check Run statuses for individual presubmit builds.
+/// * Updating GitHub Check Run statuses for individual merge queue builds.
 /// * Calling [Scheduler.processBuildCompleted] to progress CI stages or merge queues.
 base class PresubmitSubscription extends SubscriptionHandler {
   /// Creates an endpoint for listening to LUCI status updates.
@@ -132,9 +132,15 @@ base class PresubmitSubscription extends SubscriptionHandler {
 
   /// Processes a completed or failing presubmit [build] using [userData].
   ///
-  /// Evaluates whether a failing task should be automatically retried up to
-  /// [_getMaxAttempt]. If the build is not rescheduled, updates GitHub check
-  /// run status and notifies [Scheduler.processBuildCompleted].
+  /// Reschedules a failed build that has attempts left according to
+  /// [_getMaxAttempt].
+  ///
+  /// For merge queue builds only, updates the GitHub check run of the build
+  /// with [GithubChecksService.updateCheckStatus], including when the build
+  /// was rescheduled.
+  ///
+  /// Unless the build was rescheduled, passes it to
+  /// [Scheduler.processBuildCompleted].
   Future<void> _processBuild({
     required bbv2.Build build,
     required PresubmitUserData userData,
