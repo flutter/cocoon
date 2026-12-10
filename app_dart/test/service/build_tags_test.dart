@@ -139,6 +139,18 @@ void main() {
       );
       expect(set.buildTags, unorderedEquals([TriggerTypeBuildTag.autoRetry]));
     });
+
+    test('toString lists the tags', () {
+      final set = BuildTags([
+        TriggerTypeBuildTag.autoRetry,
+        GitHubCheckRunIdBuildTag(checkRunId: 1234),
+      ]);
+      expect(
+        set.toString(),
+        'BuildTags <TriggerTypeBuildTag.autoRetry, '
+        'GitHubCheckRunIdBuildTag {github_checkrun -> 1234}>',
+      );
+    });
   });
 
   group('UserAgentBuildTag', () {

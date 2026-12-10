@@ -95,6 +95,11 @@ final class BuildTags {
     final tag = getTagOfType<AuthorBuildTag>();
     return tag?.value;
   }
+
+  @override
+  String toString() {
+    return 'BuildTags <${_buildTags.join(', ')}>';
+  }
 }
 
 /// Valid tags for [bbv2.ScheduleBuildRequest.tags].
