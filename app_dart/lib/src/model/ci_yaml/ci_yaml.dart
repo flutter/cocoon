@@ -208,7 +208,7 @@ class CiYaml {
 
   /// Gets the first [Target] matching [builderName] or null.
   Target? getFirstPostsubmitTarget(String builderName) {
-    return postsubmitTargets.singleWhereOrNull(
+    return postsubmitTargets.firstWhereOrNull(
       (Target target) => target.name == builderName,
     );
   }

@@ -264,8 +264,8 @@ interface class Config extends DynamicallyUpdatedConfig {
       'than {{default_branch}}, unless this is an intentional hotfix/cherrypick.';
 
   String wrongHeadBranchPullRequestMessage(String branch) =>
-      'This pull request is trying merge the branch $branch, which is the name '
-      'of a release branch. This is usually a mistake. See '
+      'This pull request is trying to merge the branch $branch, which is the '
+      'name of a release branch. This is usually a mistake. See '
       '[Tree Hygiene](https://github.com/flutter/flutter/blob/master/docs/contributing/Tree-hygiene.md) '
       'for detailed instructions on how to contribute to the Flutter project. '
       'In particular, ensure that before you start coding, you create your '
