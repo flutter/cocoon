@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:google_cloud_shelf/google_cloud_shelf.dart';
 import 'package:http/http.dart' as http;
@@ -13,13 +14,18 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
 import 'auth/cocoon_jwt_verifier.dart';
+import 'auth/ed25519_jwt_signer.dart';
 import 'auth/jwks_client.dart';
+import 'auth/oidc_verifier.dart';
 import 'config/dummy_ci_config.dart';
+import 'handlers/complete_run_handler.dart';
 import 'handlers/jwks_handler.dart';
 import 'handlers/logs_handler.dart';
 import 'handlers/status_handler.dart';
 import 'handlers/webhook_handler.dart';
 import 'service/cloud_kms_service.dart';
+import 'service/cocoon_callback_client.dart';
+import 'service/outcome_generator.dart';
 import 'service/task_scheduler.dart';
 import 'service/task_store.dart';
 
@@ -40,6 +46,8 @@ Handler createDummyCiHandler({
   required TaskStore taskStore,
   required TaskScheduler taskScheduler,
   required http.Client httpClient,
+  OidcVerifier? oidcVerifier,
+  Random? random,
   String? loggingProjectId,
 }) {
   final jwtVerifier = CocoonJwtVerifier(
@@ -51,6 +59,26 @@ Handler createDummyCiHandler({
     ),
     expectedIssuer: config.cocoonIssuer,
     clockSkew: config.jwtClockSkew,
+  );
+
+  final effectiveOidcVerifier =
+      oidcVerifier ??
+      GoogleOidcVerifier(
+        httpClient: httpClient,
+        cacheTtl: config.jwksCacheTtl,
+        refreshCooldown: config.jwksRefreshCooldown,
+        clockSkew: config.jwtClockSkew,
+      );
+
+  final outcomeGenerator = OutcomeGenerator(random: random);
+  final jwtSigner = Ed25519JwtSigner(
+    cloudKms: cloudKms,
+    cryptoKeyName: config.jwksKmsKeyName,
+    cacheTtl: config.jwksCacheTtl,
+  );
+  final callbackClient = CocoonCallbackClient(
+    callbackUri: Uri.parse(config.cocoonCallbackUrl),
+    httpClient: httpClient,
   );
 
   final jwksHandler = JwksHandler(config: config, cloudKms: cloudKms);
@@ -66,6 +94,14 @@ Handler createDummyCiHandler({
     taskStore: taskStore,
   );
   final logsHandler = LogsHandler(taskStore: taskStore);
+  final completeRunHandler = CompleteRunHandler(
+    config: config,
+    oidcVerifier: effectiveOidcVerifier,
+    taskStore: taskStore,
+    outcomeGenerator: outcomeGenerator,
+    jwtSigner: jwtSigner,
+    callbackClient: callbackClient,
+  );
 
   final router = Router()
     ..get('/', _handleRoot)
@@ -73,7 +109,8 @@ Handler createDummyCiHandler({
     ..get('/api/v1/jwks', jwksHandler.call)
     ..post('/webhook', webhookHandler.call)
     ..get('/status', statusHandler.call)
-    ..get('/logs/<uid>/<testName>', logsHandler.call);
+    ..get('/logs/<uid>/<testName>', logsHandler.call)
+    ..post('/complete-run', completeRunHandler.call);
 
   return const Pipeline()
       .addMiddleware(createLoggingMiddleware(projectId: loggingProjectId))

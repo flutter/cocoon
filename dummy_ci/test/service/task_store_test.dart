@@ -347,6 +347,349 @@ void main() {
       });
     });
 
+    Map<String, Object?> firestoreDocumentFor(TaskRecord record) {
+      return <String, Object?>{
+        'name':
+            'projects/test-project/databases/dummy-ci/documents/'
+            'task/${record.uid}',
+        'fields': <String, Object?>{
+          'uid': <String, Object?>{'stringValue': record.uid},
+          'slug': <String, Object?>{'stringValue': record.slug},
+          'branch': <String, Object?>{'stringValue': record.branch},
+          'pr': <String, Object?>{'integerValue': '${record.pr}'},
+          'sha': <String, Object?>{'stringValue': record.sha},
+          'status': <String, Object?>{'stringValue': record.status.wireValue},
+          'message': record.message == null
+              ? const <String, Object?>{'nullValue': null}
+              : <String, Object?>{'stringValue': record.message},
+          'details': <String, Object?>{
+            'arrayValue': <String, Object?>{
+              'values': <Map<String, Object?>>[
+                for (final detail in record.details)
+                  <String, Object?>{
+                    'mapValue': <String, Object?>{
+                      'fields': <String, Object?>{
+                        'name': <String, Object?>{'stringValue': detail.name},
+                        'status': <String, Object?>{
+                          'stringValue': detail.status.wireValue,
+                        },
+                        'url': <String, Object?>{'stringValue': detail.url},
+                      },
+                    },
+                  },
+              ],
+            },
+          },
+          'task_scheduled': <String, Object?>{
+            'booleanValue': record.taskScheduled,
+          },
+          'callback_delivered': <String, Object?>{
+            'booleanValue': record.callbackDelivered,
+          },
+          'created_at': <String, Object?>{
+            'timestampValue': record.createdAt.toUtc().toIso8601String(),
+          },
+          'updated_at': <String, Object?>{
+            'timestampValue': record.updatedAt.toUtc().toIso8601String(),
+          },
+          'completed_at': record.completedAt == null
+              ? const <String, Object?>{'nullValue': null}
+              : <String, Object?>{
+                  'timestampValue': record.completedAt!
+                      .toUtc()
+                      .toIso8601String(),
+                },
+        },
+        'createTime': record.createdAt.toUtc().toIso8601String(),
+        'updateTime': record.updatedAt.toUtc().toIso8601String(),
+      };
+    }
+
+    test('saveTerminalOutcome runs inside a Firestore transaction and persists '
+        'when in_progress', () async {
+      final existing = makeTask(uid: 'task-tx-1');
+      final completedAt = DateTime.utc(2026, 12, 3, 12, 5, 0);
+      final terminalDetails = <TaskDetail>[
+        for (final d in existing.details)
+          TaskDetail(name: d.name, status: TaskStatus.failed, url: d.url),
+      ];
+
+      handler = (HttpRequest req, Map<String, Object?> body) async {
+        req.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json;
+        if (req.uri.path.endsWith(':beginTransaction')) {
+          req.response.write(
+            jsonEncode(<String, Object?>{'transaction': 'dHgx'}),
+          );
+        } else if (req.uri.path.endsWith(':batchGet')) {
+          req.response.write(
+            jsonEncode(<Map<String, Object?>>[
+              <String, Object?>{
+                'transaction': 'dHgx',
+                'found': firestoreDocumentFor(existing),
+                'readTime': '2026-12-03T12:05:00Z',
+              },
+            ]),
+          );
+        } else if (req.uri.path.endsWith(':commit')) {
+          req.response.write(
+            jsonEncode(<String, Object?>{
+              'writeResults': <Map<String, Object?>>[
+                <String, Object?>{'updateTime': '2026-12-03T12:05:00Z'},
+              ],
+              'commitTime': '2026-12-03T12:05:00Z',
+            }),
+          );
+        }
+        await req.response.close();
+      };
+
+      final saved = await store.saveTerminalOutcome(
+        'task-tx-1',
+        status: TaskStatus.failed,
+        message: 'Simulated failure.',
+        details: terminalDetails,
+        completedAt: completedAt,
+        updatedAt: completedAt,
+      );
+
+      expect(saved, isNotNull);
+      expect(saved!.status, TaskStatus.failed);
+      expect(saved.message, 'Simulated failure.');
+      expect(saved.details, terminalDetails);
+      expect(saved.completedAt, completedAt);
+
+      final batchGetReq = requests.singleWhere(
+        (r) => r.path.endsWith(':batchGet'),
+      );
+      expect(batchGetReq.body['newTransaction'], isNotNull);
+
+      final commitReq = requests.singleWhere((r) => r.path.endsWith(':commit'));
+      expect(commitReq.body['transaction'], 'dHgx');
+      final writes = commitReq.body['writes'] as List<Object?>;
+      final write = writes.single as Map<String, Object?>;
+      final fields =
+          (write['update'] as Map<String, Object?>)['fields']
+              as Map<String, Object?>;
+      expect(fields['status'], <String, Object?>{'stringValue': 'failed'});
+      expect(fields['message'], <String, Object?>{
+        'stringValue': 'Simulated failure.',
+      });
+      expect(fields['completed_at'], <String, Object?>{
+        'timestampValue': '2026-12-03T12:05:00Z',
+      });
+      expect(fields['updated_at'], <String, Object?>{
+        'timestampValue': '2026-12-03T12:05:00Z',
+      });
+
+      // Round-trip validation through TaskRecord.fromFirestoreMap.
+      final parsed = TaskRecord.fromFirestoreMap(<String, Object?>{
+        ...existing.toFirestoreMap(),
+        'status': TaskStatus.failed.wireValue,
+        'message': 'Simulated failure.',
+        'details': <Map<String, Object>>[
+          for (final d in terminalDetails) d.toJson(),
+        ],
+        'completed_at': completedAt,
+        'updated_at': completedAt,
+        'callback_delivered': true,
+      });
+      expect(parsed.status, TaskStatus.failed);
+      expect(parsed.completedAt, completedAt);
+      expect(parsed.callbackDelivered, isTrue);
+
+      // Clearing a previously non-null message to null clears it on the
+      // returned TaskRecord (not just in the Firestore update map).
+      final withExistingMessage = makeTask(
+        uid: 'task-tx-clear',
+      ).copyWith(message: 'temporary in-progress note');
+      handler = (HttpRequest req, Map<String, Object?> body) async {
+        req.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json;
+        if (req.uri.path.endsWith(':batchGet')) {
+          req.response.write(
+            jsonEncode(<Map<String, Object?>>[
+              <String, Object?>{
+                'transaction': 'dHgz',
+                'found': firestoreDocumentFor(withExistingMessage),
+                'readTime': '2026-12-03T12:05:00Z',
+              },
+            ]),
+          );
+        } else if (req.uri.path.endsWith(':commit')) {
+          req.response.write(
+            jsonEncode(<String, Object?>{
+              'writeResults': <Map<String, Object?>>[
+                <String, Object?>{'updateTime': '2026-12-03T12:05:00Z'},
+              ],
+              'commitTime': '2026-12-03T12:05:00Z',
+            }),
+          );
+        }
+        await req.response.close();
+      };
+      final cleared = await store.saveTerminalOutcome(
+        'task-tx-clear',
+        status: TaskStatus.succeeded,
+        message: null,
+        details: terminalDetails,
+        completedAt: completedAt,
+        updatedAt: completedAt,
+      );
+      expect(cleared, isNotNull);
+      expect(cleared!.message, isNull);
+    });
+
+    test('saveTerminalOutcome returns existing terminal record untouched and '
+        'returns null when document is missing', () async {
+      final alreadyTerminal = makeTask(uid: 'task-done').copyWith(
+        status: TaskStatus.succeeded,
+        message: 'Already won.',
+        completedAt: DateTime.utc(2026, 12, 3, 12, 4, 0),
+        updatedAt: DateTime.utc(2026, 12, 3, 12, 4, 0),
+      );
+
+      var returnMissing = false;
+      handler = (HttpRequest req, Map<String, Object?> body) async {
+        req.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json;
+        if (req.uri.path.endsWith(':beginTransaction')) {
+          req.response.write(
+            jsonEncode(<String, Object?>{'transaction': 'dHgy'}),
+          );
+        } else if (req.uri.path.endsWith(':batchGet')) {
+          if (returnMissing) {
+            req.response.write(
+              jsonEncode(<Map<String, Object?>>[
+                <String, Object?>{
+                  'transaction': 'dHgy',
+                  'missing':
+                      'projects/test-project/databases/dummy-ci/documents/'
+                      'task/task-missing',
+                },
+              ]),
+            );
+          } else {
+            req.response.write(
+              jsonEncode(<Map<String, Object?>>[
+                <String, Object?>{
+                  'transaction': 'dHgy',
+                  'found': firestoreDocumentFor(alreadyTerminal),
+                  'readTime': '2026-12-03T12:05:00Z',
+                },
+              ]),
+            );
+          }
+        } else if (req.uri.path.endsWith(':commit')) {
+          req.response.write(
+            jsonEncode(<String, Object?>{
+              'writeResults': const <Object?>[],
+              'commitTime': '2026-12-03T12:05:00Z',
+            }),
+          );
+        } else if (req.uri.path.endsWith(':rollback')) {
+          req.response.write('{}');
+        }
+        await req.response.close();
+      };
+
+      final winning = await store.saveTerminalOutcome(
+        'task-done',
+        status: TaskStatus.infraFailure,
+        message: 'Should not overwrite.',
+        details: const <TaskDetail>[],
+        completedAt: DateTime.utc(2026, 12, 3, 12, 5, 0),
+        updatedAt: DateTime.utc(2026, 12, 3, 12, 5, 0),
+      );
+      expect(winning, alreadyTerminal);
+      for (final req in requests.where((r) => r.path.endsWith(':commit'))) {
+        expect(req.body['writes'], anyOf(isNull, isEmpty));
+      }
+
+      returnMissing = true;
+      final missing = await store.saveTerminalOutcome(
+        'task-missing',
+        status: TaskStatus.succeeded,
+        message: 'Done.',
+        details: const <TaskDetail>[],
+        completedAt: DateTime.utc(2026, 12, 3, 12, 5, 0),
+        updatedAt: DateTime.utc(2026, 12, 3, 12, 5, 0),
+      );
+      expect(missing, isNull);
+
+      await expectLater(
+        store.saveTerminalOutcome(
+          'task-done',
+          status: TaskStatus.inProgress,
+          message: null,
+          details: const <TaskDetail>[],
+          completedAt: DateTime.utc(2026, 12, 3, 12, 5, 0),
+          updatedAt: DateTime.utc(2026, 12, 3, 12, 5, 0),
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        store.saveTerminalOutcome(
+          '../bad',
+          status: TaskStatus.succeeded,
+          message: null,
+          details: const <TaskDetail>[],
+          completedAt: DateTime.utc(2026, 12, 3, 12, 5, 0),
+          updatedAt: DateTime.utc(2026, 12, 3, 12, 5, 0),
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test(
+      'markCallbackDelivered commits callback_delivered and updated_at',
+      () async {
+        handler = (HttpRequest req, Map<String, Object?> body) async {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(
+              jsonEncode(<String, Object?>{
+                'writeResults': <Map<String, Object?>>[
+                  <String, Object?>{'updateTime': '2026-12-03T12:06:00Z'},
+                ],
+                'commitTime': '2026-12-03T12:06:00Z',
+              }),
+            );
+          await req.response.close();
+        };
+
+        await store.markCallbackDelivered(
+          'task-1',
+          updatedAt: DateTime.utc(2026, 12, 3, 12, 6, 0),
+        );
+        expect(requests, hasLength(1));
+        final writes = requests.single.body['writes'] as List<Object?>;
+        final write = writes.single as Map<String, Object?>;
+        expect(write['currentDocument'], <String, Object?>{'exists': true});
+        final fields =
+            (write['update'] as Map<String, Object?>)['fields']
+                as Map<String, Object?>;
+        expect(fields['callback_delivered'], <String, Object?>{
+          'booleanValue': true,
+        });
+        expect(fields['updated_at'], <String, Object?>{
+          'timestampValue': '2026-12-03T12:06:00Z',
+        });
+
+        await expectLater(
+          store.markCallbackDelivered(
+            '../bad',
+            updatedAt: DateTime.utc(2026, 12, 3, 12, 6, 0),
+          ),
+          throwsArgumentError,
+        );
+      },
+    );
+
     test('fromConfig creates a store targeting configured database', () async {
       handler = (HttpRequest req, Map<String, Object?> body) async {
         req.response
@@ -431,6 +774,79 @@ void main() {
           throwsStateError,
         );
         fake.updateError = null;
+
+        await expectLater(
+          fake.saveTerminalOutcome(
+            'fake-1',
+            status: TaskStatus.inProgress,
+            message: null,
+            details: const <TaskDetail>[],
+            completedAt: now,
+            updatedAt: now,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          await fake.saveTerminalOutcome(
+            'missing',
+            status: TaskStatus.succeeded,
+            message: 'ok',
+            details: const <TaskDetail>[],
+            completedAt: now,
+            updatedAt: now,
+          ),
+          isNull,
+        );
+        final saved = await fake.saveTerminalOutcome(
+          'fake-1',
+          status: TaskStatus.succeeded,
+          message: 'ok',
+          details: const <TaskDetail>[],
+          completedAt: now,
+          updatedAt: now,
+        );
+        expect(saved!.status, TaskStatus.succeeded);
+
+        // Passing message: null clears any prior non-null message.
+        fake.put(
+          TaskRecord.initialFromWebhook(
+            const WebhookPayload(
+              uid: 'fake-clear',
+              slug: 'flutter/flutter',
+              branch: 'main',
+              pr: 1,
+              sha: 'abc',
+            ),
+            now: now,
+            logUrlBuilder: (String u, String s) => 'https://x/$u/$s',
+          ).copyWith(message: 'in progress note'),
+        );
+        final clearedFake = await fake.saveTerminalOutcome(
+          'fake-clear',
+          status: TaskStatus.succeeded,
+          message: null,
+          details: const <TaskDetail>[],
+          completedAt: now,
+          updatedAt: now,
+        );
+        expect(clearedFake!.message, isNull);
+        expect((await fake.get('fake-clear'))!.message, isNull);
+        final second = await fake.saveTerminalOutcome(
+          'fake-1',
+          status: TaskStatus.failed,
+          message: 'should not overwrite',
+          details: const <TaskDetail>[],
+          completedAt: now,
+          updatedAt: now,
+        );
+        expect(second!.status, TaskStatus.succeeded);
+
+        await expectLater(
+          fake.markCallbackDelivered('missing', updatedAt: now),
+          throwsStateError,
+        );
+        await fake.markCallbackDelivered('fake-1', updatedAt: now);
+        expect((await fake.get('fake-1'))!.callbackDelivered, isTrue);
 
         fake.clear();
         expect(fake.records, isEmpty);

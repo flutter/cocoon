@@ -26,7 +26,7 @@ final class FakeTaskStore implements TaskStore {
   /// Optional error thrown by [get].
   Object? getError;
 
-  /// Optional error thrown by [markTaskScheduled].
+  /// Optional error thrown by update operations.
   Object? updateError;
 
   /// Unmodifiable view of all stored [TaskRecord]s keyed by `uid`.
@@ -75,6 +75,62 @@ final class FakeTaskStore implements TaskStore {
     }
     _records[uid] = existing.copyWith(
       taskScheduled: true,
+      updatedAt: updatedAt.toUtc(),
+    );
+  }
+
+  @override
+  Future<TaskRecord?> saveTerminalOutcome(
+    String uid, {
+    required TaskStatus status,
+    required String? message,
+    required List<TaskDetail> details,
+    required DateTime completedAt,
+    required DateTime updatedAt,
+  }) async {
+    if (!status.isTerminal) {
+      throw ArgumentError.value(
+        status,
+        'status',
+        'Terminal outcome status must be terminal.',
+      );
+    }
+    if (updateError != null) {
+      Error.throwWithStackTrace(updateError!, StackTrace.current);
+    }
+    final existing = _records[uid];
+    if (existing == null) {
+      return null;
+    }
+    if (existing.status.isTerminal) {
+      return existing;
+    }
+    final updated = existing.copyWith(
+      status: status,
+      message: message,
+      clearMessage: message == null,
+      details: details,
+      completedAt: completedAt.toUtc(),
+      updatedAt: updatedAt.toUtc(),
+    );
+    _records[uid] = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> markCallbackDelivered(
+    String uid, {
+    required DateTime updatedAt,
+  }) async {
+    if (updateError != null) {
+      Error.throwWithStackTrace(updateError!, StackTrace.current);
+    }
+    final existing = _records[uid];
+    if (existing == null) {
+      throw StateError('Task "$uid" does not exist.');
+    }
+    _records[uid] = existing.copyWith(
+      callbackDelivered: true,
       updatedAt: updatedAt.toUtc(),
     );
   }

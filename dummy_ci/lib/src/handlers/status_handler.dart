@@ -13,10 +13,10 @@ import '../auth/jwks_client.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/task_record.dart';
 import '../service/task_store.dart';
+import 'http_helpers.dart';
 import 'json_error_response.dart';
 
 final Logger _log = Logger('StatusHandler');
-final RegExp _whitespacePattern = RegExp(r'\s+');
 
 /// Handles `GET /status?uid=<uid>` reconciliation requests from Cocoon
 /// (RFC 610.0002 §§ 3.2.4, 4.1.3, 8.1.3).
@@ -36,11 +36,13 @@ final class StatusHandler {
 
   /// Handles `GET /status?uid=<uid>`.
   Future<Response> call(Request request) async {
-    final token = _extractBearerToken(
+    final token = extractBearerToken(
       request.headers[HttpHeaders.authorizationHeader],
     );
     if (token == null) {
-      return _unauthorized('Missing or malformed Authorization Bearer token.');
+      return unauthorizedBearerResponse(
+        'Missing or malformed Authorization Bearer token.',
+      );
     }
 
     final Map<String, Object?> claims;
@@ -51,7 +53,7 @@ final class StatusHandler {
       );
     } on JwtVerificationException catch (error) {
       _log.warning('Rejected status JWT: ${error.message}');
-      return _unauthorized('Invalid status JWT.');
+      return unauthorizedBearerResponse('Invalid status JWT.');
     } on JwksFetchException catch (error) {
       _log.warning('Failed to fetch Cocoon JWKS during status auth: $error');
       return jsonErrorResponse(
@@ -127,22 +129,4 @@ final class StatusHandler {
       },
     );
   }
-}
-
-Response _unauthorized(String message) => jsonErrorResponse(
-  HttpStatus.unauthorized,
-  message,
-  headers: const <String, String>{HttpHeaders.wwwAuthenticateHeader: 'Bearer'},
-);
-
-String? _extractBearerToken(String? authorizationHeader) {
-  if (authorizationHeader == null) {
-    return null;
-  }
-  final parts = authorizationHeader.trim().split(_whitespacePattern);
-  if (parts.length != 2 || parts[0].toLowerCase() != 'bearer') {
-    return null;
-  }
-  final token = parts[1];
-  return token.isEmpty ? null : token;
 }
