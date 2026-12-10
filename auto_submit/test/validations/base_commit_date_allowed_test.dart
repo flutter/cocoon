@@ -71,7 +71,7 @@ void main() {
   });
 
   test(
-    'Pull request is valid when base is earlier than 7 days with config override',
+    'Pull request is valid when base is newer than 7 days with config override',
     () async {
       const org = 'flutter';
       const repo = 'flutter';
