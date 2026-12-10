@@ -105,7 +105,7 @@ class Scheduler {
 
   /// Briefly describes what the "Merge Queue Guard" check is for.
   ///
-  /// Find more details about this check at [kMergeQueueLockName].
+  /// Find more details about this check at [Config.kMergeQueueLockName].
   ///
   /// This description appears next to the Github check run in the pull request
   /// and merge queue UI.
@@ -131,7 +131,7 @@ class Scheduler {
 
   /// Briefly describes what the "Presubmit" check is for.
   ///
-  /// Find more details about this check at [kPresubmitCheckName].
+  /// Find more details about this check at [Config.kPresubmitCheckName].
   ///
   /// This description appears next to the Github check run in the pull request
   /// and merge queue UI.
@@ -162,7 +162,8 @@ class Scheduler {
   /// Schedule tasks against [PullRequest].
   ///
   /// If [PullRequest] was merged, schedule prod tasks against it.
-  /// Otherwise if it is presubmit, schedule try tasks against it.
+  /// Otherwise, a warning is logged and nothing is scheduled; presubmit (try)
+  /// tasks are scheduled by [triggerPresubmitTargets] instead.
   Future<void> addPullRequest(PullRequest pr) async {
     // TODO(chillers): Support triggering on presubmit. https://github.com/flutter/flutter/issues/77858
     if (!pr.merged!) {
@@ -316,7 +317,7 @@ class Scheduler {
       }
     }
 
-    // Reverses commits to be in order of oldest to newest.
+    // Commits are returned in the order sorted above: newest to oldest.
     return newCommits;
   }
 
@@ -346,7 +347,7 @@ class Scheduler {
   ///
   /// Cancels all existing targets then schedules the targets.
   ///
-  /// Schedules a [kCiYamlCheckName] to validate [CiYamlSet] is valid and all builds were able to be triggered.
+  /// Schedules a [Config.kCiYamlCheckName] to validate [CiYamlSet] is valid and all builds were able to be triggered.
   /// If [builderTriggerList] is specified, then trigger only those targets.
   Future<void> triggerPresubmitTargets({
     required PullRequest pullRequest,
@@ -393,8 +394,8 @@ class Scheduler {
     final mergeQueueGuard = lockResult.mergeQueueGuard;
     final presubmit = lockResult.presubmit;
 
-    // Track if we should unlock the merge group lock in case of non-fusion or
-    // revert bots.
+    // Track if we should unlock the merge group lock immediately, which is the
+    // case for repositories other than flutter/flutter and flutter/packages.
     var unlockMergeGroup = false;
 
     final ciValidationCheckRun = await _createCiYamlCheckRun(pullRequest, slug);
@@ -563,7 +564,10 @@ class Scheduler {
         conclusion: CheckRunConclusion.success,
       );
     } else {
-      log.warn('Marking $description ${Config.kCiYamlCheckName} as failed', e);
+      log.warn(
+        'Marking $description ${Config.kCiYamlCheckName} as failed',
+        exception,
+      );
       // Failure when validating ci.yaml
       await _githubChecksService.githubChecksUtil.updateCheckRun(
         _config,
@@ -1009,7 +1013,8 @@ $s
     }
   }
 
-  /// Completes the checkruns such as:
+  /// Completes the [lock] check run (such as "Merge Queue Guard", "Dashboard
+  /// Checks" or "Presubmit") with a successful conclusion.
   Future<void> unlockCheckRun(
     RepositorySlug slug,
     String headSha,
@@ -1062,7 +1067,7 @@ $s
     String? detailsUrl,
   }) async {
     log.info('''
-Require action for merge group guard ${lock.id} for:
+Require action for ${Config.kDashboardCheckName} ${lock.id} for:
 head sha: $headSha
 slug: $slug
 summary: $summary
@@ -1422,7 +1427,7 @@ defined in:
     }
   }
 
-  /// Whether the [checkRunEvent] is for a merge group (rather than a pull request).
+  /// Whether the [checkRun] is for a merge group (rather than a pull request).
   bool detectMergeGroup(cocoon_checks.CheckRun checkRun) {
     final headBranch = checkRun.checkSuite?.headBranch;
     if (headBranch == null) {
@@ -2170,7 +2175,7 @@ enum _FlutterRepoTestsToRun {
   /// Run only tests in the framework (that use an engine), skipping engine tests.
   frameworkTestsOnly,
 
-  /// No tests.
+  /// Run only the `Linux analyze` target, skipping all other tests.
   frameworkFlutterAnalyzeOnly,
 }
 
