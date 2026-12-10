@@ -5,14 +5,17 @@
 import 'dart:convert';
 
 import 'package:buildbucket/buildbucket_pb.dart' as bbv2;
+import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_server/logging.dart';
-import 'package:collection/collection.dart';
 import 'package:github/github.dart';
 import 'package:retry/retry.dart';
 
 import '../../../cocoon_service.dart';
+import '../../model/common/presubmit_completed_check.dart';
 import '../../request_handling/exceptions.dart';
 import '../../request_handling/subscription_handler.dart';
+import '../../service/luci_build_service/build_tags.dart';
+import '../../service/luci_build_service/user_data.dart';
 
 /// Subscription for making requests to BuildBucket.
 ///
@@ -30,13 +33,17 @@ final class SchedulerRequestSubscription extends SubscriptionHandler {
     required super.cache,
     required super.config,
     required BuildBucketClient buildBucketClient,
+    required PresubmitBuildCompletionService presubmitBuildCompletionService,
     super.authProvider,
     RetryOptions retryOptions = Config.schedulerRetry,
   }) : _retryOptions = retryOptions,
        _buildBucketClient = buildBucketClient,
+       _presubmitBuildCompletionService = presubmitBuildCompletionService,
        super(subscriptionName: 'cocoon-scheduler-requests-sub');
 
   final BuildBucketClient _buildBucketClient;
+
+  final PresubmitBuildCompletionService _presubmitBuildCompletionService;
 
   final RetryOptions _retryOptions;
 
@@ -107,48 +114,138 @@ final class SchedulerRequestSubscription extends SubscriptionHandler {
     List<String> errors,
   ) async {
     for (var failed in batchRequest.requests) {
-      final url =
-          failed.scheduleBuild.properties.fields['git_url']?.stringValue;
-      final builder = failed.scheduleBuild.builder.builder;
-      final checkRunId = failed.scheduleBuild.tags
-          .firstWhereOrNull((t) => t.key == 'github_checkrun')
-          ?.value;
-      final pathSegments = Uri.tryParse(url ?? '')?.pathSegments ?? [];
-      if (url == null ||
-          pathSegments.length != 2 ||
-          int.tryParse(checkRunId ?? '') == null) {
-        log.warn('missing url / github_checkrun for $builder');
+      final scheduleBuild = failed.scheduleBuild;
+      final builder = scheduleBuild.builder.builder;
+      if (!scheduleBuild.hasNotify() || scheduleBuild.notify.userData.isEmpty) {
+        log.warn('missing notify userData for $builder');
         continue;
       }
 
-      final slug = RepositorySlug(pathSegments[0], pathSegments[1]);
-      final githubService = await config.createGithubService(slug);
-      final checkRun = CheckRun.fromJson({
-        'id': int.parse(checkRunId!),
-        'status': CheckRunStatus.completed,
-        'check_suite': const {'id': null},
-        'started_at': '${DateTime.now()}',
-        'conclusion': null,
-        'name': builder,
-      });
+      final PresubmitUserData userData;
+      try {
+        userData = PresubmitUserData.fromBytes(scheduleBuild.notify.userData);
+      } catch (e) {
+        // Non-presubmit builds (e.g. postsubmit builds using PostsubmitUserData)
+        // are not tracked as presubmit check runs.
+        log.warn('Unable to decode PresubmitUserData for $builder: $e');
+        continue;
+      }
 
-      await githubService.updateCheckRun(
-        slug: slug,
-        checkRun: checkRun,
-        status: CheckRunStatus.completed,
-        conclusion: CheckRunConclusion.failure,
-        output: CheckRunOutput(
-          title: 'Failed to schedule build',
-          summary:
-              '''
+      final summary =
+          '''
 Failed to schedule `$builder`:
 
 ```
 ${errors.isEmpty ? 'unknown' : errors.map((t) => t.trim()).join('\n')}
 ```
-''',
-        ),
-      );
+''';
+
+      final tagSet = BuildTags.fromStringPairs(scheduleBuild.tags);
+      final isMergeQueue =
+          tagSet.containsType<InMergeQueueBuildTag>() ||
+          tryParseGitHubMergeQueueBranch(userData.commit.branch).parsed;
+
+      if (isMergeQueue ||
+          (userData.guardCheckRunId == null && userData.checkRunId != null)) {
+        final checkRunId = userData.checkRunId;
+        if (checkRunId == null) {
+          log.warn('missing check_run_id in userData for $builder');
+          continue;
+        }
+        final slug = userData.commit.slug;
+        try {
+          final githubService = await config.createGithubService(slug);
+          final checkRun = CheckRun.fromJson({
+            'id': checkRunId,
+            'status': CheckRunStatus.completed,
+            'check_suite': {'id': userData.checkSuiteId},
+            'started_at': DateTime.timestamp().toIso8601String(),
+            'conclusion': null,
+            'name': builder,
+          });
+
+          await githubService.updateCheckRun(
+            slug: slug,
+            checkRun: checkRun,
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.failure,
+            output: CheckRunOutput(
+              title: 'Failed to schedule build',
+              summary: summary,
+            ),
+          );
+        } catch (e, s) {
+          log.warn(
+            'Failed to update check run $checkRunId for unscheduled $builder',
+            e,
+            s,
+          );
+        }
+
+        if (isMergeQueue) {
+          final completedJob = PresubmitCompletedJob(
+            name: builder,
+            sha: userData.commit.sha,
+            slug: slug,
+            status: TaskStatus.infraFailure,
+            isMergeGroup: true,
+            checkRunId: checkRunId,
+            checkSuiteId: userData.checkSuiteId,
+            headBranch: userData.commit.branch,
+            attempt: tagSet.currentAttempt,
+            endTime: DateTime.timestamp().millisecondsSinceEpoch,
+            summary: summary,
+            author: tagSet.author,
+          );
+          try {
+            await _presubmitBuildCompletionService.processBuildCompleted(
+              completedJob,
+            );
+          } catch (e, s) {
+            log.warn(
+              'Failed to process unscheduled merge queue build $builder',
+              e,
+              s,
+            );
+          }
+        }
+      } else {
+        final guardCheckRunId = userData.guardCheckRunId;
+        final stage = userData.stage;
+        if (guardCheckRunId == null || stage == null) {
+          log.warn(
+            'missing guard_check_run_id / stage in userData for $builder',
+          );
+          continue;
+        }
+        final completedJob = PresubmitCompletedJob(
+          name: builder,
+          sha: userData.commit.sha,
+          slug: userData.commit.slug,
+          status: TaskStatus.infraFailure,
+          isMergeGroup: false,
+          checkRunId: guardCheckRunId,
+          checkSuiteId: userData.checkSuiteId,
+          headBranch: userData.commit.branch,
+          stage: stage,
+          prNum: userData.pullRequestNumber,
+          attempt: tagSet.currentAttempt,
+          endTime: DateTime.timestamp().millisecondsSinceEpoch,
+          summary: summary,
+          author: tagSet.author,
+        );
+        try {
+          await _presubmitBuildCompletionService.processBuildCompleted(
+            completedJob,
+          );
+        } catch (e, s) {
+          log.warn(
+            'Failed to process unscheduled presubmit build $builder',
+            e,
+            s,
+          );
+        }
+      }
     }
   }
 

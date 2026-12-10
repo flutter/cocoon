@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
+
 import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
@@ -83,6 +85,107 @@ void main() {
         );
         expect(checkDoc.name, endsWith(checkId.documentId));
       });
+
+      test(
+        'creates PresubmitGuard using mergeQueueGuard when dashboardChecks is null',
+        () async {
+          config.dynamicConfig = DynamicConfig();
+          final mergeQueueGuard = CheckRun.fromJson({
+            'id': 234,
+            'name': 'Merge Queue Guard',
+            'head_sha': sha,
+            'started_at': DateTime.now().toIso8601String(),
+            'check_suite': {'id': 456},
+          });
+
+          await UnifiedCheckRun.initializeCiStagingDocument(
+            firestoreService: firestoreService,
+            slug: slug,
+            sha: sha,
+            stage: CiStage.fusionEngineBuild,
+            tasks: ['linux', 'mac'],
+            config: config,
+            pullRequest: pullRequest,
+            mergeQueueGuard: mergeQueueGuard,
+          );
+
+          final guardId = PresubmitGuard.documentIdFor(
+            slug: slug,
+            prNum: 1,
+            checkRunId: mergeQueueGuard.id!,
+            stage: CiStage.fusionEngineBuild,
+          );
+          final guardDoc = await firestoreService.getDocument(
+            'projects/flutter-dashboard/databases/cocoon/documents/presubmit_guards/${guardId.documentId}',
+          );
+          final guard = PresubmitGuard.fromDocument(guardDoc);
+          expect(guard.hasLegacyCheckRunGuard, isFalse);
+          expect(guard.checkRun.id, mergeQueueGuard.id);
+          expect(guard.checkRunGuard, isNull);
+
+          final checkId = PresubmitJob.documentIdFor(
+            slug: slug,
+            checkRunId: mergeQueueGuard.id!,
+            jobName: 'linux',
+            attemptNumber: 1,
+          );
+          final checkDoc = await firestoreService.getDocument(
+            'projects/flutter-dashboard/databases/cocoon/documents/presubmit_jobs/${checkId.documentId}',
+          );
+          expect(checkDoc.name, endsWith(checkId.documentId));
+        },
+      );
+
+      test(
+        'preserves legacy check_run_guard when dashboardChecks is provided',
+        () async {
+          config.dynamicConfig = DynamicConfig();
+          final dashboardCheckRun = CheckRun.fromJson({
+            'id': 321,
+            'name': 'Dashboard Checks',
+            'head_sha': sha,
+            'started_at': DateTime.now().toIso8601String(),
+            'check_suite': {'id': 456},
+          });
+
+          await UnifiedCheckRun.initializeCiStagingDocument(
+            firestoreService: firestoreService,
+            slug: slug,
+            sha: sha,
+            stage: CiStage.fusionTests,
+            tasks: ['linux'],
+            config: config,
+            pullRequest: pullRequest,
+            dashboardChecks: dashboardCheckRun,
+            mergeQueueGuard: checkRun,
+          );
+
+          final guardId = PresubmitGuard.documentIdFor(
+            slug: slug,
+            prNum: 1,
+            checkRunId: dashboardCheckRun.id!,
+            stage: CiStage.fusionTests,
+          );
+          final guardDoc = await firestoreService.getDocument(
+            'projects/flutter-dashboard/databases/cocoon/documents/presubmit_guards/${guardId.documentId}',
+          );
+          final guard = PresubmitGuard.fromDocument(guardDoc);
+          expect(guard.hasLegacyCheckRunGuard, isTrue);
+          expect(guard.checkRun.id, dashboardCheckRun.id);
+          expect(guard.checkRunGuard?.id, checkRun.id);
+
+          final checkId = PresubmitJob.documentIdFor(
+            slug: slug,
+            checkRunId: dashboardCheckRun.id!,
+            jobName: 'linux',
+            attemptNumber: 1,
+          );
+          final checkDoc = await firestoreService.getDocument(
+            'projects/flutter-dashboard/databases/cocoon/documents/presubmit_jobs/${checkId.documentId}',
+          );
+          expect(checkDoc.name, endsWith(checkId.documentId));
+        },
+      );
     });
 
     group('markConclusion', () {
@@ -310,6 +413,85 @@ void main() {
         expect(checkDoc.buildNumber, 456);
         expect(checkDoc.buildId, Int64.MAX_VALUE);
       });
+
+      test(
+        'returns both dashboardChecks and mergeQueueGuard for legacy guards with check_run_guard',
+        () async {
+          final legacyDashboardCheckRun = CheckRun.fromJson({
+            'id': 900,
+            'name': 'Dashboard Checks',
+            'head_sha': sha,
+            'started_at': DateTime.now().toIso8601String(),
+            'check_suite': {'id': 456},
+          });
+          final legacyMergeQueueGuard = CheckRun.fromJson({
+            'id': 901,
+            'name': 'Merge Queue Guard',
+            'head_sha': sha,
+            'started_at': DateTime.now().toIso8601String(),
+            'check_suite': {'id': 456},
+          });
+          final legacyGuardId = PresubmitGuardId(
+            slug: slug,
+            prNum: 2,
+            checkRunId: legacyDashboardCheckRun.id!,
+            stage: CiStage.genericTests,
+          );
+          final legacyGuard = PresubmitGuard(
+            checkRun: legacyDashboardCheckRun,
+            checkRunGuard: legacyMergeQueueGuard,
+            headSha: sha,
+            slug: slug,
+            prNum: 2,
+            stage: CiStage.genericTests,
+            creationTime: 1000,
+            author: 'dash',
+            jobs: {'linux': TaskStatus.waitingForBackfill},
+          );
+          final legacyDashboardJson = json.encode(
+            legacyDashboardCheckRun.toJson(),
+          );
+          final legacyGuardJson = json.encode(legacyMergeQueueGuard.toJson());
+          final legacyJob = PresubmitJob.init(
+            slug: slug,
+            jobName: 'linux',
+            checkRunId: legacyGuardId.checkRunId,
+            creationTime: 1000,
+          );
+          firestoreService.putDocument(legacyGuard);
+          firestoreService.putDocument(legacyJob);
+
+          // Missing job returns both legacy Dashboard Checks and Merge Queue Guard.
+          final missingResult = await UnifiedCheckRun.markConclusion(
+            firestoreService: firestoreService,
+            guardId: legacyGuardId,
+            state: const PresubmitJobState(
+              jobName: 'missing',
+              status: TaskStatus.succeeded,
+              attemptNumber: 1,
+            ),
+          );
+          expect(missingResult.result, PresubmitGuardConclusionResult.missing);
+          expect(missingResult.dashboardChecks, legacyDashboardJson);
+          expect(missingResult.mergeQueueGuard, legacyGuardJson);
+
+          // Successful transition returns both legacy Dashboard Checks and Merge Queue Guard.
+          final okResult = await UnifiedCheckRun.markConclusion(
+            firestoreService: firestoreService,
+            guardId: legacyGuardId,
+            state: const PresubmitJobState(
+              jobName: 'linux',
+              status: TaskStatus.succeeded,
+              attemptNumber: 1,
+              startTime: 2000,
+              endTime: 3000,
+            ),
+          );
+          expect(okResult.result, PresubmitGuardConclusionResult.ok);
+          expect(okResult.dashboardChecks, legacyDashboardJson);
+          expect(okResult.mergeQueueGuard, legacyGuardJson);
+        },
+      );
     });
     group('reInitializeFailedJobs', () {
       late PresubmitGuardId fusionGuardId;

@@ -64,21 +64,27 @@ final class RerunFailedJob extends ApiRequestHandler {
       throw NotFoundException('No PresubmitGuard found for PR $slug/$prNumber');
     }
 
+    final checkRunName =
+        !guard.hasLegacyCheckRunGuard &&
+            guard.checkRun.name == Config.kMergeQueueLockName
+        ? Config.kMergeQueueLockName
+        : Config.kDashboardCheckName;
+
     final PullRequest pullRequest;
     try {
       pullRequest = await PrCheckRuns.findPullRequestFor(
         _firestore,
         guard.checkRunId,
-        Config.kDashboardCheckName,
+        checkRunName,
       );
     } catch (e, st) {
       log.error(
-        'Error finding pull request for ${Config.kDashboardCheckName} with ${guard.checkRunId} id',
+        'Error finding pull request for $checkRunName with ${guard.checkRunId} id',
         e,
         st,
       );
       throw NotFoundException(
-        'No pull request found for ${Config.kDashboardCheckName} with ${guard.checkRunId} id',
+        'No pull request found for $checkRunName with ${guard.checkRunId} id',
       );
     }
 
@@ -126,6 +132,7 @@ final class RerunFailedJob extends ApiRequestHandler {
       pullRequest: pullRequest,
       engineArtifacts: artifacts,
       dashboardChecks: rerunInfo.dashboardChecks,
+      mergeQueueGuard: rerunInfo.mergeQueueGuard,
       stage: rerunInfo.stage,
     );
 

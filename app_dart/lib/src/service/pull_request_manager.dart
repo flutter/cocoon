@@ -1107,7 +1107,7 @@ The "Merge" button is also unlocked. To bypass presubmits as well as the tree st
         pullRequest.labels?.any((label) => label.name == kEmergencyLabel) ??
         false;
     if (hasEmergencyLabel) {
-      // The merge queue guard and dashboard checks can be unlocked without approval checks because:
+      // The merge queue guard can be unlocked without approval checks because:
       //
       // * For manual merges the GitHub repo settings already require minimum
       //   approvals before the PR can be submitted.
@@ -1121,7 +1121,7 @@ The "Merge" button is also unlocked. To bypass presubmits as well as the tree st
 
   Future<void> _unlockCheckrunsForEmergency() async {
     // Unlock only the merge queue guard for emergency. Do not unlock
-    // dashboard checks. See: https://github.com/flutter/flutter/issues/189729
+    // presubmit check. See: https://github.com/flutter/flutter/issues/189729
     await _unlockCheckrun(Config.kMergeQueueLockName);
 
     // Let the developer know what is happening with the MQ when this label is found the first time.
