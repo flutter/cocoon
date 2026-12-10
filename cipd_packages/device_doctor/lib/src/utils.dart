@@ -57,34 +57,6 @@ Directory dir(
   );
 }
 
-Future<dynamic> inDirectory(
-  dynamic directory,
-  Future<dynamic> Function() action,
-) async {
-  final previousCwd = path.current;
-  try {
-    cd(directory);
-    return await action();
-  } finally {
-    cd(previousCwd);
-  }
-}
-
-void cd(dynamic directory) {
-  Directory d;
-  if (directory is String) {
-    d = dir(directory);
-  } else if (directory is Directory) {
-    d = directory;
-  } else {
-    throw 'Unsupported type ${directory.runtimeType} of $directory';
-  }
-
-  if (!d.existsSync()) {
-    throw 'Cannot cd into directory that does not exist: $directory';
-  }
-}
-
 /// Starts a process for an executable command, and returns the process.
 Future<Process> startProcess(
   String executable,
