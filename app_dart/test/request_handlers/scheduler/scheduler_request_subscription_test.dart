@@ -487,46 +487,40 @@ error: {
     },
   );
 
-  test(
-    'retries BatchRequestException and surfaces message on exhaustion',
-    () async {
-      when(
-        buildBucketClient.batch(any),
-      ).thenThrow(BatchRequestException('Failed to execute all requests'));
+  test('does not retry BatchRequestException and surfaces message', () async {
+    when(
+      buildBucketClient.batch(any),
+    ).thenThrow(BatchRequestException('Failed to execute all requests'));
 
-      final userData = PresubmitUserData(
-        commit: CommitRef(
-          slug: Config.flutterSlug,
-          sha: 'abc123',
-          branch: 'master',
-        ),
-        guardCheckRunId: 98765,
-        checkSuiteId: 55,
-        pullRequestNumber: 42,
-        stage: CiStage.fusionTests,
-      );
+    final userData = PresubmitUserData(
+      commit: CommitRef(
+        slug: Config.flutterSlug,
+        sha: 'abc123',
+        branch: 'master',
+      ),
+      guardCheckRunId: 98765,
+      checkSuiteId: 55,
+      pullRequestNumber: 42,
+      stage: CiStage.fusionTests,
+    );
 
-      tester.message = scheduleBuildMessage([
-        scheduleBuildEntry(
-          builder: 'Linux A',
-          userDataBytes: userData.toBytes(),
-        ),
-      ]);
+    tester.message = scheduleBuildMessage([
+      scheduleBuildEntry(builder: 'Linux A', userDataBytes: userData.toBytes()),
+    ]);
 
-      final response = await tester.post(handler);
-      expect(response.statusCode, HttpStatus.ok);
-      expect(verify(buildBucketClient.batch(any)).callCount, 3);
+    final response = await tester.post(handler);
+    expect(response.statusCode, HttpStatus.ok);
+    expect(verify(buildBucketClient.batch(any)).callCount, 1);
 
-      final captured =
-          verify(
-                mockPresubmitBuildCompletionService.processBuildCompleted(
-                  captureAny,
-                ),
-              ).captured.single
-              as PresubmitCompletedJob;
-      expect(captured.summary, contains('Failed to execute all requests'));
-    },
-  );
+    final captured =
+        verify(
+              mockPresubmitBuildCompletionService.processBuildCompleted(
+                captureAny,
+              ),
+            ).captured.single
+            as PresubmitCompletedJob;
+    expect(captured.summary, contains('Failed to execute all requests'));
+  });
 
   test(
     'does not retry permanent BuildBucketException 400 and surfaces error',

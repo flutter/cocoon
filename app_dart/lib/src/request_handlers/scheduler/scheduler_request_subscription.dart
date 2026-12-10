@@ -62,7 +62,11 @@ final class SchedulerRequestSubscription extends SubscriptionHandler {
   final DateTime Function() _utcNow;
 
   static bool _isRetryableException(Exception e) {
-    if (e is InternalServerError || e is BatchRequestException) {
+    // Do not retry BatchRequestException: BuildBucketClient.batch throws it
+    // only after an HTTP < 300 partial response and discards the partial
+    // results, so retrying without requestId deduplication would duplicate
+    // already-scheduled builds.
+    if (e is InternalServerError) {
       return true;
     }
     if (e is BuildBucketException) {
