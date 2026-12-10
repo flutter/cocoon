@@ -528,7 +528,7 @@ void main() {
       });
 
       test('schedules tasks against merged PRs (fusion)', () async {
-        // NOTE: The scheduler doesn't actually do anything except for write backfill requests - unless its a release.
+        // NOTE: The scheduler doesn't actually do anything except for write backfill requests.
         // When backfills are picked up, they'll go through the same flow (schedulePostsubmitBuilds).
         ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionCiYaml);
         final mergedPr = generatePullRequest();
