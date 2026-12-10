@@ -73,10 +73,11 @@ void main() {
         ..createSync(recursive: true, exclusive: true)
         ..writeAsStringSync('123', mode: FileMode.write, encoding: utf8);
 
-      expect(() async {
-        await codesignVisitor.readPassword(appSpecificPasswordFilePath);
-        await fileSystem.file(appSpecificPasswordFilePath).delete();
-      }, returnsNormally);
+      expect(
+        await codesignVisitor.readPassword(appSpecificPasswordFilePath),
+        '123',
+      );
+      await fileSystem.file(appSpecificPasswordFilePath).delete();
     });
   });
 
