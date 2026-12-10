@@ -38,10 +38,7 @@ void main() {
         final target = generateTarget(
           1,
           platform: 'Mac_ios',
-          platformProperties: <String, String>{
-            // This should be overrided by the target specific property
-            'xcode': 'abc',
-          },
+          platformProperties: <String, String>{'xcode': 'abc'},
         );
         expect(target.getIgnoreFlakiness(), false);
       });
@@ -50,10 +47,7 @@ void main() {
         final target = generateTarget(
           1,
           platform: 'Mac_ios',
-          platformProperties: <String, String>{
-            // This should be overrided by the target specific property
-            'ignore_flakiness': 'true',
-          },
+          platformProperties: <String, String>{'ignore_flakiness': 'true'},
         );
         expect(target.getIgnoreFlakiness(), true);
       });
@@ -65,7 +59,7 @@ void main() {
             1,
             platform: 'Mac_ios',
             platformProperties: <String, String>{
-              // This should be overrided by the target specific property
+              // This should be overridden by the target specific property
               'ignore_flakiness': 'true',
             },
             properties: <String, String>{'ignore_flakiness': 'false'},
@@ -87,10 +81,7 @@ void main() {
         final target = generateTarget(
           1,
           platform: 'Mac_ios',
-          platformProperties: <String, String>{
-            // This should be overrided by the target specific property
-            'xcode': 'abc',
-          },
+          platformProperties: <String, String>{'xcode': 'abc'},
         );
         expect(target.flakinessThreshold, isNull);
       });
@@ -100,7 +91,7 @@ void main() {
           1,
           platform: 'Mac',
           platformProperties: <String, String>{
-            // This should be overrided by the target specific property
+            // This should be overridden by the target specific property
             '\$flutter/osx_sdk':
                 '{"sdk_version": "12abc", "runtime_versions": ["ios-11-0", "ios-12-0"]}',
           },
@@ -124,10 +115,7 @@ void main() {
         final target = generateTarget(
           1,
           platform: 'Linux_build_test',
-          platformProperties: <String, String>{
-            // This should be overrided by the target specific property
-            'android_sdk': 'abc',
-          },
+          platformProperties: <String, String>{'android_sdk': 'abc'},
           properties: <String, String>{
             'xcode': '12abc',
             'tags': '["devicelab", "android", "linux"]',
@@ -140,10 +128,7 @@ void main() {
         final target = generateTarget(
           1,
           platform: 'Linux_build_test',
-          platformProperties: <String, String>{
-            // This should be overrided by the target specific property
-            'android_sdk': 'abc',
-          },
+          platformProperties: <String, String>{'android_sdk': 'abc'},
         );
         expect(target.tags, isEmpty);
       });

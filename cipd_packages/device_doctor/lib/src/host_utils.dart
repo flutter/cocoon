@@ -18,7 +18,7 @@ Future<bool> killAllRunningProcessesOnWindows(
   ProcessManager? processManager,
 }) async {
   processManager ??= const LocalProcessManager();
-  // Avoid endless loop when a process from a different use exists, and fails
+  // Avoid endless loop when a process from a different user exists, and fails
   // to get killed every try.
   var tries = 3;
   while (tries > 0) {
@@ -33,7 +33,7 @@ Future<bool> killAllRunningProcessesOnWindows(
     for (var pid in pids) {
       processManager.runSync(<String>['taskkill', '/pid', pid, '/f']);
     }
-    // Killed processes don't release resources instantenously.
+    // Killed processes don't release resources instantaneously.
     const delay = Duration(seconds: 1);
     await Future<void>.delayed(delay);
   }

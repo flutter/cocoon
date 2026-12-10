@@ -92,7 +92,7 @@ class TokenInfo {
   @JsonKey(name: 'family_name')
   final String? familyName;
 
-  /// The user's local code (e.g. "en")
+  /// The user's locale code (e.g. "en")
   @JsonKey(name: 'locale')
   final String? locale;
 

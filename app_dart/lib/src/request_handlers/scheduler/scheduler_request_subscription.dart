@@ -61,7 +61,7 @@ final class SchedulerRequestSubscription extends SubscriptionHandler {
       'Read the following data: ${batchRequest.toProto3Json().toString()}',
     );
 
-    /// Retry scheduling builds upto 3 times.
+    /// Retry scheduling builds up to 3 times.
     ///
     /// Log error message when still failing after retry. Avoid endless rescheduling
     /// by acking the pub/sub message without throwing an exception.

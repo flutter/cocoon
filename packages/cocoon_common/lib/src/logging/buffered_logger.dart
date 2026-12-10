@@ -13,7 +13,7 @@ import 'severity.dart';
 
 /// An implementation of [LogSink] that records [messages] in memory.
 final class BufferedLogger with LogSink {
-  /// Creates a new emtpy buffered logger.
+  /// Creates a new empty buffered logger.
   factory BufferedLogger() = BufferedLogger.forTesting;
 
   @visibleForTesting

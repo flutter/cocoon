@@ -102,9 +102,9 @@ class RequestedAction {
 ///
 /// The event may request one of two actions:
 ///
-/// * `checks_requested`: request to create checks and kick of CI tasks.
-/// * `destroyed`: a notification that a `merge_group` is no longer neede and CI
-///   jobs can be stopped.
+/// * `checks_requested`: request to create checks and kick off CI tasks.
+/// * `destroyed`: a notification that a `merge_group` is no longer needed and
+///   CI jobs can be stopped.
 ///
 /// See more:
 ///  * https://docs.github.com/en/webhooks/webhook-events-and-payloads#merge_group.

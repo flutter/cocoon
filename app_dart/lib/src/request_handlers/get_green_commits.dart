@@ -22,7 +22,7 @@ import '../service/config.dart';
 /// 1. The [Commit] inside [CommitStatus] had all its tests run (at least those that are not in bringup)
 /// 2. all the blocking [Task] in [CommitStatus] should pass
 /// A [List<String>] of commit shas of the qualified [CommitStatus]s are returned, in the order of [Commit] timestamp, i.e.,
-/// A [Commit] with an earlier timestamp will apprear earlier in the result [List<String>], as compared to another [Commit]
+/// A [Commit] with an earlier timestamp will appear earlier in the result [List<String>], as compared to another [Commit]
 /// with a later timestamp.
 ///
 /// Parameters:

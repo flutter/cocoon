@@ -100,6 +100,7 @@ final class TaskId extends AppDocumentId<Task> {
 /// ```
 ///  /projects/flutter-dashboard/databases/cocoon/commits/
 ///    document: <this.commitSha>_<this.taskName>_<this.attempt>
+/// ```
 ///
 /// See also: [TaskId].
 final class Task extends AppDocument<Task> {

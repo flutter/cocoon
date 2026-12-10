@@ -17,7 +17,7 @@ sealed class EngineArtifacts {
   const factory EngineArtifacts.builtFromSource({required String commitSha}) =
       SpecifiedEngineArtifacts._builtFromSourceUsingSha;
 
-  /// This build should use engine artifacts built during post-submiut for [commitSha].
+  /// This build should use engine artifacts built during post-submit for [commitSha].
   const factory EngineArtifacts.usingExistingEngine({
     required String commitSha,
   }) = SpecifiedEngineArtifacts._alreadyBuiltAtExistingSha;

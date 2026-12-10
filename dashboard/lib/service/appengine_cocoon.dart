@@ -104,7 +104,7 @@ class AppEngineCocoonService implements CocoonService {
   Future<CocoonResponse<List<String>>> fetchRepos() async {
     final getReposUrl = apiEndpoint('/api/public/repos');
 
-    // This endpoint returns a JSON array of strings.1
+    // This endpoint returns a JSON array of strings.
     final response = await _client.get(getReposUrl);
 
     if (response.statusCode != HttpStatus.ok) {
@@ -489,7 +489,7 @@ class AppEngineCocoonService implements CocoonService {
     if (idToken == null || idToken.isEmpty) {
       return const CocoonResponse<bool>.error(
         'Sign in to trigger reruns',
-        statusCode: 401 /* HTTP Unathorized */,
+        statusCode: 401 /* HTTP Unauthorized */,
       );
     }
 
@@ -705,7 +705,7 @@ class AppEngineCocoonService implements CocoonService {
   /// Construct the API endpoint based on the priority of using a local endpoint
   /// before falling back to the production endpoint.
   ///
-  /// This functions resolves the relative url endpoint to the production endpoint
+  /// This function resolves the relative url endpoint to the production endpoint
   /// that can be used on web to the production endpoint if running not on web.
   /// This is because only on web a Cocoon backend can be running from the same
   /// host as this Flutter application, but on mobile we need to ping a separate

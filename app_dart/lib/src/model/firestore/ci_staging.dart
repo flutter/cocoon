@@ -96,7 +96,7 @@ final class CiStaging extends AppDocument<CiStaging> {
     required String sha,
     required CiStage stage,
   }) {
-    // Document names cannot cannot have '/' in the document id.
+    // Document names cannot have '/' in the document id.
     final docId = documentIdFor(slug: slug, sha: sha, stage: stage);
     return '$kDocumentParent/$_collectionId/${docId.documentId}';
   }

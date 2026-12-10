@@ -33,7 +33,7 @@ import '../service/scheduler/ci_yaml_fetcher.dart';
 /// * Checking remaining build attempts and rescheduling failed builds.
 /// * Suppressing failing conclusions if a test is marked as suppressed.
 /// * Updating GitHub Check Run statuses for individual presubmit builds.
-/// * Calling [Scheduler.processBuildCompleted] to progress CI stages or merge queues.
+/// * Calling [PresubmitBuildCompletionService.processBuildCompleted] to progress CI stages or merge queues.
 base class PresubmitSubscription extends SubscriptionHandler {
   /// Creates an endpoint for listening to LUCI status updates.
   const PresubmitSubscription({
@@ -42,20 +42,20 @@ base class PresubmitSubscription extends SubscriptionHandler {
     required LuciBuildService luciBuildService,
     required GithubChecksService githubChecksService,
     required CiYamlFetcher ciYamlFetcher,
-    required Scheduler scheduler,
+    required PresubmitBuildCompletionService presubmitBuildCompletionService,
     required FirestoreService firestore,
     required super.subscriptionName,
     super.authProvider,
   }) : _ciYamlFetcher = ciYamlFetcher,
        _githubChecksService = githubChecksService,
        _luciBuildService = luciBuildService,
-       _scheduler = scheduler,
+       _presubmitBuildCompletionService = presubmitBuildCompletionService,
        _firestore = firestore;
 
   final LuciBuildService _luciBuildService;
   final GithubChecksService _githubChecksService;
   final CiYamlFetcher _ciYamlFetcher;
-  final Scheduler _scheduler;
+  final PresubmitBuildCompletionService _presubmitBuildCompletionService;
   final FirestoreService _firestore;
 
   @override
@@ -79,7 +79,6 @@ base class PresubmitSubscription extends SubscriptionHandler {
 
     final build = buildsPubSub.build;
 
-    // Add build fields that are stored in a separate compressed buffer.
     // Add build fields that are stored in a separate compressed buffer if present.
     if (buildsPubSub.buildLargeFields.isNotEmpty) {
       build.mergeFromBuffer(
@@ -134,7 +133,8 @@ base class PresubmitSubscription extends SubscriptionHandler {
   ///
   /// Evaluates whether a failing task should be automatically retried up to
   /// [_getMaxAttempt]. If the build is not rescheduled, updates GitHub check
-  /// run status and notifies [Scheduler.processBuildCompleted].
+  /// run status and notifies
+  /// [PresubmitBuildCompletionService.processBuildCompleted].
   Future<void> _processBuild({
     required bbv2.Build build,
     required PresubmitUserData userData,
@@ -225,7 +225,7 @@ base class PresubmitSubscription extends SubscriptionHandler {
             : null,
         summaryPrepend: suppressedMessage,
       );
-      await _scheduler.processBuildCompleted(check);
+      await _presubmitBuildCompletionService.processBuildCompleted(check);
     }
   }
 

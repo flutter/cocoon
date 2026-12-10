@@ -12,7 +12,7 @@ set -ex
 echo "Running config tests on $1"
 pushd app_dart > /dev/null
 flutter clean
-pub get
+dart pub get
 
 dart bin/validate_scheduler_config.dart "$1"
 

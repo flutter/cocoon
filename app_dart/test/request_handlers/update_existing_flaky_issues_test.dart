@@ -7,7 +7,10 @@ import 'dart:convert';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/mocks.dart';
 import 'package:cocoon_server_test/test_logging.dart';
+import 'package:cocoon_service/ci_yaml.dart';
 import 'package:cocoon_service/cocoon_service.dart';
+import 'package:cocoon_service/src/model/proto/internal/scheduler.pb.dart'
+    as pb;
 import 'package:cocoon_service/src/request_handlers/flaky_handler_utils.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
 import 'package:cocoon_service/src/service/github_service.dart';
@@ -291,7 +294,7 @@ void main() {
     );
 
     test(
-      'Can add bot staging and prod stats for a bringup: true builder',
+      'Can add both staging and prod stats for a bringup: true builder',
       () async {
         const existingIssueNumber = 1234;
         final existingLabels = <IssueLabel>[
@@ -624,5 +627,158 @@ void main() {
 
       expect(result['Status'], 'success');
     });
+
+    test(
+      'Updates flutter/flutter issue with packages links and skips TESTOWNERS when repo=flutter/packages',
+      () async {
+        const existingIssueNumber = 5678;
+        final packagesCiYaml = CiYamlSet(
+          slug: Config.packagesSlug,
+          branch: 'main',
+          yamls: {
+            CiType.any: pb.SchedulerConfig(
+              enabledBranches: <String>['main'],
+              targets: <pb.Target>[
+                pb.Target(
+                  name: 'Linux custom_package_tests stable',
+                  scheduler: pb.SchedulerSystem.luci,
+                ),
+              ],
+            ),
+          },
+        );
+        ciYamlFetcher.totCiYaml = packagesCiYaml;
+
+        final packagesRequest = FakeHttpRequest(
+          queryParametersValue: <String, dynamic>{
+            UpdateExistingFlakyIssue.kThresholdKey: kThreshold,
+            kRepoKey: 'flutter/packages',
+          },
+        );
+        tester = ApiRequestHandlerTester(request: packagesRequest);
+
+        when(
+          mockBigQueryService.listBuilderStatistic(
+            kBigQueryProjectId,
+            bucket: 'prod',
+            repo: 'packages',
+            branch: 'main',
+          ),
+        ).thenAnswer((_) async {
+          return <BuilderStatistic>[
+            BuilderStatistic(
+              name: 'Linux custom_package_tests stable',
+              flakyRate: 0.05,
+              flakyBuilds: <String>['103', '102'],
+              succeededBuilds: <String>['203', '202'],
+              recentCommit: 'pkgsha456',
+              flakyBuildOfRecentCommit: '103',
+              flakyNumber: 5,
+              totalNumber: 100,
+              fromDate: '2026-11-01',
+              toDate: '2026-11-20',
+            ),
+          ];
+        });
+        when(
+          mockBigQueryService.listBuilderStatistic(
+            kBigQueryProjectId,
+            bucket: 'staging',
+            repo: 'packages',
+            branch: 'main',
+          ),
+        ).thenAnswer((_) async => const <BuilderStatistic>[]);
+
+        when(
+          mockIssuesService.listByRepo(
+            Config.flutterSlug,
+            state: 'open',
+            labels: <String>[kFlakeLabel],
+          ),
+        ).thenAnswer((_) {
+          return Stream<Issue>.fromIterable(<Issue>[
+            Issue(
+              number: existingIssueNumber,
+              state: 'open',
+              labels: <IssueLabel>[
+                IssueLabel(name: 'c: flake'),
+                IssueLabel(name: 'team-ecosystem'),
+                IssueLabel(name: 'P2'),
+              ],
+              title: 'Linux custom_package_tests stable is 5.00% flaky',
+              body: '''
+<!-- meta-tags: To be used by the automation script only, DO NOT MODIFY.
+{
+  "name": "Linux custom_package_tests stable"
+}
+-->
+''',
+              createdAt: DateTime.now().subtract(
+                const Duration(
+                  days: UpdateExistingFlakyIssue.kFreshPeriodForOpenFlake + 1,
+                ),
+              ),
+            ),
+          ]);
+        });
+
+        when(
+          mockGitHubClient.request(
+            captureAny,
+            captureAny,
+            body: captureAnyNamed('body'),
+          ),
+        ).thenAnswer((_) async => http.Response('[]', 200));
+
+        final result =
+            await utf8.decoder
+                    .bind((await tester.get(handler)).body as Stream<List<int>>)
+                    .transform(json.decoder)
+                    .single
+                as Map<String, dynamic>;
+
+        expect(result['Status'], 'success');
+
+        // Verify comment was posted to flutter/flutter with packages links.
+        final commentCaptured = verify(
+          mockIssuesService.createComment(captureAny, captureAny, captureAny),
+        ).captured;
+        expect(commentCaptured[0], Config.flutterSlug);
+        expect(commentCaptured[1], existingIssueNumber);
+        final commentBody = commentCaptured[2] as String;
+        expect(
+          commentBody,
+          contains(
+            'Commit: https://github.com/flutter/packages/commit/pkgsha456',
+          ),
+        );
+        expect(
+          commentBody,
+          contains(
+            'https://flutter-dashboard.appspot.com/#/build?taskFilter=Linux%20custom_package_tests%20stable&repo=packages&branch=main',
+          ),
+        );
+
+        // Verify labels were updated on flutter/flutter.
+        final labelCaptured = verify(
+          mockGitHubClient.request(
+            captureAny,
+            captureAny,
+            body: captureAnyNamed('body'),
+          ),
+        ).captured;
+        expect(
+          labelCaptured[1],
+          '/repos/flutter/flutter/issues/$existingIssueNumber/labels',
+        );
+        expect(
+          labelCaptured[2],
+          GitHubJson.encode(<String>['c: flake', 'team-ecosystem', 'P0']),
+        );
+
+        // Verify TESTOWNERS was NOT fetched and issue was NOT assigned.
+        verifyNever(mockIssuesService.edit(any, any, any));
+      },
+    );
   });
 }
