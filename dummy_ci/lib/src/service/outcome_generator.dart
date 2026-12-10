@@ -57,29 +57,24 @@ final class OutcomeGenerator {
         terminalStatuses[_random.nextInt(terminalStatuses.length)];
     final affectedIndex = _random.nextInt(suiteNames.length);
 
-    final details = <TaskDetail>[];
-    for (var i = 0; i < suiteNames.length; i++) {
-      final suiteName = suiteNames[i];
-      final suiteStatus = _suiteStatusFor(
-        overallStatus,
-        index: i,
-        affectedIndex: affectedIndex,
-        totalSuites: suiteNames.length,
-      );
-      details.add(
+    final details = <TaskDetail>[
+      for (var i = 0; i < suiteNames.length; i++)
         TaskDetail(
-          name: suiteName,
-          status: suiteStatus,
-          url: logUrlBuilder(uid, suiteName),
+          name: suiteNames[i],
+          status: _suiteStatusFor(
+            overallStatus,
+            index: i,
+            affectedIndex: affectedIndex,
+          ),
+          url: logUrlBuilder(uid, suiteNames[i]),
         ),
-      );
-    }
+    ];
 
-    final affectedSuite = suiteNames[affectedIndex];
     final message = _messageFor(
       overallStatus,
-      affectedSuite: affectedSuite,
-      details: details,
+      affectedSuite: suiteNames[affectedIndex],
+      affectedIndex: affectedIndex,
+      totalSuites: suiteNames.length,
     );
 
     return GeneratedOutcome(
@@ -93,66 +88,39 @@ final class OutcomeGenerator {
     TaskStatus overallStatus, {
     required int index,
     required int affectedIndex,
-    required int totalSuites,
-  }) {
-    switch (overallStatus) {
-      case TaskStatus.succeeded:
-        return TaskStatus.succeeded;
-      case TaskStatus.failed:
-        return index == affectedIndex
-            ? TaskStatus.failed
-            : TaskStatus.succeeded;
-      case TaskStatus.infraFailure:
-        return index == affectedIndex
-            ? TaskStatus.infraFailure
-            : TaskStatus.succeeded;
-      case TaskStatus.cancelled:
-        return index >= affectedIndex
-            ? TaskStatus.cancelled
-            : TaskStatus.succeeded;
-      case TaskStatus.neutral:
-        return index == affectedIndex
-            ? TaskStatus.neutral
-            : TaskStatus.succeeded;
-      case TaskStatus.skipped:
-        return index >= affectedIndex
-            ? TaskStatus.skipped
-            : TaskStatus.succeeded;
-      case TaskStatus.inProgress:
-        throw StateError('Overall outcome status must be terminal.');
-    }
-  }
+  }) => switch (overallStatus) {
+    .succeeded => .succeeded,
+    .failed => index == affectedIndex ? .failed : .succeeded,
+    .infraFailure => index == affectedIndex ? .infraFailure : .succeeded,
+    .cancelled => index >= affectedIndex ? .cancelled : .succeeded,
+    .neutral => index == affectedIndex ? .neutral : .succeeded,
+    .skipped => index >= affectedIndex ? .skipped : .succeeded,
+    .inProgress => throw StateError('Overall outcome status must be terminal.'),
+  };
 
   String _messageFor(
     TaskStatus status, {
     required String affectedSuite,
-    required List<TaskDetail> details,
+    required int affectedIndex,
+    required int totalSuites,
   }) {
-    final total = details.length;
-    switch (status) {
-      case TaskStatus.succeeded:
-        return 'All $total mock test suites succeeded.';
-      case TaskStatus.failed:
-        return '**Test failure:** `$affectedSuite` reported a simulated '
-            'assertion failure ($total suites executed).';
-      case TaskStatus.infraFailure:
-        return '**Infrastructure failure:** `$affectedSuite` encountered a '
-            'simulated device runner disconnect.';
-      case TaskStatus.cancelled:
-        final cancelledCount = details
-            .where((TaskDetail d) => d.status == TaskStatus.cancelled)
-            .length;
-        return '**Cancelled:** Run cancelled with $cancelledCount of $total '
-            'suites aborted (starting at `$affectedSuite`).';
-      case TaskStatus.neutral:
-        return 'Completed with neutral warnings in `$affectedSuite`.';
-      case TaskStatus.skipped:
-        final skippedCount = details
-            .where((TaskDetail d) => d.status == TaskStatus.skipped)
-            .length;
-        return 'Skipped $skippedCount of $total mock test suites.';
-      case TaskStatus.inProgress:
-        throw StateError('Overall outcome status must be terminal.');
-    }
+    final affectedCount = totalSuites - affectedIndex;
+    return switch (status) {
+      .succeeded => 'All $totalSuites mock test suites succeeded.',
+      .failed =>
+        '**Test failure:** `$affectedSuite` reported a simulated '
+            'assertion failure ($totalSuites suites executed).',
+      .infraFailure =>
+        '**Infrastructure failure:** `$affectedSuite` encountered a '
+            'simulated device runner disconnect.',
+      .cancelled =>
+        '**Cancelled:** Run cancelled with $affectedCount of $totalSuites '
+            'suites aborted (starting at `$affectedSuite`).',
+      .neutral => 'Completed with neutral warnings in `$affectedSuite`.',
+      .skipped => 'Skipped $affectedCount of $totalSuites mock test suites.',
+      .inProgress => throw StateError(
+        'Overall outcome status must be terminal.',
+      ),
+    };
   }
 }

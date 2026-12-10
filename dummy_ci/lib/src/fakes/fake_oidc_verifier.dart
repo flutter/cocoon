@@ -20,8 +20,9 @@ final class FakeOidcVerifier implements OidcVerifier {
   /// Optional exact bearer token required for verification to succeed.
   String? expectedToken;
 
-  /// Optional [OidcVerificationException] thrown by [verify].
-  OidcVerificationException? error;
+  /// Optional exception (such as [OidcVerificationException] or
+  /// `JwksFetchException`) thrown by [verify].
+  Exception? error;
 
   final List<String> _verifiedTokens = <String>[];
 
@@ -52,7 +53,4 @@ final class FakeOidcVerifier implements OidcVerifier {
       'email_verified': true,
     };
   }
-
-  @override
-  void close() {}
 }

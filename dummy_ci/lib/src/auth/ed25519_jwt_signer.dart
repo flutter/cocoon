@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 
@@ -16,11 +15,14 @@ import '../service/cloud_kms_service.dart';
 typedef _ResolvedSigningKey = ({String versionName, Ed25519PublicJwk jwk});
 
 /// Signs outbound RFC 8037 EdDSA (`Ed25519`) JWTs using Google Cloud KMS
-/// `asymmetricSign` and the highest-numbered enabled key version.
+/// `asymmetricSign` and the oldest enabled key version (lowest numeric version
+/// ID, per RFC 610.0002 § 9.3).
 ///
 /// The resolved active key version and public JWK are cached in memory via
 /// [TtlValue] (with single-flight coalescing) to avoid redundant Cloud KMS
-/// `list` and `getPublicKey` round-trips on every signature.
+/// `list` and `getPublicKey` round-trips on every signature. If signing fails
+/// (for example after the cached version is disabled during rotation), the
+/// cache is invalidated and re-resolved once before retrying.
 final class Ed25519JwtSigner {
   /// Creates an [Ed25519JwtSigner] for [cryptoKeyName] backed by [cloudKms].
   Ed25519JwtSigner({
@@ -30,7 +32,7 @@ final class Ed25519JwtSigner {
   }) : _cloudKms = cloudKms {
     _signingKeyCache = TtlValue<_ResolvedSigningKey>(
       ttl: cacheTtl,
-      loader: _resolveLatestSigningKey,
+      loader: _resolveActiveSigningKey,
     );
   }
 
@@ -51,6 +53,9 @@ final class Ed25519JwtSigner {
     required Duration ttl,
     required TaskRecord task,
   }) {
+    if (ttl < const Duration(seconds: 1)) {
+      throw ArgumentError.value(ttl, 'ttl', 'Must be at least one second.');
+    }
     if (!task.status.isTerminal) {
       throw StateError(
         'Cannot sign callback JWT for non-terminal task status '
@@ -87,11 +92,35 @@ final class Ed25519JwtSigner {
     });
   }
 
-  /// Signs arbitrary JWT [claims] using the highest-numbered active Ed25519
-  /// key version under [cryptoKeyName].
+  /// Signs arbitrary JWT [claims] using the oldest enabled Ed25519 key version
+  /// under [cryptoKeyName].
   Future<String> signClaims(Map<String, Object?> claims) async {
+    final encodedPayload = _base64UrlUnpadded(utf8.encode(jsonEncode(claims)));
     final resolved = await _signingKeyCache.getOrLoad();
 
+    try {
+      return await _signWithKey(resolved, encodedPayload);
+    } on FormatException {
+      rethrow;
+    } catch (error, stackTrace) {
+      _signingKeyCache.invalidate();
+      final _ResolvedSigningKey refreshed;
+      try {
+        refreshed = await _signingKeyCache.getOrLoad(forceRefresh: true);
+      } catch (_) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      if (refreshed.versionName == resolved.versionName) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      return _signWithKey(refreshed, encodedPayload);
+    }
+  }
+
+  Future<String> _signWithKey(
+    _ResolvedSigningKey resolved,
+    String encodedPayload,
+  ) async {
     final header = <String, Object>{
       'alg': 'EdDSA',
       'typ': 'JWT',
@@ -99,10 +128,7 @@ final class Ed25519JwtSigner {
     };
 
     final encodedHeader = _base64UrlUnpadded(utf8.encode(jsonEncode(header)));
-    final encodedPayload = _base64UrlUnpadded(utf8.encode(jsonEncode(claims)));
-    final signingInput = Uint8List.fromList(
-      ascii.encode('$encodedHeader.$encodedPayload'),
-    );
+    final signingInput = ascii.encode('$encodedHeader.$encodedPayload');
 
     final signature = await _cloudKms.asymmetricSign(
       resolved.versionName,
@@ -119,14 +145,14 @@ final class Ed25519JwtSigner {
     return '$encodedHeader.$encodedPayload.$encodedSignature';
   }
 
-  Future<_ResolvedSigningKey> _resolveLatestSigningKey() async {
+  Future<_ResolvedSigningKey> _resolveActiveSigningKey() async {
     final versions = await _cloudKms.listEnabledEd25519KeyVersionNames(
       cryptoKeyName,
     );
-    final latestVersion = CloudKmsService.selectLatestKeyVersionName(versions);
-    final pem = await _cloudKms.getPublicKeyPem(latestVersion);
+    final activeVersion = CloudKmsService.selectOldestKeyVersionName(versions);
+    final pem = await _cloudKms.getPublicKeyPem(activeVersion);
     final jwk = Ed25519PublicJwk.fromPublicKeyPem(pem);
-    return (versionName: latestVersion, jwk: jwk);
+    return (versionName: activeVersion, jwk: jwk);
   }
 }
 

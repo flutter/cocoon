@@ -17,6 +17,16 @@ void main() {
   const expectedEmail =
       'dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com';
 
+  Matcher throwsOidcError(String messageSubstring) {
+    return throwsA(
+      isA<OidcVerificationException>().having(
+        (OidcVerificationException e) => e.message,
+        'message',
+        contains(messageSubstring),
+      ),
+    );
+  }
+
   group('GoogleOidcVerifier', () {
     late DateTime now;
     late TestRsaKeyPair googleKey;
@@ -48,8 +58,10 @@ void main() {
       String aud = expectedAudience,
       String email = expectedEmail,
       Object? emailVerified = true,
-      int? iat,
-      int? exp,
+      Object? iat,
+      Object? exp,
+      Object? nbf,
+      bool includeNbf = false,
     }) {
       final nowSec = now.millisecondsSinceEpoch ~/ 1000;
       return <String, Object?>{
@@ -59,38 +71,155 @@ void main() {
         'email_verified': emailVerified,
         'iat': iat ?? nowSec,
         'exp': exp ?? (nowSec + 3600),
+        if (includeNbf) 'nbf': nbf,
       };
     }
 
-    test(
-      'verifies valid Google RS256 OIDC JWT for both valid issuers',
-      () async {
-        await withClock(Clock.fixed(now), () async {
-          final tokenHttps = googleKey.signJwt(
-            validClaims(iss: 'https://accounts.google.com'),
-          );
-          final claims1 = await verifier.verify(
-            tokenHttps,
-            expectedAudience: expectedAudience,
-            expectedEmail: expectedEmail,
-          );
-          expect(claims1['email'], expectedEmail);
+    test('verifies valid Google RS256 OIDC JWT for both valid issuers and '
+        'omitted typ', () async {
+      await withClock(Clock.fixed(now), () async {
+        final tokenHttps = googleKey.signJwt(
+          validClaims(iss: 'https://accounts.google.com'),
+        );
+        final claims1 = await verifier.verify(
+          tokenHttps,
+          expectedAudience: expectedAudience,
+          expectedEmail: expectedEmail,
+        );
+        expect(claims1['email'], expectedEmail);
 
-          final tokenBare = googleKey.signJwt(
-            validClaims(iss: 'accounts.google.com'),
-          );
-          final claims2 = await verifier.verify(
-            tokenBare,
+        final tokenBare = googleKey.signJwt(
+          validClaims(iss: 'accounts.google.com'),
+          typ: null,
+        );
+        final claims2 = await verifier.verify(
+          tokenBare,
+          expectedAudience: expectedAudience,
+          expectedEmail: expectedEmail,
+        );
+        expect(claims2['iss'], 'accounts.google.com');
+      });
+    });
+
+    test('rejects wrong-key and tampered RS256 signatures', () async {
+      await withClock(Clock.fixed(now), () async {
+        final attackerKey = TestRsaKeyPair.generate(kid: googleKey.kid);
+        await expectLater(
+          verifier.verify(
+            attackerKey.signJwt(validClaims()),
             expectedAudience: expectedAudience,
             expectedEmail: expectedEmail,
-          );
-          expect(claims2['iss'], 'accounts.google.com');
-        });
-      },
-    );
+          ),
+          throwsOidcError('signature verification failed'),
+        );
+
+        final parts = googleKey.signJwt(validClaims()).split('.');
+        final last = parts[2].endsWith('A') ? 'B' : 'A';
+        final tampered =
+            '${parts[0]}.${parts[1]}.'
+            '${parts[2].substring(0, parts[2].length - 1)}$last';
+        await expectLater(
+          verifier.verify(
+            tampered,
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('signature verification failed'),
+        );
+      });
+    });
+
+    test('rejects unknown kid, non-RSA JWK, typ != JWT, malformed tokens, '
+        'and propagates JwksFetchException', () async {
+      await withClock(Clock.fixed(now), () async {
+        // Malformed compact serialization.
+        await expectLater(
+          verifier.verify(
+            'only.two',
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('3-part unpadded compact JWS'),
+        );
+
+        // Wrong typ header.
+        await expectLater(
+          verifier.verify(
+            googleKey.signJwt(validClaims(), typ: 'at+jwt'),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('Unsupported OIDC type'),
+        );
+
+        // Missing kid.
+        await expectLater(
+          verifier.verify(
+            googleKey.signJwt(validClaims(), omitKid: true),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('Missing or invalid OIDC "kid"'),
+        );
+
+        // Unknown kid.
+        await expectLater(
+          verifier.verify(
+            googleKey.signJwt(validClaims(), kidOverride: 'unknown-kid'),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('Unknown OIDC key ID'),
+        );
+
+        // Non-RSA JWK (Ed25519 OKP key published under the expected kid).
+        final edKey = TestEd25519KeyPair.rfc8037();
+        final nonRsaJwk = Map<String, Object?>.of(edKey.publicJwk.toJson())
+          ..['kid'] = googleKey.kid;
+        final nonRsaVerifier = GoogleOidcVerifier(
+          jwksClient: JwksClient(
+            jwksUri: GoogleOidcVerifier.defaultGoogleCertsUri,
+            httpClient: MockClient(
+              (_) async => http.Response(
+                jsonEncode(<String, Object>{
+                  'keys': <Map<String, Object?>>[nonRsaJwk],
+                }),
+                200,
+              ),
+            ),
+          ),
+        );
+        await expectLater(
+          nonRsaVerifier.verify(
+            googleKey.signJwt(validClaims()),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('is not an RSA key'),
+        );
+
+        // Propagates JwksFetchException on transient Google certs outage.
+        final failingVerifier = GoogleOidcVerifier(
+          httpClient: MockClient((_) async => http.Response('down', 503)),
+        );
+        await expectLater(
+          failingVerifier.verify(
+            googleKey.signJwt(validClaims()),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsA(isA<JwksFetchException>()),
+        );
+
+        expect(
+          const OidcVerificationException('bad').toString(),
+          'OidcVerificationException: bad',
+        );
+      });
+    });
 
     test('rejects wrong alg, issuer, audience, email, email_verified, '
-        'and expired tokens', () async {
+        'expired, future iat, exp < iat, and future/invalid nbf', () async {
       await withClock(Clock.fixed(now), () async {
         final nowSec = now.millisecondsSinceEpoch ~/ 1000;
 
@@ -102,7 +231,7 @@ void main() {
             expectedAudience: expectedAudience,
             expectedEmail: expectedEmail,
           ),
-          throwsA(isA<OidcVerificationException>()),
+          throwsOidcError('Unsupported OIDC algorithm'),
         );
 
         // Wrong issuer.
@@ -112,7 +241,7 @@ void main() {
             expectedAudience: expectedAudience,
             expectedEmail: expectedEmail,
           ),
-          throwsA(isA<OidcVerificationException>()),
+          throwsOidcError('Invalid OIDC "iss"'),
         );
 
         // Wrong audience.
@@ -124,7 +253,7 @@ void main() {
             expectedAudience: expectedAudience,
             expectedEmail: expectedEmail,
           ),
-          throwsA(isA<OidcVerificationException>()),
+          throwsOidcError('Invalid OIDC "aud"'),
         );
 
         // Wrong service account email.
@@ -134,7 +263,7 @@ void main() {
             expectedAudience: expectedAudience,
             expectedEmail: expectedEmail,
           ),
-          throwsA(isA<OidcVerificationException>()),
+          throwsOidcError('Invalid OIDC "email"'),
         );
 
         // Unverified email.
@@ -144,7 +273,7 @@ void main() {
             expectedAudience: expectedAudience,
             expectedEmail: expectedEmail,
           ),
-          throwsA(isA<OidcVerificationException>()),
+          throwsOidcError('"email_verified" claim must be true'),
         );
 
         // Expired beyond clock skew.
@@ -154,9 +283,99 @@ void main() {
             expectedAudience: expectedAudience,
             expectedEmail: expectedEmail,
           ),
-          throwsA(isA<OidcVerificationException>()),
+          throwsOidcError('OIDC has expired'),
         );
+
+        // Future iat beyond clock skew.
+        await expectLater(
+          verifier.verify(
+            googleKey.signJwt(
+              validClaims(iat: nowSec + 120, exp: nowSec + 3600),
+            ),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('"iat" claim is too far in the future'),
+        );
+
+        // Non-numeric iat / exp.
+        await expectLater(
+          verifier.verify(
+            googleKey.signJwt(validClaims(iat: 'bad')),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('"iat" claim must be a finite number'),
+        );
+        await expectLater(
+          verifier.verify(
+            googleKey.signJwt(validClaims(exp: 'bad')),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('"exp" claim must be a finite number'),
+        );
+
+        // exp < iat.
+        await expectLater(
+          verifier.verify(
+            googleKey.signJwt(validClaims(iat: nowSec, exp: nowSec - 1)),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('"exp" precedes "iat"'),
+        );
+
+        // Future nbf beyond clock skew.
+        await expectLater(
+          verifier.verify(
+            googleKey.signJwt(validClaims(includeNbf: true, nbf: nowSec + 600)),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('not yet valid ("nbf")'),
+        );
+
+        // Non-numeric nbf.
+        await expectLater(
+          verifier.verify(
+            googleKey.signJwt(validClaims(includeNbf: true, nbf: 'later')),
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('"nbf" claim must be a finite number'),
+        );
+
+        // nbf within clock skew succeeds.
+        final validNbfClaims = await verifier.verify(
+          googleKey.signJwt(validClaims(includeNbf: true, nbf: nowSec + 30)),
+          expectedAudience: expectedAudience,
+          expectedEmail: expectedEmail,
+        );
+        expect(validNbfClaims['email'], expectedEmail);
       });
+    });
+
+    test('rejects conflicting jwksClient with certsUri or httpClient', () {
+      final injected = JwksClient(
+        jwksUri: GoogleOidcVerifier.defaultGoogleCertsUri,
+        httpClient: MockClient((_) async => http.Response('{"keys":[]}', 200)),
+      );
+
+      expect(
+        () => GoogleOidcVerifier(
+          jwksClient: injected,
+          certsUri: Uri.parse('https://other.example.com/certs'),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => GoogleOidcVerifier(
+          jwksClient: injected,
+          httpClient: MockClient((_) async => http.Response('', 500)),
+        ),
+        throwsArgumentError,
+      );
     });
   });
 }

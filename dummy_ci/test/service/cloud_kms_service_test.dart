@@ -116,6 +116,35 @@ void main() {
       );
     });
 
+    test('selectOldestKeyVersionName compares version IDs numerically', () {
+      expect(
+        CloudKmsService.selectOldestKeyVersionName(<String>[
+          version2,
+          version10,
+          version1,
+          version3,
+        ]),
+        version1,
+      );
+      expect(
+        CloudKmsService.selectOldestKeyVersionName(<String>[
+          version10,
+          version2,
+        ]),
+        version2,
+      );
+      expect(
+        () => CloudKmsService.selectOldestKeyVersionName(const <String>[]),
+        throwsStateErrorContaining('No enabled'),
+      );
+      expect(
+        () => CloudKmsService.selectOldestKeyVersionName(<String>[
+          'invalid/version',
+        ]),
+        throwsFormatExceptionContaining('Invalid Cloud KMS CryptoKeyVersion'),
+      );
+    });
+
     test(
       'listEnabledEd25519KeyVersionNames paginates and filters versions',
       () async {

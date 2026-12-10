@@ -21,9 +21,14 @@ abstract interface class TaskStore {
   /// Marks the task document [uid] as having its delayed Cloud Task scheduled.
   Future<void> markTaskScheduled(String uid, {required DateTime updatedAt});
 
-  /// Persists the terminal outcome for [uid] prior to invoking Cocoon's
-  /// callback endpoint so retries never re-roll a different status.
-  Future<void> saveTerminalOutcome(
+  /// Atomically persists the terminal outcome for [uid] if the stored task is
+  /// still non-terminal, returning the resulting [TaskRecord].
+  ///
+  /// If [uid] already has a terminal status, the existing [TaskRecord] is
+  /// returned untouched so concurrent `/complete-run` deliveries and retries
+  /// never overwrite or diverge from the winning outcome. Returns `null` if no
+  /// task document exists for [uid].
+  Future<TaskRecord?> saveTerminalOutcome(
     String uid, {
     required TaskStatus status,
     required String? message,
@@ -117,7 +122,7 @@ final class FirestoreTaskStore implements TaskStore {
   }
 
   @override
-  Future<void> saveTerminalOutcome(
+  Future<TaskRecord?> saveTerminalOutcome(
     String uid, {
     required TaskStatus status,
     required String? message,
@@ -125,14 +130,45 @@ final class FirestoreTaskStore implements TaskStore {
     required DateTime completedAt,
     required DateTime updatedAt,
   }) async {
-    await _doc(uid).update(<Object?, Object?>{
-      'status': status.wireValue,
-      'message': message,
-      'details': <Map<String, Object>>[
-        for (final detail in details) detail.toJson(),
-      ],
-      'completed_at': completedAt.toUtc(),
-      'updated_at': updatedAt.toUtc(),
+    if (!status.isTerminal) {
+      throw ArgumentError.value(
+        status,
+        'status',
+        'Terminal outcome status must be terminal.',
+      );
+    }
+    final docRef = _doc(uid);
+    final completedAtUtc = completedAt.toUtc();
+    final updatedAtUtc = updatedAt.toUtc();
+    return _firestore.runTransaction<TaskRecord?>((Transaction tx) async {
+      final snapshot = await tx.get(docRef);
+      if (!snapshot.exists) {
+        return null;
+      }
+      final data = snapshot.data();
+      if (data == null) {
+        return null;
+      }
+      final existing = TaskRecord.fromFirestoreMap(data);
+      if (existing.status.isTerminal) {
+        return existing;
+      }
+      tx.update(docRef, <Object?, Object?>{
+        'status': status.wireValue,
+        'message': message,
+        'details': <Map<String, Object>>[
+          for (final detail in details) detail.toJson(),
+        ],
+        'completed_at': completedAtUtc,
+        'updated_at': updatedAtUtc,
+      });
+      return existing.copyWith(
+        status: status,
+        message: message,
+        details: details,
+        completedAt: completedAtUtc,
+        updatedAt: updatedAtUtc,
+      );
     });
   }
 

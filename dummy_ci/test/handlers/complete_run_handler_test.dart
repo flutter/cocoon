@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -23,6 +24,14 @@ void main() {
   const cocoonCallbackUrl =
       'https://cocoon.example.com/api/v1/partner/callback';
 
+  Map<String, Object?> decodeJwtPayload(String jwt) =>
+      jsonDecode(
+            utf8.decode(
+              base64Url.decode(base64Url.normalize(jwt.split('.')[1])),
+            ),
+          )
+          as Map<String, Object?>;
+
   group('CompleteRunHandler', () {
     late DateTime now;
     late DummyCiConfig config;
@@ -33,22 +42,30 @@ void main() {
     late int callbackStatusCode;
     late List<String> sentCallbacks;
 
-    CompleteRunHandler buildHandler({Random? random}) {
+    CompleteRunHandler buildHandler({
+      Random? random,
+      OidcVerifier? verifier,
+      TaskStore? store,
+      CloudKmsService? kms,
+      http.Client? callbackHttpClient,
+    }) {
       return CompleteRunHandler(
         config: config,
-        oidcVerifier: oidcVerifier,
-        taskStore: taskStore,
+        oidcVerifier: verifier ?? oidcVerifier,
+        taskStore: store ?? taskStore,
         outcomeGenerator: OutcomeGenerator(random: random ?? Random(42)),
         jwtSigner: Ed25519JwtSigner(
-          cloudKms: cloudKms,
+          cloudKms: kms ?? cloudKms,
           cryptoKeyName: config.jwksKmsKeyName,
         ),
         callbackClient: CocoonCallbackClient(
           callbackUri: Uri.parse(cocoonCallbackUrl),
-          httpClient: MockClient((http.Request request) async {
-            sentCallbacks.add(request.body);
-            return http.Response('{"ok":true}', callbackStatusCode);
-          }),
+          httpClient:
+              callbackHttpClient ??
+              MockClient((http.Request request) async {
+                sentCallbacks.add(request.body);
+                return http.Response('{"ok":true}', callbackStatusCode);
+              }),
         ),
       );
     }
@@ -106,13 +123,16 @@ void main() {
       );
     }
 
-    test('returns 401 when OIDC Bearer token is missing or rejected', () async {
+    test('returns 401 with WWW-Authenticate and Cache-Control no-store when '
+        'OIDC Bearer token is missing or rejected', () async {
       final handler = buildHandler();
 
       final missing = await handler(
         makeRequest(<String, String>{'uid': 'task-1'}, authHeader: null),
       );
       expect(missing.statusCode, HttpStatus.unauthorized);
+      expect(missing.headers[HttpHeaders.wwwAuthenticateHeader], 'Bearer');
+      expect(missing.headers[HttpHeaders.cacheControlHeader], 'no-store');
 
       final wrongToken = await handler(
         makeRequest(<String, String>{
@@ -120,13 +140,97 @@ void main() {
         }, authHeader: 'Bearer wrong-token'),
       );
       expect(wrongToken.statusCode, HttpStatus.unauthorized);
+      expect(wrongToken.headers[HttpHeaders.wwwAuthenticateHeader], 'Bearer');
+      expect(wrongToken.headers[HttpHeaders.cacheControlHeader], 'no-store');
     });
 
-    test('returns 400 on invalid JSON or missing/invalid uid', () async {
+    test(
+      'returns 503 when Google OIDC certs endpoint is unavailable',
+      () async {
+        await withClock(Clock.fixed(now), () async {
+          final handler = buildHandler(
+            verifier: GoogleOidcVerifier(
+              httpClient: MockClient((_) async => http.Response('down', 503)),
+            ),
+          );
+          final key = TestRsaKeyPair.generate(kid: 'k1');
+          final nowSec = now.millisecondsSinceEpoch ~/ 1000;
+          final token = key.signJwt(<String, Object?>{
+            'iss': 'https://accounts.google.com',
+            'aud': config.completeRunUrl,
+            'email': config.cloudTasksServiceAccountEmail,
+            'email_verified': true,
+            'iat': nowSec,
+            'exp': nowSec + 3600,
+          });
+
+          final response = await handler(
+            makeRequest(<String, String>{
+              'uid': 'task-1',
+            }, authHeader: 'Bearer $token'),
+          );
+          expect(response.statusCode, HttpStatus.serviceUnavailable);
+          expect(response.headers[HttpHeaders.cacheControlHeader], 'no-store');
+        });
+      },
+    );
+
+    test(
+      'returns 413 when /complete-run request body exceeds 4 KB limit',
+      () async {
+        seedInProgressTask('task-big');
+        final handler = buildHandler();
+        final hugeBody = jsonEncode(<String, String>{
+          'uid': 'task-big',
+          'pad': 'a' * (1024 * 1024),
+        });
+
+        final response = await handler(makeRequest(hugeBody));
+        expect(response.statusCode, HttpStatus.requestEntityTooLarge);
+
+        // Chunked stream without Content-Length header exceeding 4 KB.
+        final chunkedRequest = Request(
+          'POST',
+          Uri.parse('http://localhost/complete-run'),
+          body: Stream<List<int>>.fromIterable(<List<int>>[
+            utf8.encode('{"uid":"task-big","pad":"'),
+            utf8.encode('b' * (kMaxCompleteRunBodyBytes + 1)),
+            utf8.encode('"}'),
+          ]),
+          headers: const <String, String>{
+            HttpHeaders.contentTypeHeader: 'application/json',
+            HttpHeaders.authorizationHeader: 'Bearer valid-oidc-token',
+          },
+        );
+        final chunkedResponse = await handler(chunkedRequest);
+        expect(chunkedResponse.statusCode, HttpStatus.requestEntityTooLarge);
+      },
+    );
+
+    test('returns 400 on body read IOException, invalid JSON, non-map JSON, or '
+        'missing/invalid uid', () async {
       final handler = buildHandler();
+
+      final failingStreamRequest = Request(
+        'POST',
+        Uri.parse('http://localhost/complete-run'),
+        body: Stream<List<int>>.error(const SocketException('broken pipe')),
+        headers: const <String, String>{
+          HttpHeaders.contentTypeHeader: 'application/json',
+          HttpHeaders.authorizationHeader: 'Bearer valid-oidc-token',
+        },
+      );
+      expect(
+        (await handler(failingStreamRequest)).statusCode,
+        HttpStatus.badRequest,
+      );
 
       expect(
         (await handler(makeRequest('not-json'))).statusCode,
+        HttpStatus.badRequest,
+      );
+      expect(
+        (await handler(makeRequest('[1,2,3]'))).statusCode,
         HttpStatus.badRequest,
       );
       expect(
@@ -141,6 +245,40 @@ void main() {
       );
     });
 
+    test(
+      'returns 503 on store get/save failures or KMS signing failure',
+      () async {
+        final handler = buildHandler();
+
+        taskStore.getError = StateError('boom');
+        expect(
+          (await handler(
+            makeRequest(<String, String>{'uid': 't1'}),
+          )).statusCode,
+          HttpStatus.serviceUnavailable,
+        );
+        taskStore.getError = null;
+
+        seedInProgressTask('t1');
+        taskStore.updateError = StateError('save failed');
+        expect(
+          (await handler(
+            makeRequest(<String, String>{'uid': 't1'}),
+          )).statusCode,
+          HttpStatus.serviceUnavailable,
+        );
+        taskStore.updateError = null;
+
+        final noKeysHandler = buildHandler(kms: FakeCloudKmsService());
+        expect(
+          (await noKeysHandler(
+            makeRequest(<String, String>{'uid': 't1'}),
+          )).statusCode,
+          HttpStatus.serviceUnavailable,
+        );
+      },
+    );
+
     test('returns 200 without callback when task does not exist', () async {
       final handler = buildHandler();
       final response = await handler(
@@ -148,6 +286,7 @@ void main() {
       );
 
       expect(response.statusCode, HttpStatus.ok);
+      expect(response.headers[HttpHeaders.cacheControlHeader], 'no-store');
       expect(sentCallbacks, isEmpty);
     });
 
@@ -162,6 +301,7 @@ void main() {
             makeRequest(<String, String>{'uid': 'task-1'}),
           );
           expect(first.statusCode, HttpStatus.ok);
+          expect(first.headers[HttpHeaders.cacheControlHeader], 'no-store');
           expect(sentCallbacks, hasLength(1));
 
           final stored = await taskStore.get('task-1');
@@ -181,7 +321,7 @@ void main() {
     );
 
     test(
-      'persists outcome before callback so 503 retries never re-roll status',
+      'persists outcome before callback so 503 retries send identical payload',
       () async {
         seedInProgressTask('task-retry');
         callbackStatusCode = 503;
@@ -207,11 +347,110 @@ void main() {
         expect(attempt2.statusCode, HttpStatus.ok);
         expect(sentCallbacks, hasLength(2));
 
+        // Decode both sent callback JWTs and assert identical `data` payloads.
+        final data1 = decodeJwtPayload(sentCallbacks[0])['data'];
+        final data2 = decodeJwtPayload(sentCallbacks[1])['data'];
+        expect(data2, data1);
+
         final afterAttempt2 = await taskStore.get('task-retry');
         expect(afterAttempt2!.status, afterAttempt1.status);
         expect(afterAttempt2.message, afterAttempt1.message);
         expect(afterAttempt2.details, afterAttempt1.details);
         expect(afterAttempt2.callbackDelivered, isTrue);
+      },
+    );
+
+    test('concurrent /complete-run deliveries persist and send one winning '
+        'outcome', () async {
+      await withClock(Clock.fixed(now), () async {
+        seedInProgressTask('task-race');
+        final readBarrier = Completer<void>();
+        var reads = 0;
+        final racingStore = _BarrierTaskStore(
+          taskStore,
+          onGet: () async {
+            if (++reads == 2) {
+              readBarrier.complete();
+            }
+            await readBarrier.future;
+          },
+        );
+
+        final sentStatuses = <String>[];
+        final handler = buildHandler(
+          store: racingStore,
+          random: _IncrementingRandom(),
+          callbackHttpClient: MockClient((http.Request req) async {
+            final claims = decodeJwtPayload(req.body);
+            final status =
+                (claims['data'] as Map<String, Object?>)['status'] as String;
+            sentStatuses.add(status);
+            return http.Response('{}', sentStatuses.length == 1 ? 200 : 409);
+          }),
+        );
+
+        final responses = await Future.wait(<Future<Response>>[
+          handler(makeRequest(<String, String>{'uid': 'task-race'})),
+          handler(makeRequest(<String, String>{'uid': 'task-race'})),
+        ]);
+        expect(
+          responses.map((Response r) => r.statusCode),
+          everyElement(HttpStatus.ok),
+        );
+
+        final stored = await taskStore.get('task-race');
+        expect(stored!.status.wireValue, sentStatuses.first);
+        expect(sentStatuses.toSet(), hasLength(1));
+      });
+    });
+
+    test(
+      'acknowledges ignored or already_delivered if task state changes before '
+      'saveTerminalOutcome commits',
+      () async {
+        await withClock(Clock.fixed(now), () async {
+          // Case 1: task deleted between get() and saveTerminalOutcome().
+          seedInProgressTask('task-vanished');
+          final vanishStore = _BarrierTaskStore(
+            taskStore,
+            onBeforeSaveTerminal: () async => taskStore.clear(),
+          );
+          final vanishHandler = buildHandler(store: vanishStore);
+          final vanishResp = await vanishHandler(
+            makeRequest(<String, String>{'uid': 'task-vanished'}),
+          );
+          expect(vanishResp.statusCode, HttpStatus.ok);
+          expect(jsonDecode(await vanishResp.readAsString()), <String, Object?>{
+            'status': 'ignored',
+          });
+          expect(sentCallbacks, isEmpty);
+
+          // Case 2: concurrent delivery already persisted AND settled task.
+          final initial = seedInProgressTask('task-settled');
+          final settledStore = _BarrierTaskStore(
+            taskStore,
+            onBeforeSaveTerminal: () async {
+              taskStore.put(
+                initial.copyWith(
+                  status: TaskStatus.succeeded,
+                  message: 'Done.',
+                  callbackDelivered: true,
+                  completedAt: now,
+                ),
+              );
+            },
+          );
+          final settledHandler = buildHandler(store: settledStore);
+          final settledResp = await settledHandler(
+            makeRequest(<String, String>{'uid': 'task-settled'}),
+          );
+          expect(settledResp.statusCode, HttpStatus.ok);
+          expect(
+            jsonDecode(await settledResp.readAsString()),
+            <String, Object?>{'status': 'already_delivered'},
+          );
+          expect(sentCallbacks, isEmpty);
+        });
       },
     );
 
@@ -279,6 +518,62 @@ void main() {
       expect(permanentDbFail.statusCode, HttpStatus.serviceUnavailable);
     });
   });
+}
+
+final class _BarrierTaskStore implements TaskStore {
+  _BarrierTaskStore(this._delegate, {this.onGet, this.onBeforeSaveTerminal});
+
+  final TaskStore _delegate;
+  final Future<void> Function()? onGet;
+  final Future<void> Function()? onBeforeSaveTerminal;
+
+  @override
+  Future<bool> createIfAbsent(TaskRecord task) =>
+      _delegate.createIfAbsent(task);
+
+  @override
+  Future<TaskRecord?> get(String uid) async {
+    final record = await _delegate.get(uid);
+    if (onGet != null) {
+      await onGet!();
+    }
+    return record;
+  }
+
+  @override
+  Future<void> markTaskScheduled(String uid, {required DateTime updatedAt}) =>
+      _delegate.markTaskScheduled(uid, updatedAt: updatedAt);
+
+  @override
+  Future<TaskRecord?> saveTerminalOutcome(
+    String uid, {
+    required TaskStatus status,
+    required String? message,
+    required List<TaskDetail> details,
+    required DateTime completedAt,
+    required DateTime updatedAt,
+  }) async {
+    if (onBeforeSaveTerminal != null) {
+      await onBeforeSaveTerminal!();
+    }
+    return _delegate.saveTerminalOutcome(
+      uid,
+      status: status,
+      message: message,
+      details: details,
+      completedAt: completedAt,
+      updatedAt: updatedAt,
+    );
+  }
+
+  @override
+  Future<void> markCallbackDelivered(
+    String uid, {
+    required DateTime updatedAt,
+  }) => _delegate.markCallbackDelivered(uid, updatedAt: updatedAt);
+
+  @override
+  Future<void> close() => _delegate.close();
 }
 
 final class _IncrementingRandom implements Random {

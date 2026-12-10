@@ -24,6 +24,7 @@ void main() {
     '-> complete-run -> verified callback JWT -> status (terminal) -> logs',
     () async {
       var now = DateTime.utc(2026, 12, 3, 12, 0, 0);
+      const taskUid = 'e2e:task-001';
       const serviceBaseUrl = 'https://dummy-ci.example.run.app';
       const cocoonJwksUrl = 'https://cocoon.example.com/api/v1/jwks';
       const cocoonCallbackUrl =
@@ -113,7 +114,7 @@ void main() {
           'exp': nowSec + 300,
           'version': 'v1',
           'data': <String, Object?>{
-            'uid': 'e2e-task-001',
+            'uid': taskUid,
             'slug': 'flutter/flutter',
             'branch': 'main',
             'pr': 555,
@@ -134,21 +135,27 @@ void main() {
         expect(jsonDecode(await webhookResponse.readAsString()), isEmpty);
         expect(capturedCallbackJwt, isNull);
         expect(taskScheduler.scheduledTasks, hasLength(1));
-        expect(taskScheduler.scheduledTasks.single.uid, 'e2e-task-001');
+        expect(taskScheduler.scheduledTasks.single.uid, taskUid);
 
-        // Step 3: Cocoon reconciles via GET /status?uid=e2e-task-001 (in_progress).
+        // Step 3: Cocoon reconciles via GET /status?uid=... (in_progress).
+        final statusUri = Uri(
+          scheme: 'http',
+          host: 'localhost',
+          path: '/status',
+          queryParameters: const <String, String>{'uid': taskUid},
+        );
         final statusJwt1 = cocoonKey.signJwt(<String, Object?>{
           'iss': config.cocoonIssuer,
           'aud': config.statusUrl,
           'iat': nowSec,
           'exp': nowSec + 300,
           'version': 'v1',
-          'data': <String, Object?>{'uid': 'e2e-task-001'},
+          'data': <String, Object?>{'uid': taskUid},
         });
         final statusResponse1 = await handler(
           Request(
             'GET',
-            Uri.parse('http://localhost/status?uid=e2e-task-001'),
+            statusUri,
             headers: <String, String>{
               HttpHeaders.authorizationHeader: 'Bearer $statusJwt1',
             },
@@ -179,7 +186,7 @@ void main() {
           Request(
             'POST',
             Uri.parse('http://localhost/complete-run'),
-            body: jsonEncode(<String, String>{'uid': 'e2e-task-001'}),
+            body: jsonEncode(<String, String>{'uid': taskUid}),
             headers: <String, String>{
               HttpHeaders.contentTypeHeader: 'application/json',
               HttpHeaders.authorizationHeader: 'Bearer $oidcToken',
@@ -211,7 +218,7 @@ void main() {
         expect(callbackClaims['exp'], completeNowSec + 300);
 
         final callbackData = callbackClaims['data'] as Map<String, Object?>;
-        expect(callbackData['uid'], 'e2e-task-001');
+        expect(callbackData['uid'], taskUid);
         final terminalStatus = TaskStatus.fromWireValue(
           callbackData['status'] as String,
         );
@@ -227,7 +234,7 @@ void main() {
           expect(detailStatus.isTerminal, isTrue);
           expect(
             detail['url'],
-            '$serviceBaseUrl/logs/e2e-task-001/${detail['name']}',
+            config.logUrl(taskUid, detail['name'] as String),
           );
         }
 
@@ -238,12 +245,12 @@ void main() {
           'iat': completeNowSec,
           'exp': completeNowSec + 300,
           'version': 'v1',
-          'data': <String, Object?>{'uid': 'e2e-task-001'},
+          'data': <String, Object?>{'uid': taskUid},
         });
         final statusResponse2 = await handler(
           Request(
             'GET',
-            Uri.parse('http://localhost/status?uid=e2e-task-001'),
+            statusUri,
             headers: <String, String>{
               HttpHeaders.authorizationHeader: 'Bearer $statusJwt2',
             },
@@ -257,19 +264,16 @@ void main() {
         expect(statusBody2['message'], callbackData['message']);
         expect(statusBody2['details'], callbackDetails);
 
-        // Step 7: GET /logs/<uid>/<testName> returns synthetic log matching the
-        // terminal status.
-        final firstSuite = callbackDetails.first['name'] as String;
+        // Step 7: Follow the exact emitted log URL path from the callback JWT
+        // (validating route and percent-encoding alignment end-to-end).
+        final emittedLogUri = Uri.parse(callbackDetails.first['url'] as String);
         final firstSuiteStatus = callbackDetails.first['status'] as String;
         final logsResponse = await handler(
-          Request(
-            'GET',
-            Uri.parse('http://localhost/logs/e2e-task-001/$firstSuite'),
-          ),
+          Request('GET', Uri.parse('http://localhost${emittedLogUri.path}')),
         );
         expect(logsResponse.statusCode, HttpStatus.ok);
         final logText = await logsResponse.readAsString();
-        expect(logText, contains('Task UID:     e2e-task-001'));
+        expect(logText, contains('Task UID:     $taskUid'));
         expect(logText, contains('Suite Status: $firstSuiteStatus'));
         expect(logText, contains('Task Status:  ${terminalStatus.wireValue}'));
       });

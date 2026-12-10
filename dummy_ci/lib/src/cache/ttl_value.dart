@@ -52,6 +52,12 @@ final class TtlValue<V> {
     _ => false,
   };
 
+  /// Clears any cached entry so the next [getOrLoad] invokes the loader.
+  void invalidate() {
+    _value = null;
+    _expiresAt = null;
+  }
+
   /// Returns the cached value if fresh, or invokes the configured loader to
   /// refresh it.
   ///

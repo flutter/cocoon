@@ -169,5 +169,24 @@ void main() {
       expect(await cache.getOrLoad(forceRefresh: true), 'v2');
       expect(loadCount, 2);
     });
+
+    test('invalidate clears cached value so next getOrLoad reloads', () async {
+      var loadCount = 0;
+      final cache = TtlValue<String>(
+        ttl: const Duration(minutes: 5),
+        loader: () async => 'v${++loadCount}',
+      );
+
+      expect(await cache.getOrLoad(), 'v1');
+      expect(cache.peek, 'v1');
+      expect(cache.remainingTtl, isNotNull);
+
+      cache.invalidate();
+      expect(cache.peek, isNull);
+      expect(cache.remainingTtl, isNull);
+
+      expect(await cache.getOrLoad(), 'v2');
+      expect(loadCount, 2);
+    });
   });
 }

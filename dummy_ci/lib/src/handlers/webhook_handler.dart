@@ -16,6 +16,7 @@ import '../config/dummy_ci_config.dart';
 import '../model/task_record.dart';
 import '../service/task_scheduler.dart';
 import '../service/task_store.dart';
+import 'http_helpers.dart';
 import 'json_error_response.dart';
 
 final Logger _log = Logger('WebhookHandler');
@@ -53,18 +54,10 @@ final class WebhookHandler {
       );
     }
 
-    final contentLength = request.contentLength;
-    if (contentLength != null && contentLength > kMaxWebhookBodyBytes) {
-      return jsonErrorResponse(
-        HttpStatus.requestEntityTooLarge,
-        'Request body exceeds 64 KB limit.',
-      );
-    }
-
     final Uint8List bodyBytes;
     try {
-      bodyBytes = await _readBoundedBody(request, kMaxWebhookBodyBytes);
-    } on _PayloadTooLargeException {
+      bodyBytes = await readBoundedBody(request, kMaxWebhookBodyBytes);
+    } on PayloadTooLargeException {
       return jsonErrorResponse(
         HttpStatus.requestEntityTooLarge,
         'Request body exceeds 64 KB limit.',
@@ -172,19 +165,4 @@ bool _isApplicationJwtContentType(String? header) {
   }
   final mediaType = header.split(';').first.trim().toLowerCase();
   return mediaType == 'application/jwt';
-}
-
-Future<Uint8List> _readBoundedBody(Request request, int maxBytes) async {
-  final builder = BytesBuilder(copy: false);
-  await for (final chunk in request.read()) {
-    if (builder.length + chunk.length > maxBytes) {
-      throw const _PayloadTooLargeException();
-    }
-    builder.add(chunk);
-  }
-  return builder.takeBytes();
-}
-
-final class _PayloadTooLargeException implements Exception {
-  const _PayloadTooLargeException();
 }

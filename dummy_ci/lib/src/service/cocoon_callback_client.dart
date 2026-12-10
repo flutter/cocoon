@@ -5,12 +5,24 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 
 /// Default HTTP timeout for outbound signed callbacks to Cocoon (30 seconds).
 const Duration kDefaultCallbackTimeout = Duration(seconds: 30);
+
+/// Maximum character length of the diagnostic body snippet stored in
+/// [CallbackResponse.detail].
+const int _kMaxDiagnosticSnippetChars = 256;
+
+/// Maximum raw response bytes buffered while streaming a diagnostic snippet.
+///
+/// Four bytes per UTF-8 code point plus one sentinel byte guarantees accurate
+/// truncation detection without buffering unbounded proxy responses.
+const int _kMaxDiagnosticBodyBytes = _kMaxDiagnosticSnippetChars * 4 + 1;
 
 /// Classification of an outbound callback attempt to Cocoon (RFC 610.0002
 /// § 3.2.5).
@@ -22,8 +34,8 @@ enum CallbackDeliveryResult {
   /// `4xx`); Cloud Tasks should not retry.
   permanentFailure,
 
-  /// Transient failure (`5xx`, `408`, `429`, timeout, or network error);
-  /// Cloud Tasks should retry with backoff.
+  /// Transient failure (`3xx` redirect, `5xx`, `408`, `429`, timeout, or
+  /// network error); Cloud Tasks should retry with backoff.
   retryableFailure,
 }
 
@@ -64,19 +76,23 @@ final class CocoonCallbackClient {
   final bool _ownsClient;
 
   /// Sends [signedJwt] to [callbackUri] with `Content-Type: application/jwt`.
+  ///
+  /// Redirects are never followed automatically (`followRedirects = false`)
+  /// and `3xx` responses are classified as
+  /// [CallbackDeliveryResult.retryableFailure].
+  /// Response bodies are streamed up to a small diagnostic cap and decoded
+  /// tolerantly so malformed or huge diagnostic responses never disrupt
+  /// classification of an already-received HTTP status code.
   Future<CallbackResponse> sendCallback(String signedJwt) async {
-    final http.Response response;
+    final request = http.Request('POST', callbackUri)
+      ..followRedirects = false
+      ..headers[HttpHeaders.contentTypeHeader] = 'application/jwt'
+      ..bodyBytes = utf8.encode(signedJwt);
+    final stopwatch = clock.stopwatch()..start();
+
+    final http.StreamedResponse response;
     try {
-      response = await _httpClient
-          .post(
-            callbackUri,
-            headers: const <String, String>{
-              HttpHeaders.contentTypeHeader: 'application/jwt',
-            },
-            body: signedJwt,
-            encoding: utf8,
-          )
-          .timeout(timeout);
+      response = await _httpClient.send(request).timeout(timeout);
     } on TimeoutException catch (error) {
       return CallbackResponse(
         result: CallbackDeliveryResult.retryableFailure,
@@ -90,7 +106,8 @@ final class CocoonCallbackClient {
     }
 
     final status = response.statusCode;
-    final bodySnippet = _truncate(response.body, 256);
+    final remaining = timeout - stopwatch.elapsed;
+    final bodySnippet = await _readBoundedSnippet(response.stream, remaining);
 
     if (status >= 200 && status < 300) {
       return CallbackResponse(
@@ -100,7 +117,8 @@ final class CocoonCallbackClient {
       );
     }
 
-    if (status == HttpStatus.requestTimeout ||
+    if ((status >= 300 && status < 400) ||
+        status == HttpStatus.requestTimeout ||
         status == HttpStatus.tooManyRequests ||
         status >= 500) {
       return CallbackResponse(
@@ -125,10 +143,78 @@ final class CocoonCallbackClient {
   }
 }
 
-String _truncate(String text, int maxLength) {
-  final trimmed = text.trim();
-  if (trimmed.length <= maxLength) {
-    return trimmed;
+Future<String> _readBoundedSnippet(
+  http.ByteStream stream,
+  Duration remainingTimeout,
+) async {
+  if (remainingTimeout <= Duration.zero) {
+    _cancelStreamBestEffort(stream);
+    return '';
   }
-  return '${trimmed.substring(0, maxLength)}...';
+
+  final builder = BytesBuilder(copy: false);
+  final completer = Completer<({Uint8List bytes, bool truncated})>();
+  var finished = false;
+  StreamSubscription<List<int>>? subscription;
+  Timer? timer;
+
+  void finish({required bool truncated}) {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    timer?.cancel();
+    final sub = subscription;
+    if (sub != null) {
+      unawaited(sub.cancel().catchError((Object _) {}));
+    }
+    if (!completer.isCompleted) {
+      completer.complete((bytes: builder.takeBytes(), truncated: truncated));
+    }
+  }
+
+  timer = Timer(remainingTimeout, () => finish(truncated: false));
+
+  subscription = stream.listen(
+    (List<int> chunk) {
+      if (finished) {
+        return;
+      }
+      final remainingBytes = _kMaxDiagnosticBodyBytes - builder.length;
+      if (chunk.length >= remainingBytes) {
+        builder.add(
+          chunk.length == remainingBytes
+              ? chunk
+              : chunk.sublist(0, remainingBytes),
+        );
+        finish(truncated: true);
+        return;
+      }
+      builder.add(chunk);
+    },
+    onError: (Object _) => finish(truncated: false),
+    onDone: () => finish(truncated: false),
+    cancelOnError: true,
+  );
+
+  final (:bytes, :truncated) = await completer.future;
+  final decoded = utf8.decode(bytes, allowMalformed: true);
+  return _truncate(
+    decoded,
+    _kMaxDiagnosticSnippetChars,
+    forceEllipsis: truncated,
+  );
+}
+
+void _cancelStreamBestEffort(http.ByteStream stream) {
+  final sub = stream.listen((_) {}, onError: (Object _) {});
+  unawaited(sub.cancel().catchError((Object _) {}));
+}
+
+String _truncate(String text, int maxLength, {bool forceEllipsis = false}) {
+  final trimmed = text.trim();
+  if (trimmed.length > maxLength) {
+    return '${trimmed.substring(0, maxLength)}...';
+  }
+  return forceEllipsis && trimmed.isNotEmpty ? '$trimmed...' : trimmed;
 }

@@ -120,7 +120,7 @@ gcloud kms keys add-iam-policy-binding dummy-ci \
 
 ### 3. Zero-Downtime Key Rotation
 
-1. Create a new enabled Ed25519 key version (`dummy_ci` automatically signs with the highest numeric enabled version and publishes all enabled versions):
+1. Create a new enabled Ed25519 key version (`dummy_ci` publishes all enabled versions at `/api/v1/jwks` while continuing to sign callbacks with the oldest enabled numeric version):
    ```bash
    gcloud kms keys versions create \
      --key=dummy-ci \
@@ -128,8 +128,8 @@ gcloud kms keys add-iam-policy-binding dummy-ci \
      --location=global \
      --project=flutter-dashboard-dev
    ```
-2. Wait at least the JWKS cache TTL plus outbound JWT TTL (10+ minutes) so Cocoon caches the new key and in-flight callbacks finish.
-3. Disable the old version:
+2. Wait at least 10 minutes (per RFC 610.0002 §9.3) so `/api/v1/jwks` and Cocoon cache the new public key before any callbacks are signed with it.
+3. Disable the old version (`dummy_ci` invalidates its cached signing key on KMS sign failure and immediately cuts over to the next oldest enabled version):
    ```bash
    gcloud kms keys versions disable <OLD_VERSION> \
      --key=dummy-ci \
@@ -221,16 +221,19 @@ gcloud run services update dummy-ci \
 
 ## Example Cocoon Dev `partner_config` Firestore Document
 
-Register `dummy_ci` in Cocoon's `flutter-dashboard-dev` Firestore `partner_config` collection (document ID `dummy-ci`):
+Register `dummy_ci` in Cocoon's `flutter-dashboard-dev` Firestore `partner_config` collection (Document ID equal to `task_name`, per RFC 610.0002 §§4.3.1, 9.1):
 
 ```json
 {
-  "partner_id": "dummy-ci",
-  "issuer": "dummy-ci",
-  "webhook_url": "https://dummy-ci-<SERVICE_HASH>-uc.a.run.app/webhook",
-  "status_url": "https://dummy-ci-<SERVICE_HASH>-uc.a.run.app/status",
-  "jwks_url": "https://dummy-ci-<SERVICE_HASH>-uc.a.run.app/api/v1/jwks",
-  "enabled": true
+  "slug": "flutter/flutter",
+  "branches": ["master"],
+  "task_name": "Dummy CI",
+  "partner": "dummy-ci",
+  "api_version": "v1",
+  "enabled": true,
+  "partner_webhook_url": "https://dummy-ci-<SERVICE_HASH>-uc.a.run.app/webhook",
+  "partner_status_url": "https://dummy-ci-<SERVICE_HASH>-uc.a.run.app/status",
+  "partner_keys_url": "https://dummy-ci-<SERVICE_HASH>-uc.a.run.app/api/v1/jwks"
 }
 ```
 

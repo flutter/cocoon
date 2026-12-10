@@ -63,6 +63,40 @@ void main() {
         }
       }
     });
+
+    test('cancelled and skipped counts equal total - affectedIndex', () {
+      for (final statusIdx in <int>[3, 5]) {
+        for (
+          var affected = 0;
+          affected < kDefaultMockTestSuites.length;
+          affected++
+        ) {
+          final outcome =
+              OutcomeGenerator(
+                random: _FixedSequenceRandom(<int>[statusIdx, affected]),
+              ).generate(
+                uid: 'u1',
+                logUrlBuilder: (String u, String s) => 'https://x/$u/$s',
+              );
+          final expected = kDefaultMockTestSuites.length - affected;
+          expect(
+            outcome.message,
+            contains('$expected of ${kDefaultMockTestSuites.length}'),
+          );
+        }
+      }
+    });
+
+    test('rejects empty suiteNames', () {
+      expect(
+        () => OutcomeGenerator().generate(
+          uid: 'u1',
+          logUrlBuilder: (String u, String s) => 'https://x/$u/$s',
+          suiteNames: const <String>[],
+        ),
+        throwsArgumentError,
+      );
+    });
   });
 }
 

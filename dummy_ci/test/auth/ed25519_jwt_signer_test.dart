@@ -9,6 +9,7 @@ import 'package:clock/clock.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
 import 'package:jose_plus/jose.dart';
+import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
 import '../test_keys.dart';
@@ -18,8 +19,16 @@ void main() {
       'projects/flutter-dashboard-dev/locations/global/'
       'keyRings/dummy-ci-jwks/cryptoKeys/dummy-ci';
 
+  Map<String, Object?> decodeHeader(String jwt) =>
+      jsonDecode(
+            utf8.decode(
+              base64Url.decode(base64Url.normalize(jwt.split('.')[0])),
+            ),
+          )
+          as Map<String, Object?>;
+
   group('Ed25519JwtSigner', () {
-    test('selects highest numeric key version, omits version claim, '
+    test('selects oldest numeric key version, omits version claim, '
         'and produces verifiable EdDSA callback JWT', () async {
       final now = DateTime.utc(2026, 12, 3, 12, 0, 0);
       final keyV2 = TestEd25519KeyPair.rfc8037();
@@ -37,12 +46,12 @@ void main() {
               },
             )
             ..putKeyVersion(
-              '$cryptoKeyName/cryptoKeyVersions/2',
-              pem: keyV2.publicJwk.toPublicKeyPem(),
-            )
-            ..putKeyVersion(
               '$cryptoKeyName/cryptoKeyVersions/10',
               pem: keyV10.publicJwk.toPublicKeyPem(),
+            )
+            ..putKeyVersion(
+              '$cryptoKeyName/cryptoKeyVersions/2',
+              pem: keyV2.publicJwk.toPublicKeyPem(),
             );
 
       final signer = Ed25519JwtSigner(
@@ -83,24 +92,19 @@ void main() {
         ),
       );
 
-      // Numeric ordering must pick version 10 over version 2.
-      expect(signedWithVersion, '$cryptoKeyName/cryptoKeyVersions/10');
+      // Numeric ordering must pick version 2 over version 10 (not '10' < '2').
+      expect(signedWithVersion, '$cryptoKeyName/cryptoKeyVersions/2');
 
       final parts = jwt.split('.');
       expect(parts, hasLength(3));
-      final header =
-          jsonDecode(
-                utf8.decode(base64Url.decode(base64Url.normalize(parts[0]))),
-              )
-              as Map<String, Object?>;
-      expect(header, <String, Object>{
+      expect(decodeHeader(jwt), <String, Object>{
         'alg': 'EdDSA',
         'typ': 'JWT',
-        'kid': keyV10.kid,
+        'kid': keyV2.kid,
       });
 
-      // Verify signature strictly with jose_plus against keyV10's public JWK.
-      final keyStore = JsonWebKeyStore()..addKey(keyV10.publicJwk.toJoseKey());
+      // Verify signature strictly with jose_plus against keyV2's public JWK.
+      final keyStore = JsonWebKeyStore()..addKey(keyV2.publicJwk.toJoseKey());
       final jws = JsonWebSignature.fromCompactSerialization(jwt);
       final payload = await jws.getPayload(
         keyStore,
@@ -131,6 +135,56 @@ void main() {
         ],
       });
     });
+
+    test(
+      'rotation keeps signing with v1 while v2 pre-publishes on /api/v1/jwks',
+      () async {
+        var now = DateTime.utc(2026, 12, 3, 12, 0, 0);
+        final keyV1 = TestEd25519KeyPair.rfc8037();
+        final keyV2 = TestEd25519KeyPair.generate();
+        final kms =
+            FakeCloudKmsService(
+              signHandler: (String v, Uint8List d) async =>
+                  v.endsWith('/2') ? keyV2.signBytes(d) : keyV1.signBytes(d),
+            )..putKeyVersion(
+              '$cryptoKeyName/cryptoKeyVersions/1',
+              pem: keyV1.publicJwk.toPublicKeyPem(),
+            );
+
+        final config = DummyCiConfig(
+          serviceBaseUrl: 'https://dummy-ci.example.run.app',
+          cocoonJwksUrl: 'https://cocoon.example.com/api/v1/jwks',
+          cocoonCallbackUrl:
+              'https://cocoon.example.com/api/v1/partner/callback',
+          jwksCacheTtlSeconds: 300,
+        );
+        final jwksHandler = JwksHandler(config: config, cloudKms: kms);
+
+        await withClock(Clock(() => now), () async {
+          await jwksHandler(
+            Request('GET', Uri.parse('http://localhost/api/v1/jwks')),
+          );
+
+          // Pre-publish v2 while v1 remains enabled (RFC 610.0002 §9.3).
+          now = now.add(const Duration(seconds: 10));
+          kms.putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/2',
+            pem: keyV2.publicJwk.toPublicKeyPem(),
+          );
+
+          // Even a cold signer instance must keep signing with v1 while
+          // /api/v1/jwks serves the cached v1 key set.
+          final signer = Ed25519JwtSigner(
+            cloudKms: kms,
+            cryptoKeyName: cryptoKeyName,
+          );
+          final jwt = await signer.signClaims(<String, Object?>{
+            'iss': 'dummy-ci',
+          });
+          expect(decodeHeader(jwt)['kid'], keyV1.kid);
+        });
+      },
+    );
 
     test(
       'caches resolved key version within TTL and refreshes on expiry',
@@ -165,61 +219,253 @@ void main() {
           expect(kms.getPublicKeyCallCount, 1);
           expect(kms.signCallCount, 2);
 
-          // Rotate key in KMS and advance past TTL -> reloads version 2.
-          kms.putKeyVersion(
-            '$cryptoKeyName/cryptoKeyVersions/2',
-            pem: keyV2.publicJwk.toPublicKeyPem(),
-          );
+          // Pre-publish v2 and disable v1, then advance past TTL -> picks v2.
+          kms
+            ..putKeyVersion(
+              '$cryptoKeyName/cryptoKeyVersions/2',
+              pem: keyV2.publicJwk.toPublicKeyPem(),
+            )
+            ..removeKeyVersion('$cryptoKeyName/cryptoKeyVersions/1');
           now = now.add(const Duration(seconds: 301));
 
           final rotatedJwt = await signer.signClaims(<String, Object?>{'n': 3});
           expect(kms.listCallCount, 2);
           expect(kms.getPublicKeyCallCount, 2);
           expect(kms.signCallCount, 3);
-
-          final header =
-              jsonDecode(
-                    utf8.decode(
-                      base64Url.decode(
-                        base64Url.normalize(rotatedJwt.split('.')[0]),
-                      ),
-                    ),
-                  )
-                  as Map<String, Object?>;
-          expect(header['kid'], keyV2.kid);
+          expect(decodeHeader(rotatedJwt)['kid'], keyV2.kid);
         });
       },
     );
 
-    test('rejects signing non-terminal task or non-terminal detail', () async {
-      final now = DateTime.utc(2026, 12, 3, 12, 0, 0);
-      final signer = Ed25519JwtSigner(
-        cloudKms: FakeCloudKmsService(),
-        cryptoKeyName: cryptoKeyName,
-      );
+    test(
+      'refreshes cached key version immediately when KMS disables cached key',
+      () async {
+        var now = DateTime.utc(2026, 12, 3, 12, 0, 0);
+        final keyV1 = TestEd25519KeyPair.rfc8037();
+        final keyV2 = TestEd25519KeyPair.generate();
+        var v1Disabled = false;
 
-      final inProgressTask = TaskRecord.initialFromWebhook(
-        const WebhookPayload(
-          uid: 'task-1',
+        final kms =
+            FakeCloudKmsService(
+              signHandler: (String version, Uint8List data) async {
+                if (version.endsWith('/1') && v1Disabled) {
+                  throw StateError(
+                    'FAILED_PRECONDITION: version 1 is DISABLED',
+                  );
+                }
+                return version.endsWith('/2')
+                    ? keyV2.signBytes(data)
+                    : keyV1.signBytes(data);
+              },
+            )..putKeyVersion(
+              '$cryptoKeyName/cryptoKeyVersions/1',
+              pem: keyV1.publicJwk.toPublicKeyPem(),
+            );
+
+        final signer = Ed25519JwtSigner(
+          cloudKms: kms,
+          cryptoKeyName: cryptoKeyName,
+          cacheTtl: const Duration(seconds: 300),
+        );
+
+        await withClock(Clock(() => now), () async {
+          final firstJwt = await signer.signClaims(<String, Object?>{'n': 1});
+          expect(decodeHeader(firstJwt)['kid'], keyV1.kid);
+
+          // Disable v1 after v2 is enabled, well within the 5m cache TTL.
+          kms
+            ..putKeyVersion(
+              '$cryptoKeyName/cryptoKeyVersions/2',
+              pem: keyV2.publicJwk.toPublicKeyPem(),
+            )
+            ..removeKeyVersion('$cryptoKeyName/cryptoKeyVersions/1');
+          v1Disabled = true;
+          now = now.add(const Duration(seconds: 10));
+
+          final jwt = await signer.signClaims(<String, Object?>{'n': 2});
+          expect(jwt.split('.'), hasLength(3));
+          expect(decodeHeader(jwt)['kid'], keyV2.kid);
+          expect(kms.listCallCount, 2);
+
+          // Verify signature against keyV2's public JWK.
+          final keyStore = JsonWebKeyStore()
+            ..addKey(keyV2.publicJwk.toJoseKey());
+          final payload = await JsonWebSignature.fromCompactSerialization(
+            jwt,
+          ).getPayload(keyStore, allowedAlgorithms: const <String>['EdDSA']);
+          expect(jsonDecode(payload.stringContent), <String, Object?>{'n': 2});
+        });
+      },
+    );
+
+    test(
+      'rethrows sign error when refreshed key is unchanged or refresh fails',
+      () async {
+        final keyV1 = TestEd25519KeyPair.rfc8037();
+        final kms =
+            FakeCloudKmsService(
+              signHandler: (_, _) async =>
+                  throw StateError('transient KMS err'),
+            )..putKeyVersion(
+              '$cryptoKeyName/cryptoKeyVersions/1',
+              pem: keyV1.publicJwk.toPublicKeyPem(),
+            );
+
+        final signer = Ed25519JwtSigner(
+          cloudKms: kms,
+          cryptoKeyName: cryptoKeyName,
+        );
+
+        // Same version returned on refresh -> does not re-attempt sign.
+        await expectLater(
+          signer.signClaims(<String, Object?>{'n': 1}),
+          throwsA(
+            isA<StateError>().having(
+              (StateError e) => e.message,
+              'message',
+              'transient KMS err',
+            ),
+          ),
+        );
+        expect(kms.signCallCount, 1);
+        expect(kms.listCallCount, 2);
+
+        // Refresh itself fails (no enabled versions) -> rethrows original sign
+        // error.
+        kms.removeKeyVersion('$cryptoKeyName/cryptoKeyVersions/1');
+        // Re-seed cached key first via another signer.
+        final kms2 =
+            FakeCloudKmsService(
+              signHandler: (_, _) async => throw StateError('sign failed'),
+            )..putKeyVersion(
+              '$cryptoKeyName/cryptoKeyVersions/1',
+              pem: keyV1.publicJwk.toPublicKeyPem(),
+            );
+        final signer2 = Ed25519JwtSigner(
+          cloudKms: kms2,
+          cryptoKeyName: cryptoKeyName,
+        );
+        kms2.signHandler = (_, _) async {
+          kms2.listError = StateError('list failed');
+          throw StateError('sign failed');
+        };
+        await expectLater(
+          signer2.signClaims(<String, Object?>{'n': 2}),
+          throwsA(
+            isA<StateError>().having(
+              (StateError e) => e.message,
+              'message',
+              'sign failed',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'rejects non-positive ttl, non-terminal task/detail, and bad signature '
+      'length',
+      () async {
+        final now = DateTime.utc(2026, 12, 3, 12, 0, 0);
+        final key = TestEd25519KeyPair.rfc8037();
+        final kms =
+            FakeCloudKmsService(signHandler: (_, _) async => Uint8List(32))
+              ..putKeyVersion(
+                '$cryptoKeyName/cryptoKeyVersions/1',
+                pem: key.publicJwk.toPublicKeyPem(),
+              );
+        final signer = Ed25519JwtSigner(
+          cloudKms: kms,
+          cryptoKeyName: cryptoKeyName,
+        );
+
+        final inProgressTask = TaskRecord.initialFromWebhook(
+          const WebhookPayload(
+            uid: 'task-1',
+            slug: 'flutter/flutter',
+            branch: 'main',
+            pr: 1,
+            sha: 'abc',
+          ),
+          now: now,
+          logUrlBuilder: (String uid, String test) =>
+              'https://dummy.example/logs/$uid/$test',
+        );
+
+        expect(
+          () => signer.signCallbackJwt(
+            issuer: 'dummy-ci',
+            audience: 'https://cocoon.example.com/api/v1/partner/callback',
+            ttl: const Duration(seconds: 300),
+            task: inProgressTask,
+          ),
+          throwsStateError,
+        );
+
+        final mixedTask = TaskRecord(
+          uid: 'task-mixed',
           slug: 'flutter/flutter',
           branch: 'main',
           pr: 1,
           sha: 'abc',
-        ),
-        now: now,
-        logUrlBuilder: (String uid, String test) =>
-            'https://dummy.example/logs/$uid/$test',
-      );
+          status: TaskStatus.succeeded,
+          message: 'done',
+          details: const <TaskDetail>[
+            TaskDetail(
+              name: 'suite_1',
+              status: TaskStatus.inProgress,
+              url: 'https://dummy.example/logs/task-mixed/suite_1',
+            ),
+          ],
+          taskScheduled: true,
+          callbackDelivered: false,
+          createdAt: now,
+          updatedAt: now,
+          completedAt: now,
+        );
 
-      expect(
-        () => signer.signCallbackJwt(
-          issuer: 'dummy-ci',
-          audience: 'https://cocoon.example.com/api/v1/partner/callback',
-          ttl: const Duration(seconds: 300),
-          task: inProgressTask,
-        ),
-        throwsStateError,
-      );
-    });
+        expect(
+          () => signer.signCallbackJwt(
+            issuer: 'dummy-ci',
+            audience: 'https://cocoon.example.com/api/v1/partner/callback',
+            ttl: const Duration(seconds: 300),
+            task: mixedTask,
+          ),
+          throwsStateError,
+        );
+
+        final terminalTask = mixedTask.copyWith(
+          details: const <TaskDetail>[
+            TaskDetail(
+              name: 'suite_1',
+              status: TaskStatus.succeeded,
+              url: 'https://dummy.example/logs/task-mixed/suite_1',
+            ),
+          ],
+        );
+
+        for (final invalidTtl in const <Duration>[
+          Duration.zero,
+          Duration(seconds: -10),
+          Duration(milliseconds: 500),
+        ]) {
+          expect(
+            () => signer.signCallbackJwt(
+              issuer: 'dummy-ci',
+              audience: 'https://cocoon.example.com/api/v1/partner/callback',
+              ttl: invalidTtl,
+              task: terminalTask,
+            ),
+            throwsArgumentError,
+            reason: 'invalidTtl=$invalidTtl',
+          );
+        }
+
+        await expectLater(
+          signer.signClaims(<String, Object?>{'iss': 'dummy-ci'}),
+          throwsFormatException,
+        );
+      },
+    );
   });
 }

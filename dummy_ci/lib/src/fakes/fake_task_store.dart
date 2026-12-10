@@ -80,7 +80,7 @@ final class FakeTaskStore implements TaskStore {
   }
 
   @override
-  Future<void> saveTerminalOutcome(
+  Future<TaskRecord?> saveTerminalOutcome(
     String uid, {
     required TaskStatus status,
     required String? message,
@@ -88,20 +88,32 @@ final class FakeTaskStore implements TaskStore {
     required DateTime completedAt,
     required DateTime updatedAt,
   }) async {
+    if (!status.isTerminal) {
+      throw ArgumentError.value(
+        status,
+        'status',
+        'Terminal outcome status must be terminal.',
+      );
+    }
     if (updateError != null) {
       Error.throwWithStackTrace(updateError!, StackTrace.current);
     }
     final existing = _records[uid];
     if (existing == null) {
-      throw StateError('Task "$uid" does not exist.');
+      return null;
     }
-    _records[uid] = existing.copyWith(
+    if (existing.status.isTerminal) {
+      return existing;
+    }
+    final updated = existing.copyWith(
       status: status,
       message: message,
       details: details,
       completedAt: completedAt.toUtc(),
       updatedAt: updatedAt.toUtc(),
     );
+    _records[uid] = updated;
+    return updated;
   }
 
   @override

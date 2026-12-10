@@ -47,9 +47,6 @@ Handler createDummyCiHandler({
   required TaskScheduler taskScheduler,
   required http.Client httpClient,
   OidcVerifier? oidcVerifier,
-  OutcomeGenerator? outcomeGenerator,
-  Ed25519JwtSigner? jwtSigner,
-  CocoonCallbackClient? callbackClient,
   Random? random,
   String? loggingProjectId,
 }) {
@@ -73,23 +70,16 @@ Handler createDummyCiHandler({
         clockSkew: config.jwtClockSkew,
       );
 
-  final effectiveOutcomeGenerator =
-      outcomeGenerator ?? OutcomeGenerator(random: random);
-
-  final effectiveJwtSigner =
-      jwtSigner ??
-      Ed25519JwtSigner(
-        cloudKms: cloudKms,
-        cryptoKeyName: config.jwksKmsKeyName,
-        cacheTtl: config.jwksCacheTtl,
-      );
-
-  final effectiveCallbackClient =
-      callbackClient ??
-      CocoonCallbackClient(
-        callbackUri: Uri.parse(config.cocoonCallbackUrl),
-        httpClient: httpClient,
-      );
+  final outcomeGenerator = OutcomeGenerator(random: random);
+  final jwtSigner = Ed25519JwtSigner(
+    cloudKms: cloudKms,
+    cryptoKeyName: config.jwksKmsKeyName,
+    cacheTtl: config.jwksCacheTtl,
+  );
+  final callbackClient = CocoonCallbackClient(
+    callbackUri: Uri.parse(config.cocoonCallbackUrl),
+    httpClient: httpClient,
+  );
 
   final jwksHandler = JwksHandler(config: config, cloudKms: cloudKms);
   final webhookHandler = WebhookHandler(
@@ -108,9 +98,9 @@ Handler createDummyCiHandler({
     config: config,
     oidcVerifier: effectiveOidcVerifier,
     taskStore: taskStore,
-    outcomeGenerator: effectiveOutcomeGenerator,
-    jwtSigner: effectiveJwtSigner,
-    callbackClient: effectiveCallbackClient,
+    outcomeGenerator: outcomeGenerator,
+    jwtSigner: jwtSigner,
+    callbackClient: callbackClient,
   );
 
   final router = Router()
