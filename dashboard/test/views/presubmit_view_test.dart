@@ -1298,7 +1298,9 @@ void main() {
         'succeeded_z',
       ]);
     });
+  });
 
+  group('PreSubmitView Goldens', () {
     testWidgets(
       'PreSubmitView matches golden with jobs in mixed statuses, light mode',
       (WidgetTester tester) async {
@@ -1536,7 +1538,9 @@ void main() {
       expect(find.text('Filter jobs'), findsOneWidget);
       expect(find.text('Re-run failed'), findsOneWidget);
     });
+  });
 
+  group('PreSubmitView Job Details', () {
     testWidgets(
       'PreSubmitView displays job dates at top of job details content area for different attempts',
       (WidgetTester tester) async {
