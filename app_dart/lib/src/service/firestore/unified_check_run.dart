@@ -36,7 +36,8 @@ final class UnifiedCheckRun {
     CheckRun? mergeQueueGuard,
     @visibleForTesting DateTime Function() utcNow = DateTime.timestamp,
   }) async {
-    if (dashboardChecks != null && pullRequest != null) {
+    final primaryCheckRun = dashboardChecks ?? mergeQueueGuard;
+    if (primaryCheckRun != null && pullRequest != null) {
       // Create the presubmit_guard and associated presubmit_job documents.
       log.info(
         'Storing UnifiedCheckRun data for ${slug.fullName}#${pullRequest.number}.',
@@ -46,8 +47,8 @@ final class UnifiedCheckRun {
       // was succeeded so we are interested in a state of the latest one.
       final creationTime = utcNow().millisecondsSinceEpoch;
       final guard = PresubmitGuard(
-        checkRun: dashboardChecks,
-        checkRunGuard: mergeQueueGuard,
+        checkRun: primaryCheckRun,
+        checkRunGuard: dashboardChecks != null ? mergeQueueGuard : null,
         headSha: sha,
         slug: slug,
         prNum: pullRequest.number!,
@@ -61,7 +62,7 @@ final class UnifiedCheckRun {
           PresubmitJob.init(
             slug: slug,
             jobName: task,
-            checkRunId: dashboardChecks.id!,
+            checkRunId: primaryCheckRun.id!,
             creationTime: creationTime,
           ),
       ];
@@ -153,8 +154,14 @@ final class UnifiedCheckRun {
         log.info(
           '$logCrumb: results = ${response.writeResults?.map((e) => e.toJson())}',
         );
+        final isMergeQueueGuardPrimary = latestGuard.isMergeQueueGuardPrimary;
         return FailedJobsForRerun(
-          dashboardChecks: latestGuard.checkRun,
+          dashboardChecks: isMergeQueueGuardPrimary
+              ? null
+              : latestGuard.checkRun,
+          mergeQueueGuard: isMergeQueueGuardPrimary
+              ? latestGuard.checkRun
+              : latestGuard.checkRunGuard,
           jobRetries: checkRetries,
           stage: latestGuard.stage,
         );
@@ -221,8 +228,12 @@ final class UnifiedCheckRun {
       log.info(
         '$logCrumb: results = ${response.writeResults?.map((e) => e.toJson())}',
       );
+      final isMergeQueueGuardPrimary = guard.isMergeQueueGuardPrimary;
       return FailedJobsForRerun(
-        dashboardChecks: guard.checkRun,
+        dashboardChecks: isMergeQueueGuardPrimary ? null : guard.checkRun,
+        mergeQueueGuard: isMergeQueueGuardPrimary
+            ? guard.checkRun
+            : guard.checkRunGuard,
         jobRetries: {jobName: (latestCheck?.attemptNumber ?? 0) + 1},
         stage: guard.stage,
       );
@@ -573,11 +584,17 @@ final class UnifiedCheckRun {
           '$logCrumb: ${state.jobName} with attemptNumber ${state.attemptNumber} not present for $transaction / ${presubmitGuardDocument.fields}',
         );
         await firestoreService.rollback(transaction);
+        final isMergeQueueGuardPrimary =
+            presubmitGuard.isMergeQueueGuardPrimary;
         return PresubmitGuardConclusion(
           result: PresubmitGuardConclusionResult.missing,
           remaining: jobs.values.where((s) => !s.isComplete).length,
-          dashboardChecks: presubmitGuard.checkRunJson,
-          mergeQueueGuard: presubmitGuard.checkRunGuardJson,
+          dashboardChecks: isMergeQueueGuardPrimary
+              ? null
+              : presubmitGuard.checkRunJson,
+          mergeQueueGuard: isMergeQueueGuardPrimary
+              ? presubmitGuard.checkRunJson
+              : presubmitGuard.checkRunGuardJson,
           failed: previousFailedCount,
           summary:
               'Check run "${state.jobName}" not present in ${guardId.stage} CI stage',
@@ -643,7 +660,6 @@ final class UnifiedCheckRun {
         return PresubmitGuardConclusion(
           result: PresubmitGuardConclusionResult.internalError,
           remaining: -1,
-          dashboardChecks: null,
           mergeQueueGuard: null,
           failed: failed,
           summary: 'Internal server error',
@@ -674,13 +690,18 @@ $stack
       log.info(
         '$logCrumb: results = ${response.writeResults?.map((e) => e.toJson())}',
       );
+      final isMergeQueueGuardPrimary = presubmitGuard.isMergeQueueGuardPrimary;
       return PresubmitGuardConclusion(
         result: valid
             ? PresubmitGuardConclusionResult.ok
             : PresubmitGuardConclusionResult.internalError,
         remaining: remaining,
-        dashboardChecks: presubmitGuard.checkRunJson,
-        mergeQueueGuard: presubmitGuard.checkRunGuardJson,
+        dashboardChecks: isMergeQueueGuardPrimary
+            ? null
+            : presubmitGuard.checkRunJson,
+        mergeQueueGuard: isMergeQueueGuardPrimary
+            ? presubmitGuard.checkRunJson
+            : presubmitGuard.checkRunGuardJson,
         failed: failed,
         failedCountChanged: valid && failedCountChanged,
         failedJobNames: valid ? presubmitGuard.failedJobNames : const [],

@@ -46,7 +46,7 @@ final class PresubmitGuardId extends AppDocumentId<PresubmitGuard> {
 }
 
 /// For the Unified Check Run flow, this represents execution details of a
-/// 'Dashboard Checks' GitHub check.
+/// 'Merge Queue Guard' GitHub check.
 final class PresubmitGuard extends AppDocument<PresubmitGuard> {
   static const collectionId = 'presubmit_guards';
   static const fieldCheckRun = 'check_run';
@@ -191,19 +191,30 @@ final class PresubmitGuard extends AppDocument<PresubmitGuard> {
   String get checkRunJson => fields[fieldCheckRun]!.stringValue!;
 
   CheckRun? get checkRunGuard {
-    if (fields[fieldCheckRunGuard]?.stringValue == null) {
+    final raw = checkRunGuardJson;
+    if (raw == null) {
       return null;
     }
-    final jsonData =
-        jsonDecode(fields[fieldCheckRunGuard]!.stringValue!)
-            as Map<String, Object?>;
+    final jsonData = jsonDecode(raw) as Map<String, Object?>;
+    // Workaround for https://github.com/SpinlockLabs/github.dart/issues/412
     if (jsonData['conclusion'] == 'null') {
       jsonData.remove('conclusion');
     }
     return CheckRun.fromJson(jsonData);
   }
 
-  String? get checkRunGuardJson => fields[fieldCheckRunGuard]?.stringValue;
+  String? get checkRunGuardJson {
+    final raw = fields[fieldCheckRunGuard]?.stringValue;
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  /// Whether this document uses the legacy schema where `check_run` stores
+  /// `Dashboard Checks` and `check_run_guard` stores `Merge Queue Guard`.
+  bool get hasLegacyCheckRunGuard => checkRunGuardJson != null;
+
+  /// Whether `check_run` directly stores `Merge Queue Guard`.
+  bool get isMergeQueueGuardPrimary =>
+      !hasLegacyCheckRunGuard && checkRun.name == Config.kMergeQueueLockName;
 
   /// The repository that this stage is recorded for.
   RepositorySlug get slug {
