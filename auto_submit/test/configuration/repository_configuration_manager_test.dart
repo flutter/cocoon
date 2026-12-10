@@ -79,6 +79,16 @@ void main() {
           .stalePrProtectionInDaysForBaseRefs['flutter/cocoon/main'],
       30,
     );
+
+    // The fake GitHub service has no file contents left to return, so a second
+    // read only succeeds if it is served from the cache.
+    expect(githubService.fileContentsMockList, isEmpty);
+    final cachedRepositoryConfiguration = await repositoryConfigurationManager
+        .readRepositoryConfiguration(RepositorySlug('flutter', 'cocoon'));
+    expect(
+      cachedRepositoryConfiguration.toString(),
+      repositoryConfiguration.toString(),
+    );
   });
 
   test(
