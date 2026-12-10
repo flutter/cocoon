@@ -80,11 +80,11 @@ class BuildState extends ChangeNotifier {
 
   @visibleForTesting
   static const String errorMessageFetchingBranches =
-      'An error occurred fetching branches from flutter/flutter on Cocoon.';
+      'An error occurred fetching branches from flutter/flutter on Cocoon';
 
   @visibleForTesting
   static const String errorMessageFetchingRepos =
-      'An error occurred fetching repos from flutter/flutter on Cocoon.';
+      'An error occurred fetching repos from Cocoon';
 
   @visibleForTesting
   static const String errorMessageRefreshGitHubCommits =
