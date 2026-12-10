@@ -85,10 +85,7 @@ void main() {
     expect(githubService.fileContentsMockList, isEmpty);
     final cachedRepositoryConfiguration = await repositoryConfigurationManager
         .readRepositoryConfiguration(RepositorySlug('flutter', 'cocoon'));
-    expect(
-      cachedRepositoryConfiguration.toString(),
-      repositoryConfiguration.toString(),
-    );
+    expect('$cachedRepositoryConfiguration', '$repositoryConfiguration');
   });
 
   test(
