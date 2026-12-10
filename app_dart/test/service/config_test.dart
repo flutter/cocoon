@@ -120,23 +120,114 @@ void main() {
   });
 
   group('dynamic config', () {
-    test('current config.yaml is parsable', () async {
-      final yaml =
-          loadYaml(await File('config.yaml').readAsString()) as YamlMap;
-      final parsed = DynamicConfig.fromYaml(yaml);
-      expect(parsed.ciEnabledRepos, [
-        'flutter/cocoon',
-        'flutter/flutter',
-        'flutter/packages',
-      ]);
-      expect(parsed.githubAppInstallations, {
-        'flutter/cocoon': 10381585,
-        'flutter/core-packages': 10381585,
-        'flutter/flutter': 10381585,
-        'flutter/packages': 10381585,
-        'flutter/rfc': 10381585,
-      });
-    });
+    test(
+      'current config.yaml is parsable and satisfies schema invariants',
+      () async {
+        final rawConfigText = await File('config.yaml').readAsString();
+        expect(
+          rawConfigText.startsWith(
+            '# yaml-language-server: \$schema=./config.schema.json\n',
+          ),
+          isTrue,
+          reason:
+              'config.yaml must keep its yaml-language-server schema header',
+        );
+
+        final yaml = loadYaml(rawConfigText) as YamlMap;
+        final parsed = DynamicConfig.fromYaml(yaml);
+        expect(parsed.ciEnabledRepos, [
+          'flutter/cocoon',
+          'flutter/flutter',
+          'flutter/packages',
+        ]);
+        expect(parsed.githubAppInstallations, {
+          'flutter/cocoon': 10381585,
+          'flutter/core-packages': 10381585,
+          'flutter/flutter': 10381585,
+          'flutter/packages': 10381585,
+          'flutter/rfc': 10381585,
+        });
+
+        // Every repo referenced in ciEnabledRepos or wantLgtm.enabledRepos must
+        // have a valid positive GitHub App installation ID.
+        final repoSlugPattern = RegExp(r'^[a-z0-9._-]+/[a-z0-9._-]+$');
+        for (final entry in parsed.githubAppInstallations.entries) {
+          expect(entry.key, matches(repoSlugPattern));
+          expect(entry.value, greaterThan(0));
+        }
+        for (final repo in parsed.ciEnabledRepos) {
+          expect(repo, matches(repoSlugPattern));
+          expect(
+            parsed.githubAppInstallations.containsKey(repo),
+            isTrue,
+            reason:
+                'ciEnabledRepos entry "$repo" must have an entry in '
+                'githubAppInstallations',
+          );
+        }
+        for (final repo in parsed.wantLgtm.enabledRepos) {
+          expect(repo, matches(repoSlugPattern));
+          expect(
+            parsed.githubAppInstallations.containsKey(repo),
+            isTrue,
+            reason:
+                'wantLgtm.enabledRepos entry "$repo" must have an entry in '
+                'githubAppInstallations',
+          );
+        }
+
+        // Guard against typos in config.yaml and keep config.schema.json synced
+        // with DynamicConfig.
+        const legacyConfigKeys = {'allowManualTreeClosures'};
+        final expectedJson = DynamicConfig.defaultInstance.toJson();
+        final allowedTopLevelKeys = {...expectedJson.keys, ...legacyConfigKeys};
+
+        final yamlKeys = yaml.keys.cast<String>().toSet();
+        expect(
+          yamlKeys.difference(allowedTopLevelKeys),
+          isEmpty,
+          reason: 'Unknown top-level key(s) in config.yaml',
+        );
+
+        final schema =
+            jsonDecode(await File('config.schema.json').readAsString())
+                as Map<String, Object?>;
+        final schemaProperties = schema['properties']! as Map<String, Object?>;
+        expect(
+          schemaProperties.keys.toSet(),
+          equals(allowedTopLevelKeys),
+          reason:
+              'config.schema.json top-level properties must match DynamicConfig',
+        );
+
+        for (final MapEntry(:key, :value) in expectedJson.entries) {
+          if (value is! Map<String, Object?> ||
+              key == 'githubAppInstallations') {
+            continue;
+          }
+          final expectedSubKeys = value.keys.toSet();
+          final yamlSubMap = yaml[key];
+          if (yamlSubMap is YamlMap) {
+            expect(
+              yamlSubMap.keys.cast<String>().toSet().difference(
+                expectedSubKeys,
+              ),
+              isEmpty,
+              reason: 'Unknown nested key(s) under "$key" in config.yaml',
+            );
+          }
+          final schemaSub = schemaProperties[key]! as Map<String, Object?>;
+          final schemaSubProps =
+              (schemaSub['properties'] as Map<String, Object?>?) ?? const {};
+          expect(
+            schemaSubProps.keys.toSet(),
+            equals(expectedSubKeys),
+            reason:
+                'config.schema.json properties under "$key" must match DynamicConfig',
+          );
+        }
+      },
+    );
 
     test('supportedRepos defaults to CI repos and reflects ciEnabledRepos', () {
       expect(config.supportedRepos, {

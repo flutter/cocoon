@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=./config.schema.json
 # Defines the config options for Flutter CI (Cocoon)
 #
 # The schema for this file is defined in DynamicConfig of
