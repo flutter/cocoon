@@ -1153,9 +1153,22 @@ $s
     String? mergeQueueGuard,
     required String logCrumb,
   }) async {
+    String? tryParseCheckRunName(String? raw) {
+      if (raw == null) {
+        return null;
+      }
+      try {
+        return GithubChecksService.checkRunFromString(raw).name;
+      } catch (_) {
+        return null;
+      }
+    }
+
     final pullRequest = await findPullRequestCached(
       checkRun.id!,
-      checkRun.name!,
+      tryParseCheckRunName(dashboardChecks) ??
+          tryParseCheckRunName(mergeQueueGuard) ??
+          checkRun.name!,
       slug,
       sha,
       checkRun.checkSuite!.id!,
@@ -1511,6 +1524,7 @@ $stacktrace
       pullRequest: pullRequest,
       engineArtifacts: artifacts,
       dashboardChecks: failedChecks.dashboardChecks,
+      mergeQueueGuard: failedChecks.mergeQueueGuard,
       stage: failedChecks.stage,
     );
 

@@ -124,9 +124,9 @@ class PresubmitBuildCompletionService {
       //
       // * If this is a merge group: kick the pull request out of the queue, and
       //   let the author sort it out.
-      // * If this is a pull request: keep the `Merge Queue Guard` and
-      //   `Dashboard Checks` open and require action on the `Presubmit` check
-      //   run.
+      // * If this is a pull request: keep `Merge Queue Guard` (and legacy
+      //   `Dashboard Checks`, if present) open and require action on the
+      //   `Presubmit` check run.
       if (check.isMergeGroup) {
         await _contentAwareHash.completeArtifacts(
           commitSha: check.sha,
@@ -146,6 +146,7 @@ class PresubmitBuildCompletionService {
           check.status.isFailure) {
         final checkSuiteId =
             check.checkSuiteId ??
+            _checkSuiteIdFromJson(stagingConclusion.mergeQueueGuard) ??
             _checkSuiteIdFromJson(stagingConclusion.dashboardChecks);
         if (checkSuiteId == null) {
           log.warn(
@@ -268,30 +269,35 @@ class PresubmitBuildCompletionService {
         );
       }
     } else {
-      if (dashboardChecks != null) {
-        final dashboardCheckRun = GithubChecksService.checkRunFromString(
-          dashboardChecks,
-        );
+      final legacyDashboardChecks = dashboardChecks != null
+          ? GithubChecksService.checkRunFromString(dashboardChecks)
+          : null;
+      final mergeQueueGuardCheckRun = mergeQueueGuard != null
+          ? GithubChecksService.checkRunFromString(mergeQueueGuard)
+          : null;
+      if (legacyDashboardChecks != null) {
         await _githubChecksService.unlockCheckRun(
           check.slug,
           check.sha,
-          dashboardCheckRun,
-        );
-        final checkSuiteId =
-            check.checkSuiteId ?? dashboardCheckRun.checkSuiteId;
-        await _unlockPresubmitCheckRun(
-          check: check,
-          checkSuiteId: checkSuiteId,
-          logCrumb: logCrumb,
+          legacyDashboardChecks,
         );
       }
-      if (mergeQueueGuard != null) {
+      if (mergeQueueGuardCheckRun != null) {
         await _githubChecksService.unlockCheckRun(
           check.slug,
           check.sha,
-          GithubChecksService.checkRunFromString(mergeQueueGuard),
+          mergeQueueGuardCheckRun,
         );
       }
+      final checkSuiteId =
+          check.checkSuiteId ??
+          mergeQueueGuardCheckRun?.checkSuiteId ??
+          legacyDashboardChecks?.checkSuiteId;
+      await _unlockPresubmitCheckRun(
+        check: check,
+        checkSuiteId: checkSuiteId,
+        logCrumb: logCrumb,
+      );
     }
   }
 
