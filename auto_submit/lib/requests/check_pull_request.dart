@@ -32,7 +32,7 @@ class CheckPullRequest extends CheckRequest {
     return process(
       config.pubsubPullRequestSubscription,
       config.kPubsubPullNumber,
-      config.kPullMesssageBatchSize,
+      config.kPullMessageBatchSize,
     );
   }
 

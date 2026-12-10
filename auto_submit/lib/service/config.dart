@@ -110,7 +110,7 @@ class Config {
   Duration get repositoryConfigurationTtl => const Duration(minutes: 10);
 
   /// PubSub configs
-  int get kPullMesssageBatchSize => 100;
+  int get kPullMessageBatchSize => 100;
 
   /// Number of Pub/Sub pull calls in each cron job run.
   ///
