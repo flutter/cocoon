@@ -40,7 +40,7 @@ void useTestLoggerPerTest() {
   late BufferedLogger testLogger;
 
   setUp(() {
-    internal.overrideLog2ForTesting(testLogger = BufferedLogger());
+    internal.overrideLogForTesting(testLogger = BufferedLogger());
   });
 
   tearDown(() {

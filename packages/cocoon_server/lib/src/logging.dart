@@ -21,7 +21,7 @@ LogSink _log = const DuringMigrationLogSink();
 /// Changes the default implementation of [log].
 ///
 /// This can only be called in a test or local development environment.
-void overrideLog2ForTesting(LogSink logSink) {
+void overrideLogForTesting(LogSink logSink) {
   if (!internal.assertionsEnabled) {
     throw StateError('Can only use in a test or local development');
   }
