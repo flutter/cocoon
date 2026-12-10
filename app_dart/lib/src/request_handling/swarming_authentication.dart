@@ -55,8 +55,8 @@ class SwarmingAuthenticationProvider implements AuthenticationProvider {
   /// Authenticates the specified [request] and returns the associated
   /// [AuthenticatedContext].
   ///
-  /// See the class documentation on [AuthenticationProvider] for a discussion
-  /// of the different types of authentication that are accepted.
+  /// See the class documentation on [SwarmingAuthenticationProvider] for a
+  /// discussion of the different types of authentication that are accepted.
   ///
   /// This will throw an [Unauthenticated] exception if the request is
   /// unauthenticated.
@@ -89,7 +89,7 @@ class SwarmingAuthenticationProvider implements AuthenticationProvider {
     String accessToken, {
     required ClientContext clientContext,
   }) async {
-    // Authenticate as a signed-in Google account via OAuth id token.
+    // Verify the access token against the Google OAuth tokeninfo endpoint.
     final client = httpClientProvider();
     try {
       log.debug('Sending token request to Google OAuth');

@@ -85,6 +85,6 @@ class CocoonLink {
 
   /// Callback for when the link is activated.
   ///
-  /// Can be used to redirect to internal or external routes. Will have acess to the [BuildContext].
+  /// Can be used to redirect to internal or external routes. Will have access to the [BuildContext].
   final void Function()? action;
 }

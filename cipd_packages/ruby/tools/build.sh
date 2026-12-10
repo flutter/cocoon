@@ -3,7 +3,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# Script to build a self contained ruby cipd packages.
+# Script to build a self contained ruby cipd package.
 
 set -e
 set -x
@@ -61,7 +61,7 @@ sed -i'' -e 's/bindir="\${0%\/\*}"/&\nSSL_CERTS="\$( cd -- "\$(dirname "\$0")" >
 # Patch FFI to find libc.dylib in the standard location.
 find $DIR/../build -name library.rb  -exec sed -i'' -e 's/LIBC = FFI\:\:Platform\:\:LIBC/LIBC = \x27\/usr\/lib\/libc.dylib\x27/' {} \;
 
-# Ensure all the command are working properly
+# Ensure all the commands are working properly
 $DIR/../build/bin/bundle --version
 $DIR/../build/bin/bundler --version
 $DIR/../build/bin/gem --version

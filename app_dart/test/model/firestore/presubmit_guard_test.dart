@@ -111,15 +111,17 @@ void main() {
     });
 
     test('parses properties from document name', () {
-      // flutter_flutter_123_456_fusionEngineBuild
-      final guard = PresubmitGuard(
-        checkRun: checkRun,
-        headSha: 'abc',
-        slug: slug,
-        prNum: 123,
-        stage: CiStage.fusionEngineBuild,
-        creationTime: 1000,
-        author: 'author',
+      // flutter_flutter_123_456_engine
+      final guard = PresubmitGuard.fromDocument(
+        Document(
+          name: PresubmitGuard.documentNameFor(
+            slug: slug,
+            prNum: 123,
+            checkRunId: 456,
+            stage: CiStage.fusionEngineBuild,
+          ),
+          fields: {},
+        ),
       );
 
       expect(guard.slug, slug);

@@ -208,7 +208,7 @@ final class RerunProdTask extends ApiRequestHandler {
       }
 
       // If it appears the task was in progress, cancel any running builders
-      // and crease a _new_ task (to represent a new run).
+      // and create a _new_ task (to represent a new run).
       if (task.status == TaskStatus.inProgress) {
         // Mark cancelled.
         documentWrites.add(

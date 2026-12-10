@@ -19,7 +19,7 @@ import 'pubsub_authentication.dart';
 import 'request_handler.dart';
 import 'response.dart';
 
-/// An [ApiRequestHandler] that handles PubSub subscription messages.
+/// A [RequestHandler] that handles PubSub subscription messages.
 ///
 /// Messages adhere to a specific contract, as follows:
 ///

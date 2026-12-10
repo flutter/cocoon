@@ -12,6 +12,7 @@ import 'package:cocoon_service/cocoon_service.dart';
 import 'package:cocoon_service/src/model/proto/internal/scheduler.pb.dart'
     as pb;
 import 'package:cocoon_service/src/request_handlers/flaky_handler_utils.dart';
+import 'package:cocoon_service/src/request_handling/exceptions.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
 import 'package:cocoon_service/src/service/github_service.dart';
 import 'package:github/github.dart';
@@ -63,7 +64,11 @@ void main() {
       // when gets the content of .ci.yaml
       when(
         // ignore: discarded_futures
-        mockRepositoriesService.getContents(captureAny, kCiYamlPath),
+        mockRepositoriesService.getContents(
+          captureAny,
+          kCiYamlPath,
+          ref: anyNamed('ref'),
+        ),
       ).thenAnswer((Invocation invocation) {
         return Future<RepositoryContents>.value(
           RepositoryContents(
@@ -205,7 +210,11 @@ void main() {
 
       // when gets the content of .ci.yaml
       when(
-        mockRepositoriesService.getContents(captureAny, kCiYamlPath),
+        mockRepositoriesService.getContents(
+          captureAny,
+          kCiYamlPath,
+          ref: anyNamed('ref'),
+        ),
       ).thenAnswer((Invocation invocation) {
         return Future<RepositoryContents>.value(
           RepositoryContents(
@@ -515,7 +524,7 @@ void main() {
       expect(result['Status'], 'success');
     });
 
-    test('getIgnoreFlakiness handles non-existing builderame', () async {
+    test('getIgnoreFlakiness handles non-existing builder name', () async {
       final ci = loadYaml(ciYamlContent) as YamlMap?;
       final unCheckedSchedulerConfig = pb.SchedulerConfig()
         ..mergeFromProto3Json(ci);
@@ -526,5 +535,132 @@ void main() {
       );
       CheckFlakyBuilders.getIgnoreFlakiness('Non_existing', ciYaml);
     });
+
+    test(
+      'Unsuppresses flutter/packages test and comments on flutter/flutter issue when repo=flutter/packages',
+      () async {
+        const packagesCiYaml = '''
+enabled_branches:
+  - main
+
+targets:
+  - name: Linux custom_package_tests stable
+    scheduler: luci
+''';
+        final packagesRequest = FakeHttpRequest(
+          queryParametersValue: <String, dynamic>{kRepoKey: 'flutter/packages'},
+        );
+        tester = ApiRequestHandlerTester(request: packagesRequest);
+
+        when(
+          mockRepositoriesService.getContents(
+            Config.packagesSlug,
+            kCiYamlPath,
+            ref: 'main',
+          ),
+        ).thenAnswer((_) async {
+          return RepositoryContents(
+            file: GitHubFile(content: gitHubEncode(packagesCiYaml)),
+          );
+        });
+
+        when(
+          mockBigQueryService.listRecentBuildRecordsForBuilder(
+            kBigQueryProjectId,
+            builder: 'Linux custom_package_tests stable',
+            limit: semanticsIntegrationTestRecordsAllPassed.length,
+            repo: 'packages',
+            branch: 'main',
+          ),
+        ).thenAnswer((_) async => semanticsIntegrationTestRecordsAllPassed);
+
+        when(
+          mockIssuesService.get(Config.flutterSlug, existingIssueNumber),
+        ).thenAnswer((_) async {
+          return Issue(
+            number: existingIssueNumber,
+            state: 'CLOSED',
+            htmlUrl: existingIssueURL,
+          );
+        });
+        when(
+          mockIssuesService.edit(captureAny, captureAny, captureAny),
+        ).thenAnswer((_) async => Issue());
+        when(
+          mockIssuesService.createComment(captureAny, captureAny, captureAny),
+        ).thenAnswer((_) async => IssueComment());
+
+        final suppressedPackagesTest =
+            SuppressedTest(
+                name: 'Linux custom_package_tests stable',
+                repository: 'flutter/packages',
+                issueLink: existingIssueURL,
+                isSuppressed: true,
+                createTimestamp: fakeNow,
+              )
+              ..name = firestore.resolveDocumentName(
+                SuppressedTest.kCollectionId,
+                'pkg_doc',
+              );
+        firestore.putDocument(suppressedPackagesTest);
+
+        config.minimumPassingTestsToDeflake =
+            semanticsIntegrationTestRecordsAllPassed.length;
+        final result =
+            await utf8.decoder
+                    .bind((await tester.get(handler)).body as Stream<List<int>>)
+                    .transform(json.decoder)
+                    .single
+                as Map<String, dynamic>;
+
+        expect(result['Status'], 'success');
+
+        // Verify issue comment & close happened on Config.flutterSlug.
+        final commentCaptured = verify(
+          mockIssuesService.createComment(captureAny, captureAny, captureAny),
+        ).captured;
+        expect(commentCaptured[0], Config.flutterSlug);
+        expect(commentCaptured[1], existingIssueNumber);
+
+        final closeCaptured = verify(
+          mockIssuesService.edit(captureAny, captureAny, captureAny),
+        ).captured;
+        expect(closeCaptured[0], Config.flutterSlug);
+        expect(closeCaptured[1], existingIssueNumber);
+
+        // Verify test is unsuppressed in Firestore under flutter/packages.
+        expect(
+          firestore,
+          existsInStorage(SuppressedTest.metadata, [
+            isSuppressedTest
+                .hasTestName('Linux custom_package_tests stable')
+                .hasRepository('flutter/packages')
+                .hasIsSuppressed(isFalse),
+          ]),
+        );
+      },
+    );
+
+    test(
+      'Throws InternalServerError when .ci.yaml is empty or invalid',
+      () async {
+        when(
+          mockRepositoriesService.getContents(
+            Config.flutterSlug,
+            kCiYamlPath,
+            ref: 'master',
+          ),
+        ).thenAnswer(
+          (_) async => RepositoryContents(
+            file: GitHubFile(content: gitHubEncode('not a map')),
+          ),
+        );
+
+        await expectLater(
+          tester.get(handler),
+          throwsA(isA<InternalServerError>()),
+        );
+      },
+    );
   });
 }

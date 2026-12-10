@@ -3,8 +3,8 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# Runner for dart tests. It expects a single parameter with the full
-# path to the start folder where tests will be run.
+# Runner for the license checks. It verifies that every LICENSE file matches
+# the root LICENSE and that source files start with the license header.
 
 set -ex
 

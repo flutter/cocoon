@@ -277,7 +277,7 @@ A task is complete when:
 6. Works beautifully on mobile (if applicable)
 7. Implementation notes added to `plan.md`
 8. Changes committed with proper message
-9. Git note with task summary attached to the commit
+9. Task summary recorded in the commit message
 
 ## Emergency Procedures
 

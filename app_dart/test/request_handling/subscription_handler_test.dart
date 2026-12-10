@@ -97,7 +97,7 @@ void main() {
       response = await issueRequest(body: jsonEncode(testEnvelope));
       responseBody = String.fromCharCodes((await response.toList()).first);
       expect(response.statusCode, HttpStatus.ok);
-      // 2. Empty message is returned as this was already processed
+      // 2. An "already processed" message is returned for the duplicate
       expect(responseBody, '123 was already processed');
       expect(
         await cache.getOrCreate(
@@ -248,7 +248,7 @@ final class AuthTest extends SubscriptionHandler {
   Future<Response> get(_) async => Response.emptyOk;
 }
 
-/// Test stub of [SubscriptionHandler] to validate push messages can be read.
+/// Test stub of [SubscriptionHandler] that throws [InternalServerError].
 final class ErrorTest extends SubscriptionHandler {
   ErrorTest([CacheService? cache])
     : super(
@@ -263,7 +263,7 @@ final class ErrorTest extends SubscriptionHandler {
       throw const InternalServerError('Test error!');
 }
 
-/// Test stub of [SubscriptionHandler] to validate push messages can be read.
+/// Test stub of [SubscriptionHandler] that throws [ServiceUnavailable].
 final class ErrorCodeTest extends SubscriptionHandler {
   ErrorCodeTest([CacheService? cache])
     : super(
@@ -275,7 +275,7 @@ final class ErrorCodeTest extends SubscriptionHandler {
 
   @override
   Future<Response> get(_) async {
-    throw const ServiceUnavailable('Intentional 404');
+    throw const ServiceUnavailable('Intentional 503');
   }
 }
 

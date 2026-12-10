@@ -109,7 +109,7 @@ void main() {
         expect(log, hasNoWarningsOrHigher);
       });
 
-      test('falls back to git on borg', () async {
+      test('falls back to git on borg when given sha', () async {
         branchHttpClient = MockClient((http.Request request) async {
           if (request.url.toString() ==
               'https://flutter.googlesource.com/mirrors/cocoon/+/ba7fe03781762603a1cdc364f8f5de56a0fdbf5c/.ci.yaml?format=text') {
@@ -140,7 +140,7 @@ void main() {
         ]);
       });
 
-      test('falls back to git on borg when given sha', () async {
+      test('falls back to git on borg when given branch', () async {
         branchHttpClient = MockClient((http.Request request) async {
           if (request.url.toString() ==
               'https://flutter.googlesource.com/mirrors/cocoon/+/refs/heads/main/.ci.yaml?format=text') {
@@ -255,7 +255,7 @@ void main() {
       });
     });
 
-    group('getFilteredBuilders', () {
+    group('getTargetsToRun', () {
       test(
         'does not return builders when run_if does not match any file',
         () async {
@@ -273,7 +273,7 @@ void main() {
         },
       );
 
-      test('skips filtering when 30 or more files were updated', () async {
+      test('skips filtering when files changed is inconclusive', () async {
         final targets = <Target>[
           generateTarget(1, runIf: <String>['cde/']),
         ];

@@ -17,7 +17,7 @@ import '../utils/appengine_cocoon_test_data.dart';
 import '../utils/generate_task_for_tests.dart';
 
 void main() {
-  group('AppEngine CocoonService fetchCommitStatus', () {
+  group('AppEngine CocoonService fetchCommitStatuses', () {
     late AppEngineCocoonService service;
 
     setUp(() async {

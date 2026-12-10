@@ -7,8 +7,8 @@ set -ex
 
 dir=$(dirname $0)
 
-pushd $dir/../../dev/cocoon_code_health >/dev/null
+pushd $dir/../.. >/dev/null
 dart pub get
-dart run bin/check.dart
+dart run dev/cocoon_code_health/bin/check.dart
 
 popd >/dev/null

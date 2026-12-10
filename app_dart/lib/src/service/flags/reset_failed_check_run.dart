@@ -17,11 +17,11 @@ final class ResetFailedCheckRun {
     useForUsers: [],
   );
 
-  /// Whether to to reset failed check run to in progress for all users.
+  /// Whether to reset failed check run to in progress for all users.
   @JsonKey()
   final bool useForAll;
 
-  /// List of users to to reset failed check run to in progress.
+  /// List of users to reset failed check run to in progress.
   @JsonKey()
   final List<String> useForUsers;
 
