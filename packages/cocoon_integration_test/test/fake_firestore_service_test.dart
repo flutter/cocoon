@@ -77,6 +77,20 @@ void main() {
     );
   });
 
+  test('reset clears failOnTransactionCommit', () async {
+    firestore.failOnTransactionCommit();
+    firestore.reset();
+
+    final name = firestore.resolveDocumentName('messages', 'greeting');
+    await firestore.writeViaTransaction([
+      g.Write(
+        update: g.Document(name: name, fields: {'Hello': 'World'.toValue()}),
+      ),
+    ]);
+
+    expect(firestore.tryPeekDocumentByName(name), isNotNull);
+  });
+
   group('createDocument', () {
     test('generates a default document name if none is provided', () async {
       final document = await firestore.createDocument(

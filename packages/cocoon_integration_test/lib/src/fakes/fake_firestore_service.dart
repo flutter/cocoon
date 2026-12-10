@@ -31,6 +31,8 @@ abstract base class _FakeInMemoryFirestoreService
     _transactions.clear();
     _failOnWriteDocument.clear();
     _failOnWriteCollection.clear();
+    _failOnTransactionCommit = false;
+    _clearAfterTransactionFailure = false;
     rollbacks.clear();
   }
 
