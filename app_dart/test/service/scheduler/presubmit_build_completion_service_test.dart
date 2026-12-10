@@ -540,7 +540,7 @@ void main() {
     });
 
     test(
-      'closes merge queue guard in merge group success for non-fusion repos',
+      'closes Dashboard Checks on pull request success for non-fusion repos',
       () async {
         final pullRequest = generatePullRequest(repo: 'packages');
         final checkRunGuard = generateCheckRun(
