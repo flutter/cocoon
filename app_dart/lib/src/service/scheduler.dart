@@ -30,7 +30,6 @@ import 'big_query.dart';
 import 'cache_service.dart';
 import 'config.dart';
 import 'content_aware_hash_service.dart';
-import 'exceptions.dart';
 import 'firestore.dart';
 import 'firestore/unified_check_run.dart';
 import 'get_files_changed.dart';
@@ -1360,8 +1359,6 @@ $stacktrace
           }
 
           success = true;
-        } on NoBuildFoundException {
-          log.warn('No build found to reschedule.');
         } on FormatException catch (e) {
           // See https://github.com/flutter/flutter/issues/165018.
           log.info('CheckName: $name failed due to user error: $e');
