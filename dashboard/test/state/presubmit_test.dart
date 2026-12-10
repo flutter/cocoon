@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:cocoon_common/guard_status.dart';
 import 'package:cocoon_common/rpc_model.dart';
 import 'package:cocoon_common/task_status.dart';
@@ -336,6 +338,7 @@ void main() {
   );
 
   test('rerunFailedJob triggers API and updates loading state', () async {
+    final rerunCompleter = Completer<CocoonResponse<void>>();
     when(
       mockCocoonService.rerunFailedJob(
         idToken: anyNamed('idToken'),
@@ -343,12 +346,21 @@ void main() {
         pr: anyNamed('pr'),
         jobName: anyNamed('jobName'),
       ),
-    ).thenAnswer((_) async => const CocoonResponse<void>.data(null));
+    ).thenAnswer((_) => rerunCompleter.future);
 
     presubmitState.pr = '123';
-    final error = await presubmitState.rerunFailedJob('check1');
+
+    // Start re-running
+    final rerunFuture = presubmitState.rerunFailedJob('check1');
+    await Future<void>.delayed(Duration.zero);
+    expect(presubmitState.isLoading, isTrue);
+
+    // Finish re-running
+    rerunCompleter.complete(const CocoonResponse<void>.data(null));
+    final error = await rerunFuture;
 
     expect(error, isNull);
+    expect(presubmitState.isLoading, isFalse);
     verify(
       mockCocoonService.rerunFailedJob(
         idToken: anyNamed('idToken'),
@@ -360,18 +372,28 @@ void main() {
   });
 
   test('rerunAllFailedJobs triggers API and updates loading state', () async {
+    final rerunCompleter = Completer<CocoonResponse<void>>();
     when(
       mockCocoonService.rerunAllFailedJobs(
         idToken: anyNamed('idToken'),
         repo: anyNamed('repo'),
         pr: anyNamed('pr'),
       ),
-    ).thenAnswer((_) async => const CocoonResponse<void>.data(null));
+    ).thenAnswer((_) => rerunCompleter.future);
 
     presubmitState.pr = '123';
-    final error = await presubmitState.rerunAllFailedJobs();
+
+    // Start re-running
+    final rerunFuture = presubmitState.rerunAllFailedJobs();
+    await Future<void>.delayed(Duration.zero);
+    expect(presubmitState.isRerunningAll, isTrue);
+
+    // Finish re-running
+    rerunCompleter.complete(const CocoonResponse<void>.data(null));
+    final error = await rerunFuture;
 
     expect(error, isNull);
+    expect(presubmitState.isRerunningAll, isFalse);
     verify(
       mockCocoonService.rerunAllFailedJobs(
         idToken: anyNamed('idToken'),
