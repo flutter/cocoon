@@ -21,12 +21,15 @@ abstract interface class CloudKmsService {
   /// Cloud KMS CryptoKeyVersion state for active signing keys.
   static const String enabledState = 'ENABLED';
 
+  /// Maximum payload size in bytes for Cloud KMS PureEdDSA (`EC_SIGN_ED25519`) signing.
+  static const int maxPureEdDsaDataLength = 65536;
+
   static final RegExp _cryptoKeyNamePattern = RegExp(
     r'^projects/[A-Za-z0-9_-]+/locations/[A-Za-z0-9_-]+/keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+$',
   );
 
   static final RegExp _cryptoKeyVersionNamePattern = RegExp(
-    r'^projects/[A-Za-z0-9_-]+/locations/[A-Za-z0-9_-]+/keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+/cryptoKeyVersions/[A-Za-z0-9_-]+$',
+    r'^projects/[A-Za-z0-9_-]+/locations/[A-Za-z0-9_-]+/keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+/cryptoKeyVersions/[1-9][0-9]*$',
   );
 
   /// Returns whether [name] is a valid Cloud KMS CryptoKey resource name:
@@ -39,6 +42,22 @@ abstract interface class CloudKmsService {
   static bool isValidCryptoKeyVersionName(String name) =>
       _cryptoKeyVersionNamePattern.hasMatch(name);
 
+  /// Compares two valid Cloud KMS CryptoKeyVersion resource names numerically
+  /// by their version ID segment.
+  static int compareCryptoKeyVersionNames(String a, String b) {
+    final aSlash = a.lastIndexOf('/');
+    final bSlash = b.lastIndexOf('/');
+    final prefixCompare = a
+        .substring(0, aSlash)
+        .compareTo(b.substring(0, bSlash));
+    if (prefixCompare != 0) {
+      return prefixCompare;
+    }
+    final aVersion = BigInt.parse(a.substring(aSlash + 1));
+    final bVersion = BigInt.parse(b.substring(bSlash + 1));
+    return aVersion.compareTo(bVersion);
+  }
+
   /// Creates a [CloudKmsService] authenticated via [authProvider].
   static Future<CloudKmsService> from(
     GoogleAuthProvider authProvider, {
@@ -48,7 +67,7 @@ abstract interface class CloudKmsService {
       scopes: const <String>[kms.CloudKMSApi.cloudkmsScope],
       baseClient: baseClient,
     );
-    return CloudKmsService.fromApi(kms.CloudKMSApi(client));
+    return _GoogleCloudKmsService(kms.CloudKMSApi(client));
   }
 
   /// Creates a [CloudKmsService] backed by the provided [api].
@@ -71,6 +90,8 @@ abstract interface class CloudKmsService {
 final class _GoogleCloudKmsService implements CloudKmsService {
   const _GoogleCloudKmsService(this._api);
 
+  static const int _maxListPages = 100;
+
   final kms.CloudKMSApi _api;
 
   @override
@@ -83,9 +104,13 @@ final class _GoogleCloudKmsService implements CloudKmsService {
       );
     }
 
-    final versions = <String>[];
+    final versionPrefix = '$cryptoKeyName/cryptoKeyVersions/';
+    final versions = <String>{};
+    final seenPageTokens = <String>{};
+    var pageCount = 0;
     String? pageToken;
     do {
+      pageCount++;
       final response = await _api
           .projects
           .locations
@@ -101,17 +126,37 @@ final class _GoogleCloudKmsService implements CloudKmsService {
           );
       for (final version
           in response.cryptoKeyVersions ?? const <kms.CryptoKeyVersion>[]) {
-        final name = version.name;
-        if (name != null &&
-            version.state == CloudKmsService.enabledState &&
-            version.algorithm == CloudKmsService.ed25519Algorithm) {
+        if (version
+            case kms.CryptoKeyVersion(
+              :final name?,
+              state: CloudKmsService.enabledState,
+              algorithm: CloudKmsService.ed25519Algorithm,
+            )
+            when name.startsWith(versionPrefix) &&
+                CloudKmsService.isValidCryptoKeyVersionName(name)) {
           versions.add(name);
         }
       }
-      pageToken = response.nextPageToken;
+      final nextPageToken = response.nextPageToken;
+      if (nextPageToken != null && nextPageToken.isNotEmpty) {
+        if (!seenPageTokens.add(nextPageToken)) {
+          throw FormatException(
+            'Cloud KMS returned repeated pagination token "$nextPageToken" '
+            'for "$cryptoKeyName".',
+          );
+        }
+        if (pageCount >= _maxListPages) {
+          throw FormatException(
+            'Cloud KMS pagination exceeded $_maxListPages pages for '
+            '"$cryptoKeyName".',
+          );
+        }
+      }
+      pageToken = nextPageToken;
     } while (pageToken != null && pageToken.isNotEmpty);
 
-    return versions;
+    return versions.toList()
+      ..sort(CloudKmsService.compareCryptoKeyVersionNames);
   }
 
   @override
@@ -129,6 +174,12 @@ final class _GoogleCloudKmsService implements CloudKmsService {
         .cryptoKeys
         .cryptoKeyVersions
         .getPublicKey(keyVersionName);
+    if (publicKey.name != null && publicKey.name != keyVersionName) {
+      throw FormatException(
+        'Cloud KMS returned public key for "${publicKey.name}", '
+        'expected "$keyVersionName".',
+      );
+    }
     if (publicKey.algorithm != CloudKmsService.ed25519Algorithm) {
       throw FormatException(
         'Expected ${CloudKmsService.ed25519Algorithm} key for '
@@ -154,6 +205,16 @@ final class _GoogleCloudKmsService implements CloudKmsService {
         'Invalid Cloud KMS CryptoKeyVersion resource name: "$keyVersionName".',
       );
     }
+    if (data.isEmpty || data.length > CloudKmsService.maxPureEdDsaDataLength) {
+      throw RangeError.range(
+        data.length,
+        1,
+        CloudKmsService.maxPureEdDsaDataLength,
+        'data',
+        'PureEdDSA payload length must be between 1 and '
+            '${CloudKmsService.maxPureEdDsaDataLength} bytes',
+      );
+    }
 
     // PureEdDSA (EC_SIGN_ED25519) signs raw message bytes in `data` (not `digest`).
     final response = await _api
@@ -166,6 +227,12 @@ final class _GoogleCloudKmsService implements CloudKmsService {
           kms.AsymmetricSignRequest(data: base64Encode(data)),
           keyVersionName,
         );
+    if (response.name != null && response.name != keyVersionName) {
+      throw FormatException(
+        'Cloud KMS signed with "${response.name}", '
+        'expected "$keyVersionName".',
+      );
+    }
     final encodedSignature = response.signature;
     if (encodedSignature == null || encodedSignature.isEmpty) {
       throw FormatException(

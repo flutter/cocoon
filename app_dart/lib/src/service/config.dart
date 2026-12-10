@@ -204,14 +204,23 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// Cache TTL for JWKS responses (aligns with RFC 610.0002 10-minute key rotation window).
   static const Duration jwksCacheTtl = Duration(minutes: 5);
 
-  /// Builds a Cloud KMS CryptoKey resource name for Pluggable CI JWKS keys.
+  /// Builds and validates a Cloud KMS CryptoKey resource name for Pluggable CI JWKS keys.
   static String jwksKmsCryptoKeyName({
     String projectId = flutterGcpProjectId,
     String location = jwksDefaultKmsLocation,
     String keyRing = jwksDefaultKmsKeyRing,
     String cryptoKey = jwksDefaultKmsCryptoKey,
-  }) =>
-      'projects/$projectId/locations/$location/keyRings/$keyRing/cryptoKeys/$cryptoKey';
+  }) {
+    final name =
+        'projects/$projectId/locations/$location/keyRings/$keyRing/cryptoKeys/$cryptoKey';
+    if (!CloudKmsService.isValidCryptoKeyName(name)) {
+      throw FormatException(
+        'Invalid Cloud KMS CryptoKey resource name: "$name".',
+      );
+    }
+    return name;
+  }
+
   // Default recipe bundle used when the PR's base branch name does not exist in
   // the recipes GoB project.
   CipdVersion get defaultRecipeBundleRef => const CipdVersion(branch: 'main');

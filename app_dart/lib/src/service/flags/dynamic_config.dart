@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../generated_config.dart';
+import '../cloud_kms_service.dart';
 import 'ci_yaml_flags.dart';
 import 'content_aware_hashing_flags.dart';
 import 'dynamic_config_updater.dart';
@@ -153,6 +154,15 @@ final class DynamicConfig {
     WantLgtmFlags? wantLgtm,
     String? jwksKmsKeyName,
   }) {
+    final resolvedJwksKmsKeyName =
+        jwksKmsKeyName ?? defaultInstance.jwksKmsKeyName;
+    if (resolvedJwksKmsKeyName != null &&
+        !CloudKmsService.isValidCryptoKeyName(resolvedJwksKmsKeyName)) {
+      throw FormatException(
+        'Invalid Cloud KMS CryptoKey resource name for jwksKmsKeyName: '
+        '"$resolvedJwksKmsKeyName".',
+      );
+    }
     return DynamicConfig._(
       backfillerCommitLimit:
           backfillerCommitLimit ?? defaultInstance.backfillerCommitLimit,
@@ -174,7 +184,7 @@ final class DynamicConfig {
           dynamicTestSuppression ?? defaultInstance.dynamicTestSuppression,
       geminiModel: geminiModel ?? defaultInstance.geminiModel,
       wantLgtm: wantLgtm ?? defaultInstance.wantLgtm,
-      jwksKmsKeyName: jwksKmsKeyName ?? defaultInstance.jwksKmsKeyName,
+      jwksKmsKeyName: resolvedJwksKmsKeyName,
     );
   }
 

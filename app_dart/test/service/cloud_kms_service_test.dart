@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cocoon_server_test/google_auth_provider.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/service/cloud_kms_service.dart';
 import 'package:googleapis/cloudkms/v1.dart' as kms;
@@ -38,10 +39,75 @@ void main() {
 
       expect(CloudKmsService.isValidCryptoKeyVersionName(version1), isTrue);
       expect(
+        CloudKmsService.isValidCryptoKeyVersionName(
+          '$cryptoKeyName/cryptoKeyVersions/10',
+        ),
+        isTrue,
+      );
+      expect(
         CloudKmsService.isValidCryptoKeyVersionName(cryptoKeyName),
         isFalse,
       );
+      expect(
+        CloudKmsService.isValidCryptoKeyVersionName(
+          '$cryptoKeyName/cryptoKeyVersions/abc',
+        ),
+        isFalse,
+      );
+      expect(
+        CloudKmsService.isValidCryptoKeyVersionName(
+          '$cryptoKeyName/cryptoKeyVersions/0',
+        ),
+        isFalse,
+      );
       expect(CloudKmsService.isValidCryptoKeyVersionName(''), isFalse);
+
+      expect(
+        CloudKmsService.compareCryptoKeyVersionNames(
+          version2,
+          '$cryptoKeyName/cryptoKeyVersions/10',
+        ),
+        isNegative,
+      );
+      expect(
+        CloudKmsService.compareCryptoKeyVersionNames(
+          'projects/a/locations/global/keyRings/r/cryptoKeys/k/cryptoKeyVersions/10',
+          'projects/b/locations/global/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1',
+        ),
+        isNegative,
+      );
+    });
+
+    test('from wires Cloud KMS OAuth scope and baseClient', () async {
+      List<String>? capturedScopes;
+      http.Client? capturedBaseClient;
+      final sentinelBase = MockClient((_) async => http.Response('{}', 200));
+      final auth = FakeGoogleAuthProvider.withCreateClient(({
+        required List<String> scopes,
+        http.Client? baseClient,
+      }) {
+        capturedScopes = scopes;
+        capturedBaseClient = baseClient;
+        return MockClient(
+          (_) async => http.Response(
+            jsonEncode(<String, Object?>{
+              'name': version1,
+              'pem': rfcPublicPem,
+              'algorithm': 'EC_SIGN_ED25519',
+            }),
+            200,
+            headers: const <String, String>{'content-type': 'application/json'},
+          ),
+        );
+      });
+
+      final service = await CloudKmsService.from(
+        auth,
+        baseClient: sentinelBase,
+      );
+      expect(await service.getPublicKeyPem(version1), rfcPublicPem);
+      expect(capturedScopes, const <String>[kms.CloudKMSApi.cloudkmsScope]);
+      expect(capturedBaseClient, same(sentinelBase));
     });
 
     test(
@@ -109,6 +175,109 @@ void main() {
 
         expect(requestCount, 2);
         expect(versions, <String>[version1, version3]);
+      },
+    );
+
+    test(
+      'listEnabledEd25519KeyVersionNames stops on repeated pageToken or page cap, deduplicates, filters foreign names, and sorts numerically',
+      () async {
+        final loopClient = MockClient(
+          (_) async => http.Response(
+            jsonEncode(<String, Object?>{
+              'cryptoKeyVersions': <Map<String, Object?>>[
+                <String, Object?>{
+                  'name': version1,
+                  'state': 'ENABLED',
+                  'algorithm': 'EC_SIGN_ED25519',
+                },
+              ],
+              'nextPageToken': 'stuck-token',
+            }),
+            200,
+            headers: const <String, String>{'content-type': 'application/json'},
+          ),
+        );
+        final loopService = CloudKmsService.fromApi(
+          kms.CloudKMSApi(loopClient),
+        );
+        await expectLater(
+          loopService.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+          throwsFormatException,
+        );
+
+        var overflowPage = 0;
+        final overflowClient = MockClient((_) async {
+          overflowPage++;
+          return http.Response(
+            jsonEncode(<String, Object?>{
+              'cryptoKeyVersions': <Map<String, Object?>>[
+                <String, Object?>{
+                  'name': version1,
+                  'state': 'ENABLED',
+                  'algorithm': 'EC_SIGN_ED25519',
+                },
+              ],
+              'nextPageToken': 'page-$overflowPage',
+            }),
+            200,
+            headers: const <String, String>{'content-type': 'application/json'},
+          );
+        });
+        final overflowService = CloudKmsService.fromApi(
+          kms.CloudKMSApi(overflowClient),
+        );
+        await expectLater(
+          overflowService.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+          throwsFormatException,
+        );
+
+        const version10 = '$cryptoKeyName/cryptoKeyVersions/10';
+        var page = 0;
+        final dupClient = MockClient((_) async {
+          page++;
+          return http.Response(
+            jsonEncode(<String, Object?>{
+              'cryptoKeyVersions': <Map<String, Object?>>[
+                <String, Object?>{
+                  'name': version10,
+                  'state': 'ENABLED',
+                  'algorithm': 'EC_SIGN_ED25519',
+                },
+                <String, Object?>{
+                  'name': version2,
+                  'state': 'ENABLED',
+                  'algorithm': 'EC_SIGN_ED25519',
+                },
+                <String, Object?>{
+                  'name': version1,
+                  'state': 'ENABLED',
+                  'algorithm': 'EC_SIGN_ED25519',
+                },
+                if (page == 1) ...<Map<String, Object?>>[
+                  <String, Object?>{
+                    'name': '',
+                    'state': 'ENABLED',
+                    'algorithm': 'EC_SIGN_ED25519',
+                  },
+                  <String, Object?>{
+                    'name':
+                        'projects/other/locations/global/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1',
+                    'state': 'ENABLED',
+                    'algorithm': 'EC_SIGN_ED25519',
+                  },
+                ],
+              ],
+              if (page == 1) 'nextPageToken': 'p2',
+            }),
+            200,
+            headers: const <String, String>{'content-type': 'application/json'},
+          );
+        });
+        final dupService = CloudKmsService.fromApi(kms.CloudKMSApi(dupClient));
+        expect(
+          await dupService.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+          <String>[version1, version2, version10],
+        );
       },
     );
 
@@ -193,7 +362,7 @@ void main() {
         final expectedSig = Uint8List.fromList(
           List<int>.generate(64, (i) => i),
         );
-        final payload = Uint8List.fromList(utf8.encode('header.payload'));
+        final payload = utf8.encode('header.payload');
 
         final mockClient = MockClient((http.Request request) async {
           expect(request.method, 'POST');
@@ -217,22 +386,82 @@ void main() {
       },
     );
 
-    test('asymmetricSign rejects malformed signature lengths', () async {
-      final mockClient = MockClient((_) async {
-        return http.Response(
-          jsonEncode(<String, Object?>{
-            'signature': base64Encode(Uint8List(32)),
-          }),
-          200,
-          headers: const <String, String>{'content-type': 'application/json'},
+    test(
+      'getPublicKeyPem and asymmetricSign reject invalid inputs, payload bounds, and response name mismatch',
+      () async {
+        final unreachable = CloudKmsService.fromApi(
+          kms.CloudKMSApi(
+            MockClient((_) async => throw StateError('Unreachable')),
+          ),
         );
-      });
+        await expectLater(
+          unreachable.getPublicKeyPem('invalid/version'),
+          throwsFormatException,
+        );
+        await expectLater(
+          unreachable.asymmetricSign('invalid/version', Uint8List(3)),
+          throwsFormatException,
+        );
+        await expectLater(
+          unreachable.asymmetricSign(version1, Uint8List(0)),
+          throwsRangeError,
+        );
+        await expectLater(
+          unreachable.asymmetricSign(
+            version1,
+            Uint8List(CloudKmsService.maxPureEdDsaDataLength + 1),
+          ),
+          throwsRangeError,
+        );
 
-      final service = CloudKmsService.fromApi(kms.CloudKMSApi(mockClient));
-      await expectLater(
-        service.asymmetricSign(version1, Uint8List.fromList(<int>[1, 2, 3])),
-        throwsFormatException,
-      );
+        final wrongNameClient = MockClient(
+          (_) async => http.Response(
+            jsonEncode(<String, Object?>{
+              'name': version2,
+              'pem': rfcPublicPem,
+              'algorithm': 'EC_SIGN_ED25519',
+              'signature': base64Encode(Uint8List(64)),
+            }),
+            200,
+            headers: const <String, String>{'content-type': 'application/json'},
+          ),
+        );
+        final wrongNameService = CloudKmsService.fromApi(
+          kms.CloudKMSApi(wrongNameClient),
+        );
+        await expectLater(
+          wrongNameService.getPublicKeyPem(version1),
+          throwsFormatException,
+        );
+        await expectLater(
+          wrongNameService.asymmetricSign(version1, Uint8List(3)),
+          throwsFormatException,
+        );
+      },
+    );
+
+    test('asymmetricSign rejects malformed signatures', () async {
+      for (final payload in <Map<String, Object?>>[
+        const <String, Object?>{},
+        const <String, Object?>{'signature': ''},
+        const <String, Object?>{'signature': '!!!not-base64!!!'},
+        <String, Object?>{'signature': base64Encode(Uint8List(32))},
+        <String, Object?>{'signature': base64Encode(Uint8List(65))},
+      ]) {
+        final mockClient = MockClient((_) async {
+          return http.Response(
+            jsonEncode(payload),
+            200,
+            headers: const <String, String>{'content-type': 'application/json'},
+          );
+        });
+
+        final service = CloudKmsService.fromApi(kms.CloudKMSApi(mockClient));
+        await expectLater(
+          service.asymmetricSign(version1, Uint8List.fromList(<int>[1, 2, 3])),
+          throwsFormatException,
+        );
+      }
     });
   });
 }

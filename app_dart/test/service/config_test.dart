@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/fake_secret_manager.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
@@ -293,19 +294,49 @@ githubAppInstallations:
       expect(config.isOrderedPresubmitEnabledForUser('otheruser'), isFalse);
     });
 
-    test('jwksKmsKeyName defaults to null and parses configured key', () {
-      expect(DynamicConfig.fromJson(const {}).jwksKmsKeyName, isNull);
-      const keyName =
-          'projects/flutter-dashboard/locations/global/keyRings/cocoon-jwks/cryptoKeys/pluggable-ci';
-      final parsed = DynamicConfig.fromJson(const <String, Object?>{
-        'jwksKmsKeyName': keyName,
-      });
-      expect(parsed.jwksKmsKeyName, keyName);
-    });
+    test(
+      'jwksKmsKeyName defaults to null, validates, round-trips, and matches generated config',
+      () async {
+        expect(DynamicConfig.defaultInstance.jwksKmsKeyName, isNull);
+        expect(FakeConfig().flags.jwksKmsKeyName, isNull);
+        expect(DynamicConfig().toJson()['jwksKmsKeyName'], isNull);
+        expect(DynamicConfig.fromJson(const {}).jwksKmsKeyName, isNull);
+
+        const keyName =
+            'projects/flutter-dashboard/locations/global/keyRings/cocoon-jwks/cryptoKeys/pluggable-ci';
+        expect(
+          DynamicConfig(jwksKmsKeyName: keyName).toJson()['jwksKmsKeyName'],
+          keyName,
+        );
+        final parsed = DynamicConfig.fromJson(const <String, Object?>{
+          'jwksKmsKeyName': keyName,
+        });
+        expect(parsed.jwksKmsKeyName, keyName);
+        expect(parsed.toJson()['jwksKmsKeyName'], keyName);
+
+        expect(
+          () => DynamicConfig(jwksKmsKeyName: 'not-a-valid-kms-key'),
+          throwsFormatException,
+        );
+        expect(
+          () => DynamicConfig.fromJson(const <String, Object?>{
+            'jwksKmsKeyName': 'not-a-valid-kms-key',
+          }),
+          throwsFormatException,
+        );
+
+        final yaml =
+            loadYaml(await File('config.yaml').readAsString()) as YamlMap;
+        expect(
+          DynamicConfig.fromLocalFileSystem().jwksKmsKeyName,
+          DynamicConfig.fromYaml(yaml).jwksKmsKeyName,
+        );
+      },
+    );
   });
 
   group('JWKS Cloud KMS config', () {
-    test('builds Cloud KMS CryptoKey resource name', () {
+    test('builds and validates Cloud KMS CryptoKey resource name', () {
       expect(
         Config.jwksKmsCryptoKeyName(),
         'projects/flutter-dashboard/locations/global/keyRings/cocoon-jwks/cryptoKeys/pluggable-ci',
@@ -318,6 +349,10 @@ githubAppInstallations:
           cryptoKey: 'custom-key',
         ),
         'projects/flutter-dashboard-dev/locations/us-central1/keyRings/custom-ring/cryptoKeys/custom-key',
+      );
+      expect(
+        () => Config.jwksKmsCryptoKeyName(projectId: '../evil'),
+        throwsFormatException,
       );
     });
   });
