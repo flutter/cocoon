@@ -15,9 +15,6 @@ abstract interface class AuthenticationProvider {
   /// Authenticates the specified [request] and returns the associated
   /// [AuthenticatedContext].
   ///
-  /// See the class documentation on [AuthenticationProvider] for a discussion
-  /// of the different types of authentication that are accepted.
-  ///
   /// This will throw an [Unauthenticated] exception if the request is
   /// unauthenticated.
   Future<AuthenticatedContext> authenticate(Request request);

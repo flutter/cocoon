@@ -37,7 +37,7 @@ import 'exceptions.dart';
 ///
 ///     User accounts are only authorized if the token's email is verified and
 ///     the user is either a "@google.com" account with a linked Google identity
-///     or is an [AllowedAccount] in Cocoon's Firestore.
+///     or is an [Account] in Cocoon's Firestore.
 ///
 ///  3. If the request has github.com token, then the request will be authenticated
 ///     as a GitHub user account.
@@ -60,7 +60,7 @@ interface class ChainOfAuthentication implements AuthenticationProvider {
   /// Authenticates the specified [request] and returns the associated
   /// [AuthenticatedContext].
   ///
-  /// See the class documentation on [AuthenticationProvider] for a discussion
+  /// See the class documentation on [ChainOfAuthentication] for a discussion
   /// of the different types of authentication that are accepted.
   ///
   /// This will throw an [Unauthenticated] exception if the request is

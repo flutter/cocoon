@@ -76,9 +76,9 @@ class FileCodesignVisitor {
   final Duration notarizationTimerDuration;
   final RetryOptions retryOptions;
 
-  // 'Apple developer account email used for authentication with notary service.'
+  // Apple developer account email used for authentication with notary service.
   late String codesignAppstoreId;
-  // Unique password of the apple developer account.'
+  // Unique password of the Apple developer account.
   late String appSpecificPassword;
   // Team-id is used by notary service for xcode version 13+.
   late String codesignTeamId;
@@ -185,13 +185,13 @@ configuration files, please delete or update these file paths accordingly.
     await processRemoteZip();
 
     log.info(
-      'Codesign completed. Codesigned zip is located at $outputZipPath.'
+      'Codesign completed. Codesigned zip is located at $outputZipPath. '
       'If you have uploaded the artifacts back to google cloud storage, please delete'
       ' the folder $outputZipPath and $inputZipPath.',
     );
     if (dryrun) {
       log.info(
-        'code signing dry run has completed, this is a quick sanity check without'
+        'code signing dry run has completed, this is a quick sanity check without '
         'going through the notary service. To run the full codesign process, use --no-dryrun flag.',
       );
     }
@@ -278,7 +278,7 @@ configuration files, please delete or update these file paths accordingly.
     for (var entity in entities) {
       if (entity is io.Link) {
         log.info(
-          'current file or direcotry ${entity.path} is a symlink to ${(entity as io.Link).targetSync()}, '
+          'current file or directory ${entity.path} is a symlink to ${(entity as io.Link).targetSync()}, '
           'codesign is therefore skipped for the current file or directory.',
         );
         continue;
@@ -438,7 +438,7 @@ configuration files, please delete or update these file paths accordingly.
 
       throw CodesignException(
         'Failed to codesign binary or bundle at $binaryOrBundlePath with args: ${args.join(' ')}\n'
-        'stdout:\n${(result.stdout as String).trim()}'
+        'stdout:\n${(result.stdout as String).trim()}\n'
         'stderr:\n${(result.stderr as String).trim()}',
       );
     });
@@ -476,7 +476,7 @@ configuration files, please delete or update these file paths accordingly.
       log.warning(
         '$codesignConfigPath not found. '
         'by default, system will assume there is no ${codesignType.filename} file. '
-        'As a result, no binary will be codesigned.'
+        'As a result, no binary will be codesigned. '
         'if this is not intended, please provide them along with the engine artifacts.',
       );
       return <String>{};

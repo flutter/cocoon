@@ -49,7 +49,7 @@ final class _SyncJsonMatcher extends Matcher {
     return mismatchDescription
         .add('decoded object ')
         .addDescriptionOf(decoded)
-        .add('did not match ')
+        .add(' did not match ')
         .addDescriptionOf(_matcher);
   }
 }

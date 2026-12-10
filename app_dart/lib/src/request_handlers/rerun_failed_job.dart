@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:cocoon_server/logging.dart';
 import 'package:github/github.dart';
 import 'package:retry/retry.dart';
 
@@ -70,7 +71,12 @@ final class RerunFailedJob extends ApiRequestHandler {
         guard.checkRunId,
         Config.kDashboardCheckName,
       );
-    } catch (e) {
+    } catch (e, st) {
+      log.error(
+        'Error finding pull request for ${Config.kDashboardCheckName} with ${guard.checkRunId} id',
+        e,
+        st,
+      );
       throw NotFoundException(
         'No pull request found for ${Config.kDashboardCheckName} with ${guard.checkRunId} id',
       );

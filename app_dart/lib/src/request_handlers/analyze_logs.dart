@@ -48,7 +48,7 @@ final class AnalyzeLogs extends ApiRequestHandler {
   static const String kPrParam = 'pr';
   static const String kBuildIdParam = 'build_id';
   // Match pattern for extracting subBuildId from summaryMarkdown.
-  // Expected summaryMarkdown formated as:
+  // Expected summaryMarkdown formatted as:
   // "  * [<subbuildId>](https://cr-buildbucket.appspot.com/build/<subbuildId>)"
   static final RegExp kSubbuildPattern = RegExp(r'\[(\d+)\]');
 

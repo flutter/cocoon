@@ -28,7 +28,8 @@ abstract base class PublicApiRequestHandler extends RequestHandler {
     }
   }
 
-  /// Throws a [BadRequestException] if any of [requiredQueryParameters] are missing from [requestData].
+  /// Throws a [BadRequestException] if any of [requiredQueryParameters] are
+  /// missing from the query parameters of [request].
   @protected
   void checkRequiredQueryParameters(
     Request request,

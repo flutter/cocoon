@@ -345,7 +345,7 @@ Future<int> full(final Directory cache, final GitHub github) async {
         '$priority,${entry.total},${entry.open},${entry.closed},${entry.openedByTeam},${entry.openedByNonTeam},${entry.openedByTeamAndClosed},${entry.openedByNonTeamAndClosed},',
       );
       if (entry.timeOpen.isEmpty) {
-        summary.write('NaN,NaN,NaN,NaN');
+        summary.write('NaN,NaN,NaN,NaN,NaN,NaN,');
       } else {
         entry.timeOpen.sort();
         summary
@@ -359,8 +359,8 @@ Future<int> full(final Directory cache, final GitHub github) async {
             '${entry.timeOpen[(entry.timeOpen.length * 0.05).floor()].inMilliseconds / Duration.millisecondsPerDay},',
           );
         if (entry.timeOpen.length > 1) {
-          final median1 = entry.timeOpen[(entry.timeOpen.length / 2.0).floor()];
-          final median2 = entry.timeOpen[(entry.timeOpen.length / 2.0).ceil()];
+          final median1 = entry.timeOpen[(entry.timeOpen.length - 1) ~/ 2];
+          final median2 = entry.timeOpen[entry.timeOpen.length ~/ 2];
           summary.write(
             '${(median1.inMilliseconds + median2.inMilliseconds) / (2.0 * Duration.millisecondsPerDay)},',
           );

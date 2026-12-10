@@ -53,7 +53,7 @@ import 'scheduler/process_check_run_result.dart';
 
 /// Scheduler service to validate all commits to supported Flutter repositories.
 ///
-/// Scheduler responsibilties include:
+/// Scheduler responsibilities include:
 ///   1. Tracking commits in Cocoon
 ///   2. Ensuring commits are validated (via scheduling tasks against commits)
 ///   3. Retry mechanisms for tasks
@@ -105,7 +105,7 @@ class Scheduler {
 
   /// Briefly describes what the "Merge Queue Guard" check is for.
   ///
-  /// Find more details about this check at [kMergeQueueLockName].
+  /// Find more details about this check at [Config.kMergeQueueLockName].
   ///
   /// This description appears next to the Github check run in the pull request
   /// and merge queue UI.
@@ -131,7 +131,7 @@ class Scheduler {
 
   /// Briefly describes what the "Presubmit" check is for.
   ///
-  /// Find more details about this check at [kPresubmitCheckName].
+  /// Find more details about this check at [Config.kPresubmitCheckName].
   ///
   /// This description appears next to the Github check run in the pull request
   /// and merge queue UI.
@@ -162,7 +162,8 @@ class Scheduler {
   /// Schedule tasks against [PullRequest].
   ///
   /// If [PullRequest] was merged, schedule prod tasks against it.
-  /// Otherwise if it is presubmit, schedule try tasks against it.
+  /// Otherwise, a warning is logged and nothing is scheduled; presubmit (try)
+  /// tasks are scheduled by [triggerPresubmitTargets] instead.
   Future<void> addPullRequest(PullRequest pr) async {
     // TODO(chillers): Support triggering on presubmit. https://github.com/flutter/flutter/issues/77858
     if (!pr.merged!) {
@@ -316,7 +317,7 @@ class Scheduler {
       }
     }
 
-    // Reverses commits to be in order of oldest to newest.
+    // Commits are returned in the order sorted above: newest to oldest.
     return newCommits;
   }
 
@@ -346,7 +347,7 @@ class Scheduler {
   ///
   /// Cancels all existing targets then schedules the targets.
   ///
-  /// Schedules a [kCiYamlCheckName] to validate [CiYamlSet] is valid and all builds were able to be triggered.
+  /// Schedules a [Config.kCiYamlCheckName] to validate [CiYamlSet] is valid and all builds were able to be triggered.
   /// If [builderTriggerList] is specified, then trigger only those targets.
   Future<void> triggerPresubmitTargets({
     required PullRequest pullRequest,
@@ -393,8 +394,8 @@ class Scheduler {
     final mergeQueueGuard = lockResult.mergeQueueGuard;
     final presubmit = lockResult.presubmit;
 
-    // Track if we should unlock the merge group lock in case of non-fusion or
-    // revert bots.
+    // Track if we should unlock the merge group lock immediately, which is the
+    // case for repositories other than flutter/flutter and flutter/packages.
     var unlockMergeGroup = false;
 
     final ciValidationCheckRun = await _createCiYamlCheckRun(pullRequest, slug);
@@ -541,7 +542,7 @@ class Scheduler {
       }
     }
     log.info(
-      'Finished triggering builds for: pr ${pullRequest.number}, commit $sha, branch ${pullRequest.head!.ref} and slug $slug}',
+      'Finished triggering builds for: pr ${pullRequest.number}, commit $sha, branch ${pullRequest.head!.ref} and slug $slug',
     );
   }
 
@@ -563,7 +564,10 @@ class Scheduler {
         conclusion: CheckRunConclusion.success,
       );
     } else {
-      log.warn('Marking $description ${Config.kCiYamlCheckName} as failed', e);
+      log.warn(
+        'Marking $description ${Config.kCiYamlCheckName} as failed',
+        exception,
+      );
       // Failure when validating ci.yaml
       await _githubChecksService.githubChecksUtil.updateCheckRun(
         _config,
@@ -744,8 +748,12 @@ $s
     }
   }
 
-  // Work in progress - Content Aware hash retrieval.
-  Future<void> processWorkflowJob(WorkflowJobEvent event) async {
+  /// Processes a GitHub `workflow_job` event for content-aware hashing,
+  /// returning [ProcessCheckRunResult.retrySoon] on transient failures.
+  @useResult
+  Future<ProcessCheckRunResult> processWorkflowJob(
+    WorkflowJobEvent event,
+  ) async {
     try {
       final artifactStatus = await _contentAwareHash.processWorkflowJob(event);
       log.info(
@@ -757,7 +765,8 @@ $s
       //   - .build: trigger targets!
       //   - .wait: something is building.
       //   - .completed: hash already built, complete!
-      //   - .*: do nothing
+      //   - .hashUnavailable / .error: return 503 so Pub/Sub retries.
+      //   - .ignoreJob: do nothing.
       // FOR NOW: trigger builds for build/wait/completed because they are also
       //          building for SHA.
       switch (artifactStatus.status) {
@@ -785,15 +794,35 @@ $s
                 ? artifactStatus.contentHash
                 : null,
           );
+          return const ProcessCheckRunResult.success();
 
-        default:
-          break;
+        case MergeQueueHashStatus.hashUnavailable:
+          return ProcessCheckRunResult.retrySoon(
+            'Content-aware hash not yet available for '
+            '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
+          );
+
+        case MergeQueueHashStatus.error:
+          return ProcessCheckRunResult.retrySoon(
+            'Failed to update content-aware hash state for '
+            '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
+          );
+
+        case MergeQueueHashStatus.build ||
+            MergeQueueHashStatus.wait ||
+            MergeQueueHashStatus.complete ||
+            MergeQueueHashStatus.ignoreJob:
+          return const ProcessCheckRunResult.success();
       }
     } catch (e, s) {
-      log.debug(
-        'scheduler.processWorkflowJob(${event.workflowJob?.checkRunUrl}) failed (no-op)',
+      log.warn(
+        'scheduler.processWorkflowJob(${event.workflowJob?.checkRunUrl}) failed; retrying',
         e,
         s,
+      );
+      return ProcessCheckRunResult.retrySoon(
+        'Failed to process workflow job for '
+        '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
       );
     }
   }
@@ -984,7 +1013,8 @@ $s
     }
   }
 
-  /// Completes the checkruns such as:
+  /// Completes the [lock] check run (such as "Merge Queue Guard", "Dashboard
+  /// Checks" or "Presubmit") with a successful conclusion.
   Future<void> unlockCheckRun(
     RepositorySlug slug,
     String headSha,
@@ -1037,7 +1067,7 @@ $s
     String? detailsUrl,
   }) async {
     log.info('''
-Require action for merge group guard ${lock.id} for:
+Require action for ${Config.kDashboardCheckName} ${lock.id} for:
 head sha: $headSha
 slug: $slug
 summary: $summary
@@ -1121,7 +1151,7 @@ defined in:
     );
   }
 
-  /// If [builderTriggerList] is specificed, return only builders that are contained in [presubmitTarget].
+  /// If [builderTriggerList] is specified, return only builders that are contained in [presubmitTarget].
   /// Otherwise, return [presubmitTarget].
   List<Target> filterTargets(
     List<Target> presubmitTarget,
@@ -1397,7 +1427,7 @@ defined in:
     }
   }
 
-  /// Whether the [checkRunEvent] is for a merge group (rather than a pull request).
+  /// Whether the [checkRun] is for a merge group (rather than a pull request).
   bool detectMergeGroup(cocoon_checks.CheckRun checkRun) {
     final headBranch = checkRun.checkSuite?.headBranch;
     if (headBranch == null) {
@@ -1846,7 +1876,7 @@ $stacktrace
             final checkName = name;
             final fs.Task fsTask;
 
-            // Query the lastest run of the `checkName` againt commit `sha`.
+            // Query the latest run of the `checkName` against commit `sha`.
             final fsTasks = await _firestore.queryRecentTasks(
               limit: 1,
               commitSha: fsCommit.sha,
@@ -2055,7 +2085,7 @@ $stacktrace
     final EngineArtifacts engineArtifacts;
     if (isFusion) {
       // Fusion repos have presubmits split across two .ci.yaml files.
-      // /ci.yaml
+      // /.ci.yaml
       // /engine/src/flutter/.ci.yaml
       presubmitTargets = [
         ...await getPresubmitTargets(pullRequest),
@@ -2142,10 +2172,10 @@ enum _FlutterRepoTestsToRun {
   /// Run tests _of_ the engine, and tests in the framework (that use an engine).
   engineTestsAndFrameworkTests,
 
-  /// Run only tests in the framework (that use an engine), skpping engine tests.
+  /// Run only tests in the framework (that use an engine), skipping engine tests.
   frameworkTestsOnly,
 
-  /// No tests.
+  /// Run only the `Linux analyze` target, skipping all other tests.
   frameworkFlutterAnalyzeOnly,
 }
 

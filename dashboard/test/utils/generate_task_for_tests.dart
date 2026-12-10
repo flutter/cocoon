@@ -11,7 +11,7 @@ final utc$2020_9_1_12_30 = DateTime.utc(2020, 9, 1, 12, 30);
 /// Generates a [Task] for use in a test fixture with as few fields as possible.
 ///
 /// Based on the [status], fields are filled in automatically in order to make
-/// the returned [Task] sementically valid. For example, a _started_ task (is
+/// the returned [Task] semantically valid. For example, a _started_ task (is
 /// neither new or skipped) includes a [startTime] and a [buildNumberList],
 /// while a _completed_ task (is not in progress) also includes a [finishTime].
 ///

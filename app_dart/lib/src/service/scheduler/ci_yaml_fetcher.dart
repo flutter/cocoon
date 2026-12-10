@@ -171,7 +171,7 @@ interface class CiYamlFetcher {
     return pb.SchedulerConfig()..mergeFromProto3Json(loadYaml(content));
   }
 
-  /// Fetches the latest (tip-of-tree) commit for [slug] and [commitBranch].
+  /// Fetches the latest (tip-of-tree) commit for the default branch of [slug].
   ///
   /// A tip of tree commit is used to help generate the tip of tree [CiYamlSet],
   /// where it is compared against presubmit targets to ensure new targets

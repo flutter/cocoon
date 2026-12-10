@@ -15,7 +15,7 @@ abstract base class Check {
   /// Assume the context is relative to the Cocoon repository root.
   Iterable<Glob> get include;
 
-  /// Whether to exclude certian files from this check.
+  /// Whether to exclude certain files from this check.
   ///
   /// If omitted, does nothing.
   ///
@@ -28,5 +28,5 @@ abstract base class Check {
   Future<CheckResult> check(LogSink logger, File file);
 }
 
-/// Possible reuslts for [Check.check].
+/// Possible results for [Check.check].
 enum CheckResult { failed, passed }

@@ -44,7 +44,7 @@ interface class BuildStatusService {
   /// This build will fail because of Task `B` only:
   ///
   /// - Task `D` is not included in tip of tree (removed or marked `bringup`);
-  /// - Task `B` fails becuse its last known _completed_ status was failing
+  /// - Task `B` fails because its last known _completed_ status was failing
   Future<BuildStatus> calculateCumulativeStatus(
     RepositorySlug slug, {
     required String branch,

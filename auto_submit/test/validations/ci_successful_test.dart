@@ -165,7 +165,7 @@ void main() {
     );
 
     test(
-      'ValidateCheckRuns succes with multiple successful check runs.',
+      'ValidateCheckRuns success with multiple successful check runs.',
       () async {
         githubService.checkRunsData = multipleCheckRunsMock;
         final checkRuns = await githubService.getCheckRuns(slug, 'ref');
@@ -254,7 +254,7 @@ void main() {
     );
 
     test(
-      'ValidateCheckRuns allSucces false but no failures recorded.',
+      'ValidateCheckRuns allSuccess false but no failures recorded.',
       () async {
         /// This test just checks that a checkRun that has not yet completed and
         /// does not cause failure is a candidate to be temporarily ignored.

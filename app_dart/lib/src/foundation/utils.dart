@@ -137,31 +137,15 @@ FutureOr<String> _getUrl(
   }
 }
 
-/// Returns a LUCI [builder] list that covers changed [files].
+/// Returns the subset of [targets] that should run for [filesChanged].
 ///
-/// [builders]: enabled luci builders.
-/// [files]: changed files in corresponding PRs.
+/// A [Target] is included if its [Target.runIf] list is empty, or if at least
+/// one changed file matches one of its `run_if` globs.
 ///
-/// [builder] format with run_if:
-/// {
-///   "name":"yyy",
-///   "repo":"flutter",
-///   "taskName":"zzz",
-///   "enabled":true,
-///   "run_if":["a/b/", "c/d_e/**", "f", "g*h/"]
-/// }
-/// [builder] format with run_if_not:
-/// {
-///   "name":"yyy",
-///   "repo":"flutter",
-///   "taskName":"zzz",
-///   "enabled":true,
-///   "run_if_not":["a/b/", "c/d_e/**", "f", "g*h/"]
-/// }
-/// Note: if both [run_if] and [run_if_not] are provided and not empty only
-/// [run_if] is evaluated.
+/// If the changed files could not be determined (an
+/// [InconclusiveFilesChanged]), all [targets] are returned.
 ///
-/// [file] is based on repo root: `a/b/c.dart`.
+/// Changed file paths are relative to the repo root: `a/b/c.dart`.
 Future<List<Target>> getTargetsToRun(
   Iterable<Target> targets,
   FilesChanged filesChanged,
@@ -276,7 +260,7 @@ List<String> validateOwnership(
   return noOwnerBuilders;
 }
 
-/// Utility to class to wrap related objects in.
+/// Utility class to wrap related objects in.
 class Tuple<S, T, U> {
   const Tuple(this.first, this.second, this.third);
 

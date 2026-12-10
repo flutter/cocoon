@@ -90,7 +90,7 @@ void main(List<String> args) async {
 Usage example:
   ACCESS_TOKEN="$(gcloud auth application-default print-access-token)" \
   dart bin/get_presubmit_guard_cli.dart \
-    --slug fltuter/packages \
+    --slug flutter/packages \
     --sha GIT_SHA
     ''');
     print(parser.usage);

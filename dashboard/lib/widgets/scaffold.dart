@@ -25,7 +25,7 @@ final class CocoonScaffold extends StatelessWidget {
     this.actions,
   });
 
-  /// The widget that is isnerted into the resulting [CocoonAppBar.title].
+  /// The widget that is inserted into the resulting [CocoonAppBar.title].
   final Widget title;
 
   /// The widget that is inserted into the resulting [Scaffold.body].
@@ -38,7 +38,7 @@ final class CocoonScaffold extends StatelessWidget {
   })
   onUpdateNavigation;
 
-  /// Addtional actions that are inserted into [CocoonAppBar.actions].
+  /// Additional actions that are inserted into [CocoonAppBar.actions].
   final List<Widget>? actions;
 
   static final _flutterIssueUrl = Uri.https(

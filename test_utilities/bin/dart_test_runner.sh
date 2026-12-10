@@ -9,13 +9,13 @@
 set -euo pipefail
 
 echo "###### dart_test_runner #######"
-echo "Directory: $1"
-
-if [ -z "$1" ]; then
+if [ -z "${1:-}" ]; then
   echo "ERROR: no package directory supplied."
   echo "usage: $0 PACKAGE_DIR_TO_TEST"
   exit 1
 fi
+
+echo "Directory: $1"
 
 # Setup.
 pushd "$1" >/dev/null

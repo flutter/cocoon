@@ -45,7 +45,26 @@ void main() {
     );
   });
 
-  test('.internalError', () async {
+  test('.retrySoon', () async {
+    const result = ProcessCheckRunResult.retrySoon('Try again later');
+    final response = result.toResponse();
+
+    expect(response.statusCode, HttpStatus.serviceUnavailable);
+    await expectLater(
+      response.body.collectBytes(),
+      completion(decodedAsJson({'error': 'Try again later'})),
+    );
+
+    const same = ProcessCheckRunResult.retrySoon('Try again later');
+    expect(result, same);
+    expect(result.hashCode, same.hashCode);
+    expect(
+      result,
+      isNot(const ProcessCheckRunResult.retrySoon('Something else')),
+    );
+  });
+
+  test('.unexpectedError', () async {
     final response = ProcessCheckRunResult.unexpectedError(
       'Did a really bad thing',
       error: StateError('Bad thing detected'),

@@ -15,7 +15,7 @@ final class BuildTags {
     return BuildTags._([...buildTags]);
   }
 
-  /// Creates a new set, parsing the providing [stringPairs] into [BuildTag]s.
+  /// Creates a new set, parsing the provided [stringPairs] into [BuildTag]s.
   factory BuildTags.fromStringPairs(Iterable<bbv2.StringPair> stringPairs) {
     return BuildTags(stringPairs.map(BuildTag.from));
   }
@@ -286,7 +286,7 @@ final class ByPostsubmitCommitBuildSetBuildTag extends BuildSetBuildTag {
   final String commitSha;
 }
 
-/// A [BuildSetBuildTag] for git commit SHAs viewable through `gittiles`.
+/// A [BuildSetBuildTag] for git commit SHAs viewable through `gitiles`.
 ///
 /// This is used for `flutter.googlesource.com/mirrors`.
 final class ByCommitMirroredBuildSetBuildTag extends BuildSetBuildTag {

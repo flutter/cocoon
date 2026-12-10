@@ -307,7 +307,7 @@ List<String> mqEnabledRepos = const <String>['flutter/flutter'];
 
 /// Convenience extension so one can just do `pullRequest.isMergeQueueEnabled`.
 extension PullRequestExtension on github.PullRequest {
-  /// Whether this pull requests must be merged via a merge queue.
+  /// Whether this pull request must be merged via a merge queue.
   bool get isMergeQueueEnabled {
     final baseRef = base!.ref;
     if (baseRef != 'main' && baseRef != 'master') {
