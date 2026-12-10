@@ -13,6 +13,7 @@ import '../cache/ttl_value.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/ed25519_jwk.dart';
 import '../service/cloud_kms_service.dart';
+import 'json_error_response.dart';
 
 final Logger _log = Logger('JwksHandler');
 
@@ -43,7 +44,7 @@ final class JwksHandler {
   /// Handles `GET /api/v1/jwks`.
   Future<Response> call(Request request) async {
     if (_config.jwksKmsKeyName.trim().isEmpty) {
-      return _jsonError(
+      return jsonErrorResponse(
         HttpStatus.serviceUnavailable,
         'No active JWKS public keys configured.',
       );
@@ -52,7 +53,7 @@ final class JwksHandler {
     try {
       final result = await _cache.getOrLoad();
       if (result == null) {
-        return _jsonError(
+        return jsonErrorResponse(
           HttpStatus.serviceUnavailable,
           'No active JWKS public keys configured.',
         );
@@ -71,7 +72,7 @@ final class JwksHandler {
         error,
         stackTrace,
       );
-      return _jsonError(
+      return jsonErrorResponse(
         HttpStatus.internalServerError,
         'Failed to load JWKS public keys.',
       );
@@ -141,15 +142,4 @@ final class JwksHandler {
       return null;
     }
   }
-}
-
-Response _jsonError(int statusCode, String message) {
-  return Response(
-    statusCode,
-    body: jsonEncode(<String, Object?>{'message': message}),
-    headers: const <String, String>{
-      HttpHeaders.contentTypeHeader: 'application/json',
-      HttpHeaders.cacheControlHeader: 'no-store',
-    },
-  );
 }

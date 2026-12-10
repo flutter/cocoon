@@ -153,6 +153,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.3.2"
+  fake_async:
+    dependency: "direct dev"
+    description:
+      name: fake_async
+      sha256: "5368f224a74523e8d2e7399ea1638b37aecfca824a3cc4dfdf77bf1fa905ac44"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.3.3"
   ffi:
     dependency: transitive
     description:
@@ -209,6 +217,38 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.5.5"
+  google_cloud_firestore:
+    dependency: "direct main"
+    description:
+      name: google_cloud_firestore
+      sha256: cabb0372a109933bbe4844ef42a82e9908952c50372c2b6ab74ca01f96b89304
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.5"
+  google_cloud_firestore_v1:
+    dependency: transitive
+    description:
+      name: google_cloud_firestore_v1
+      sha256: "9b974d44e8bb60d39ad28083c56fa2974fc7a106d9540231eadad5da04b015b8"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.5"
+  google_cloud_iam_v1:
+    dependency: transitive
+    description:
+      name: google_cloud_iam_v1
+      sha256: "3370585d42db720b8b8d5b9f13839f65d9e9da4f03eb60934bbacbe3ea49e3c5"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.5"
+  google_cloud_location:
+    dependency: transitive
+    description:
+      name: google_cloud_location
+      sha256: be0d2851bb951198b5867676ccbc709ca3cbfd213f50db56fc1db6cc7f55577f
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.5"
   google_cloud_logging:
     dependency: transitive
     description:
@@ -242,7 +282,7 @@ packages:
     source: hosted
     version: "0.5.5"
   google_cloud_protobuf:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: google_cloud_protobuf
       sha256: "5c09f29ac930089e0347e4e0212845b810025e7602b7f62d8708614dc4897947"
@@ -265,6 +305,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.0+2"
+  google_cloud_tasks_v2:
+    dependency: "direct main"
+    description:
+      name: google_cloud_tasks_v2
+      sha256: b254f312a5b943ee41e386edc5c5b1210ea05a869d3f74763a2f3a12863afff0
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
+  google_cloud_type:
+    dependency: transitive
+    description:
+      name: google_cloud_type
+      sha256: fcc69119b062d59b4908f9348d3dd6389351e4be693715f74577606d35fadd32
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.5"
   google_identity_services_web:
     dependency: transitive
     description:
@@ -297,6 +353,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.6.0"
+  http2:
+    dependency: transitive
+    description:
+      name: http2
+      sha256: "27348caf6edf1a0dc12cf328fdbec5656ffd61ba8fbd0ebb1473edb04b1f0336"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.0"
   http_methods:
     dependency: transitive
     description:
@@ -321,6 +385,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.2"
+  intl:
+    dependency: transitive
+    description:
+      name: intl
+      sha256: "1ca20c894b1717686a2319b8548763d812bc0aabdac580420a44c5178c57a867"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.20.3"
   io:
     dependency: transitive
     description:
@@ -449,6 +521,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.1"
+  retry:
+    dependency: transitive
+    description:
+      name: retry
+      sha256: "822e118d5b3aafed083109c72d5f484c6dc66707885e07c0fbcb8b986bba7efc"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.1.2"
   shelf:
     dependency: "direct main"
     description:
