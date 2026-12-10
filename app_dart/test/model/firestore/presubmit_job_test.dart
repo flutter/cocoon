@@ -146,9 +146,7 @@ void main() {
         attemptNumber: 1,
       );
 
-      // Manually ensuring the name is set for the fake service, usually done by `putDocument`
-      // but we should verify the `PresubmitJob` object has it right via the factory or init.
-      // Actually `PresubmitJob` constructor sets name.
+      // The `PresubmitJob` factory already sets this name on `check`.
       firestoreService.putDocument(
         Document(name: docName, fields: check.fields),
       );

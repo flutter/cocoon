@@ -193,22 +193,34 @@ void main() {
       });
 
       test('lock expires and allows new acquisition', () async {
-        // Acquire lock with short TTL
-        final result = await cache.tryLock('lockKey', () async {
-          // Do nothing but let time pass.
-          // Wait longer than TTL
-          await Future<void>.delayed(const Duration(milliseconds: 150));
+        final lockAcquiredCompleter = Completer<void>();
+        final releaseLockCompleter = Completer<void>();
+
+        // Acquire lock with short TTL and keep holding it
+        final firstLockFuture = cache.tryLock('lockKey', () async {
+          lockAcquiredCompleter.complete();
+          await releaseLockCompleter.future;
         }, const Duration(milliseconds: 50));
 
-        expect(result, isTrue);
+        // Wait for first lock to be acquired
+        await lockAcquiredCompleter.future;
 
-        // After TTL expired, another instance can acquire it immediately
+        // Wait longer than TTL
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        // After TTL expired, another instance can acquire it immediately,
+        // with 0 retries, while the first block is still running
         final result2 = await cache.tryLock(
           'lockKey',
           () async {},
           const Duration(seconds: 5),
+          0,
         );
         expect(result2, isTrue);
+
+        // Release first lock
+        releaseLockCompleter.complete();
+        expect(await firstLockFuture, isTrue);
       });
 
       test(

@@ -138,8 +138,8 @@ void main() {
   test('should return commits with both flaky and succeeded tasks', () async {
     buildStatusService = FakeBuildStatusService(
       commitTasksStatuses: [
-        CommitTasksStatus(commit1, [task1Succeed]),
-        CommitTasksStatus(commit2, [task1Succeed, task4SucceedFlaky]),
+        CommitTasksStatus(commit1, [task1Succeed, task4SucceedFlaky]),
+        CommitTasksStatus(commit2, [task1Succeed, task3FailedFlaky]),
       ],
     );
     handler = GetGreenCommits(
