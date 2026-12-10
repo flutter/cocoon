@@ -11,6 +11,7 @@ import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
 import 'package:cocoon_service/src/model/firestore/task.dart' as fs;
 import 'package:cocoon_service/src/request_handling/exceptions.dart';
+import 'package:cocoon_service/src/service/luci_build_service/build_tags.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
@@ -63,7 +64,7 @@ void main() {
     ).thenAnswer((_) async => true);
   });
 
-  test('Schedule new task', () async {
+  test('Re-schedule passes the target, task and triggering user', () async {
     final fsCommit = generateFirestoreCommit(1);
     final fsTask = generateFirestoreTask(
       1,
@@ -83,18 +84,23 @@ void main() {
 
     expect(await tester.post(handler), Response.emptyOk);
 
-    expect(
-      firestore,
-      existsInStorage(
-        fs.Task.metadata,
-        contains(
+    verify(
+      mockLuciBuildService.rerunBuilder(
+        commit: argThat(equals(fsCommit.toRef()), named: 'commit'),
+        target: argThat(isTarget.hasName('Linux A'), named: 'target'),
+        tags: argThat(
+          equals([TriggerdByBuildTag(email: tester.context.email)]),
+          named: 'tags',
+        ),
+        task: argThat(
           isTask
               .hasCommitSha(fsCommit.sha)
               .hasTaskName(fsTask.taskName)
               .hasCurrentAttempt(fsTask.currentAttempt),
+          named: 'task',
         ),
       ),
-    );
+    ).called(1);
   });
 
   test('Re-schedule passing all the parameters', () async {
