@@ -70,6 +70,7 @@ export 'src/service/issue_service.dart';
 export 'src/service/luci_build_service.dart';
 export 'src/service/pull_request_manager.dart';
 export 'src/service/scheduler.dart';
+export 'src/service/scheduler/presubmit_build_completion_service.dart';
 export 'src/service/test_suppression.dart';
 export 'src/service/want_lgtm/want_lgtm_check_writer.dart';
 export 'src/service/want_lgtm/want_lgtm_graphql.dart';

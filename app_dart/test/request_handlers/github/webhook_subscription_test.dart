@@ -22,6 +22,7 @@ import 'package:cocoon_service/src/request_handling/exceptions.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
 import 'package:cocoon_service/src/service/content_aware_hash_service.dart';
 import 'package:cocoon_service/src/service/firestore/unified_check_run.dart';
+import 'package:cocoon_service/src/service/flags/reset_failed_check_run.dart';
 import 'package:cocoon_service/src/service/github_service.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:github/github.dart' hide Branch;
@@ -3812,6 +3813,32 @@ void foo() {
         ),
       );
     });
+
+    test(
+      'checks_requested success for non-fusion repository when resetFailedCheckRun is enabled',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          resetFailedCheckRun: ResetFailedCheckRun(useForAll: true),
+        );
+        tester.message = generateMergeGroupMessage(
+          repository: 'flutter/packages',
+          action: 'checks_requested',
+          message: 'Implement an amazing feature',
+        );
+
+        await tester.post(webhook);
+
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.success,
+          ),
+        ).called(1);
+      },
+    );
 
     test(
       '<15m merge_group/checks_requested messages are rejected (500) to signal retry',

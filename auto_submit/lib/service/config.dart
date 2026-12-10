@@ -83,6 +83,14 @@ class Config {
   /// workflow.
   static const String kMergeQueueLockName = 'Merge Queue Guard';
 
+  /// GitHub check run that summarizes presubmit status for pull requests when
+  /// `resetFailedCheckRun` is enabled.
+  static const String kPresubmitCheckName = 'Presubmit';
+
+  /// Legacy GitHub check run that summarizes presubmit status for pull
+  /// requests when `resetFailedCheckRun` is disabled.
+  static const String kDashboardCheckName = 'Dashboard Checks';
+
   /// GitHub check stale threshold.
   static const int kGitHubCheckStaleThreshold = 2; // hours
 

@@ -259,7 +259,8 @@ final class PushGoldStatusToGithub extends ApiRequestHandler {
         continue;
       }
       if (slug == Config.flutterSlug &&
-          name.contains(Config.kDashboardCheckName.toLowerCase())) {
+          (name.contains(Config.kDashboardCheckName.toLowerCase()) ||
+              name.contains(Config.kMergeQueueLockName.toLowerCase()))) {
         runsGoldenFileTests = true;
       }
       const successfulConclusion = {'SUCCESS', 'NEUTRAL'};

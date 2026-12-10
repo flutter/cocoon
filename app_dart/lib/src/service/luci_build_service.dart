@@ -304,27 +304,42 @@ class LuciBuildService {
 
     final checkRuns = <CheckRun>[];
     late PresubmitUserData userData;
+    final guardCheckRun = dashboardChecks ?? mergeQueueGuard;
     // In presubmit do not create individual check runs for each target but use
     // the guard check run instead.
-    if (dashboardChecks != null) {
+    if (guardCheckRun != null) {
       userData = PresubmitUserData(
         commit: CommitRef(slug: slug, sha: commitSha, branch: commitBranch),
-        guardCheckRunId: dashboardChecks.id!,
-        checkSuiteId: dashboardChecks.checkSuiteId,
+        guardCheckRunId: guardCheckRun.id!,
+        checkSuiteId: guardCheckRun.checkSuiteId,
         pullRequestNumber: pullRequest.number!,
         stage: stage,
       );
       // We need to store PR to checkrun mapping in order to get PR later in
-      // [Scheduler.proceedUnifiedCheckRunToTestingStage] method
-      checkRuns.add(dashboardChecks);
+      // [Scheduler.proceedToCiTestingStage] method
+      checkRuns.add(guardCheckRun);
+      // Dual-write the legacy `Dashboard Checks` key pointing to the same
+      // check-run ID so older app_dart instances during a rolling deploy or
+      // rollback can still resolve the PR in `PrCheckRuns`.
+      if (guardCheckRun.name == Config.kMergeQueueLockName) {
+        checkRuns.add(
+          CheckRun.fromJson({
+            'id': guardCheckRun.id,
+            'name': Config.kDashboardCheckName,
+            'started_at': guardCheckRun.startedAt.toIso8601String(),
+            'check_suite': {'id': guardCheckRun.checkSuiteId},
+          }),
+        );
+      }
       log.info(
-        'Created unified check run ${dashboardChecks.id} for PR# ${pullRequest.number}',
+        'Created unified check run ${guardCheckRun.id} for PR# ${pullRequest.number}',
       );
     }
 
     for (final MapEntry(key: target, value: attemptNumber) in targets.entries) {
-      // In merge queue create individual check runs for each target.
-      if (dashboardChecks == null) {
+      // When no guard check run is provided (legacy flow), create individual
+      // check runs for each target.
+      if (guardCheckRun == null) {
         final checkRun = await _githubChecksUtil.createCheckRun(
           _config,
           target.slug,
@@ -393,14 +408,9 @@ class LuciBuildService {
             cipdVersion: cipdVersion,
             userData: userData,
             properties: properties,
-            // In merge queue use check run id otherwise guard check run id.
             tags: BuildTags([
               if (pullRequest.user?.login != null)
                 AuthorBuildTag(value: pullRequest.user!.login!),
-              if (dashboardChecks != null)
-                GuardCheckRunIdBuildTag(guardCheckRunId: dashboardChecks.id!),
-              if (dashboardChecks == null && userData.checkRunId != null)
-                GitHubCheckRunIdBuildTag(checkRunId: userData.checkRunId!),
               if (attemptNumber > 1)
                 CurrentAttemptBuildTag(attemptNumber: attemptNumber),
               if (isOrderedPresubmit)
@@ -447,13 +457,13 @@ class LuciBuildService {
           pullRequest.user!.login!,
         )) {
       final isRerun = targets.values.first > 1;
-      if (isRerun && stage != null && dashboardChecks != null) {
+      if (isRerun && stage != null && guardCheckRun != null) {
         try {
           final presubmitGuardDoc = await _firestore.getDocument(
             PresubmitGuard.documentNameFor(
               slug: slug,
               prNum: pullRequest.number!,
-              checkRunId: dashboardChecks.id!,
+              checkRunId: guardCheckRun.id!,
               stage: stage,
             ),
           );
@@ -469,7 +479,7 @@ class LuciBuildService {
               Config.kPresubmitCheckName,
               output: const CheckRunOutput(
                 title: Config.kPresubmitCheckName,
-                summary: Scheduler.kPresubmitCheckDescription,
+                summary: GithubChecksService.kPresubmitCheckDescription,
               ),
               status: CheckRunStatus.inProgress,
               detailsUrl: checkRun.detailsUrl,
