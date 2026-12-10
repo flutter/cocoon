@@ -8,6 +8,8 @@ import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/protos.dart' as pb;
 import 'package:cocoon_service/src/request_handlers/flaky_handler_utils.dart';
 import 'package:cocoon_service/src/request_handlers/test_ownership.dart';
+import 'package:cocoon_service/src/request_handling/exceptions.dart';
+import 'package:cocoon_service/src/request_handling/http_io.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
 import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/github_service.dart';
@@ -23,7 +25,7 @@ void main() {
 
     group('framework host only', () {
       test(
-        'returns correct owner when no mulitple tests share the same file',
+        'returns correct owner when no multiple tests share the same file',
         () async {
           final target = pb.Target(name: 'Linux abc');
           testOwnersContent = '''
@@ -43,14 +45,14 @@ abc_test.sh @ghi @flutter/engine
       );
 
       test(
-        'returns correct owner when mulitple tests share the same file',
+        'returns correct owner when multiple tests share the same file',
         () async {
           final target1 = pb.Target(name: 'Linux abc');
           final target2 = pb.Target(name: 'Linux def');
           testOwnersContent = '''
 ## Host only framework tests
 # Linux abc
-# Linu def
+# Linux def
 abc_test.sh @ghi @flutter/framework
 ## Firebase tests
 ''';
@@ -254,5 +256,159 @@ abc_test.sh @ghi @flutter/framework
       expect(issueBuilderBringupFalse.buildBucket, Bucket.prod);
       expect(issueBuilderBringupTrue.buildBucket, Bucket.prod);
     });
+
+    test('uses repo-specific commit and dashboard links when slug is set', () {
+      final statistic = BuilderStatistic(
+        name: 'Linux custom_package_tests stable',
+        flakyRate: 0.05,
+        flakyNumber: 5,
+        totalNumber: 100,
+        flakyBuilds: const <String>['102', '101'],
+        recentCommit: 'deadbeef',
+        flakyBuildOfRecentCommit: '102',
+      );
+      final ownership = TestOwnership(null, Team.plugins);
+      final issueBuilder = IssueBuilder(
+        statistic: statistic,
+        ownership: ownership,
+        threshold: 0.02,
+        slug: Config.packagesSlug,
+      );
+
+      expect(issueBuilder.issueAssignee, isNull);
+      expect(
+        issueBuilder.issueLabels,
+        equals(<String>[kFlakeLabel, kP0Label, kEcosystemLabel]),
+      );
+      expect(
+        issueBuilder.issueBody,
+        contains('Commit: https://github.com/flutter/packages/commit/deadbeef'),
+      );
+      expect(
+        issueBuilder.issueBody,
+        contains(
+          'https://flutter-dashboard.appspot.com/#/build?taskFilter=Linux%20custom_package_tests%20stable&repo=packages&branch=main',
+        ),
+      );
+    });
+  });
+
+  group('IssueUpdateBuilder', () {
+    test('uses repo-specific commit and dashboard links when slug is set', () {
+      final statistic = BuilderStatistic(
+        name: 'Linux custom_package_tests stable',
+        flakyRate: 0.05,
+        flakyNumber: 5,
+        totalNumber: 100,
+        flakyBuilds: const <String>['102', '101'],
+        recentCommit: 'deadbeef',
+        flakyBuildOfRecentCommit: '102',
+        fromDate: '2026-11-01',
+        toDate: '2026-11-20',
+      );
+      final updateBuilder = IssueUpdateBuilder(
+        statistic: statistic,
+        threshold: 0.02,
+        existingIssue: Issue(labels: <IssueLabel>[]),
+        bucket: Bucket.prod,
+        bringup: false,
+        slug: Config.packagesSlug,
+      );
+
+      expect(
+        updateBuilder.issueUpdateComment,
+        contains('Commit: https://github.com/flutter/packages/commit/deadbeef'),
+      );
+      expect(
+        updateBuilder.issueUpdateComment,
+        contains(
+          'https://flutter-dashboard.appspot.com/#/build?taskFilter=Linux%20custom_package_tests%20stable&repo=packages&branch=main',
+        ),
+      );
+    });
+  });
+
+  group('parseRepoSlug', () {
+    test('defaults to Config.flutterSlug when omitted', () {
+      final request = FakeHttpRequest(
+        queryParametersValue: <String, dynamic>{},
+      );
+      expect(parseRepoSlug(request.toRequest()), Config.flutterSlug);
+    });
+
+    test('parses valid owner/repo slug', () {
+      final request = FakeHttpRequest(
+        queryParametersValue: <String, dynamic>{'repo': 'flutter/packages'},
+      );
+      expect(parseRepoSlug(request.toRequest()), Config.packagesSlug);
+    });
+
+    test('throws BadRequestException on invalid repo format', () {
+      final request = FakeHttpRequest(
+        queryParametersValue: <String, dynamic>{'repo': 'packages'},
+      );
+      expect(
+        () => parseRepoSlug(request.toRequest()),
+        throwsA(isA<BadRequestException>()),
+      );
+    });
+  });
+
+  group('fileFlakyIssue', () {
+    test(
+      'creates issue in Config.flutterSlug with slug-specific links',
+      () async {
+        final mockGitHubClient = MockGitHub();
+        final mockIssuesService = MockIssuesService();
+        when(mockGitHubClient.issues).thenReturn(mockIssuesService);
+        when(mockIssuesService.create(captureAny, captureAny)).thenAnswer(
+          (_) async => Issue(
+            htmlUrl: 'https://github.com/flutter/flutter/issues/42',
+            number: 42,
+          ),
+        );
+
+        final detail = BuilderDetail(
+          statistic: BuilderStatistic(
+            name: 'Linux custom_package_tests master',
+            flakyRate: 0.04,
+            flakyNumber: 4,
+            totalNumber: 100,
+            flakyBuilds: const <String>['200'],
+            recentCommit: 'abc1234',
+            flakyBuildOfRecentCommit: '200',
+          ),
+          existingIssue: null,
+          existingPullRequest: null,
+          isMarkedFlaky: false,
+          ownership: TestOwnership(null, Team.plugins),
+          type: BuilderType.unknown,
+        );
+
+        await fileFlakyIssue(
+          builderDetail: detail,
+          gitHub: GithubService(mockGitHubClient),
+          slug: Config.packagesSlug,
+          threshold: 0.02,
+        );
+
+        final captured = verify(
+          mockIssuesService.create(captureAny, captureAny),
+        ).captured;
+        expect(captured[0], Config.flutterSlug);
+        final issueRequest = captured[1] as IssueRequest;
+        expect(issueRequest.assignee, isNull);
+        expect(
+          issueRequest.labels,
+          equals(<String>[kFlakeLabel, kP0Label, kEcosystemLabel]),
+        );
+        expect(
+          issueRequest.body,
+          contains(
+            'Commit: https://github.com/flutter/packages/commit/abc1234',
+          ),
+        );
+      },
+    );
   });
 }

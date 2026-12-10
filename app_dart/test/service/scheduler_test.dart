@@ -1783,7 +1783,7 @@ targets:
               logCrumb: 'test',
             );
 
-            // Ensure that we used the HEAD SHA as as FLUTTER_PREBUILT_ENGINE_VERSION,
+            // Ensure that we used the HEAD SHA as FLUTTER_PREBUILT_ENGINE_VERSION,
             // since the engine was built from source.
             //
             // See https://github.com/flutter/flutter/issues/164031.
@@ -2321,7 +2321,7 @@ targets:
         );
       });
 
-      test('triggers only specificed targets', () async {
+      test('triggers only specified targets', () async {
         final presubmitTargets = <Target>[generateTarget(1), generateTarget(2)];
         final presubmitTriggerTargets = scheduler.filterTargets(
           presubmitTargets,

@@ -127,12 +127,12 @@ class Approver {
 
   /// Parses the restApi response reviews.
   ///
-  /// If author is a of the defined approval group then it only requires a
-  /// single review from another approval group member. If the author is not a
+  /// If author is a member of the defined approval group then it only requires
+  /// a single review from another approval group member. If the author is not a
   /// member of the approval group then it will require two reviews from members
   /// of the approval group.
   ///
-  /// Changes requested will supercede any approvals and the autosubmit bot will
+  /// Changes requested will supersede any approvals and the autosubmit bot will
   /// not make any merges until the change requests are fixed.
   Future<void> computeApproval() async {
     _remainingReviews = repositoryConfiguration.approvingReviews;
@@ -152,7 +152,7 @@ class Approver {
 
     final targetReviewCount = _remainingReviews;
 
-    // Github reviews are returned in chonological order so to avoid the odd
+    // GitHub reviews are returned in chronological order so to avoid the odd
     // case where a user requests changes then approves we parse the reviews in
     // reverse chronological order.
     for (var review in reviews.reversed) {

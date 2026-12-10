@@ -14,7 +14,7 @@ enum FileType {
   binary,
   other;
 
-  // Artifact files have many different types. Codesign would be no-op when encoutering non typical types such as application/octet-stream.
+  // Artifact files have many different types. Codesign would be no-op when encountering non typical types such as application/octet-stream.
   factory FileType.fromMimeType(String mimeType) {
     if (mimeType.contains('inode/directory')) {
       return FileType.folder;
@@ -112,7 +112,7 @@ String? getValueFromArgs(
     return null;
   }
   throw CodesignException(
-    'Expected either the CLI arg --$name '
+    'Expected the CLI arg --$name '
     'to be provided!',
   );
 }

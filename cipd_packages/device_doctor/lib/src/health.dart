@@ -67,7 +67,7 @@ class HealthCheckResult {
 
   @override
   String toString() {
-    final buf = StringBuffer(name);
+    final buf = StringBuffer('$name ');
     buf.writeln(succeeded ? 'succeeded' : 'failed');
     if (details != null && details!.trim().isNotEmpty) {
       buf.writeln();

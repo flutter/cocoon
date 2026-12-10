@@ -122,7 +122,7 @@ class IosDeviceDiscovery implements DeviceDiscovery {
       // Split filenames
       final profiles = LineSplitter.split(out).toList();
 
-      // Check all provisioning profiles in the directory to
+      // Check all provisioning profiles in the directory
       // to see if any contain a valid profile
       var validProfileFound = false;
       for (var file in profiles) {

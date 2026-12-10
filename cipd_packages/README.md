@@ -56,7 +56,7 @@ cipd set-ref flutter/PackageName/mac-amd64 -ref Reference -version InstanceID
   specified, `latest` will be used based on the latest package instance.
 - InstanceID: this can be obtained from the package page, e.g. [ruby](https://chrome-infra-packages.appspot.com/p/flutter/ruby/mac-amd64/+/TyvPskvefNRkTDmiDcwRHrdL_a2FQE_4wBojOqhxdtYC).
 
-Non-Googler contributors, must file an [infra bug](https://github.com/flutter/flutter/issues/new?assignees=&labels=team-infra&projects=&template=6_infrastructure.yml) to make a reference request.
+Non-Googler contributors must file an [infra bug](https://github.com/flutter/flutter/issues/new?assignees=&labels=team-infra&projects=&template=6_infrastructure.yml) to make a reference request.
 
 To define a specific version tied to a specific instance (e.g. `version: version_1_1_1`), you can use a tag instead to reference an instance.
 
@@ -71,7 +71,7 @@ cipd set-tag flutter/PackageName/mac-amd64 -tag Tag -version InstanceID
 
 ## Supporting packages download from CI recipe
 
-Example CL: [51547 ](https://flutter-review.googlesource.com/c/recipes/+/51547)
+Example CL: [51547](https://flutter-review.googlesource.com/c/recipes/+/51547)
 
 Refer to [CONTRIBUTING.md](https://flutter.googlesource.com/recipes/+/refs/heads/main/CONTRIBUTING.md) on how to
 contribute to recipes repository.

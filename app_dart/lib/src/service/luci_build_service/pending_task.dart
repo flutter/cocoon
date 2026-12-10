@@ -24,7 +24,7 @@ final class PendingTask {
   /// Target that is represented by [task].
   final Target target;
 
-  /// Task that, when executed, faithfully cares out the request in [target].
+  /// Task that, when executed, faithfully carries out the request in [target].
   final String taskName;
 
   /// Priority of the task.

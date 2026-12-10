@@ -27,7 +27,7 @@ String? _action;
 String? _deviceOS;
 File? _output;
 
-/// Manage `healthcheck`, `prepare, `recovery`, and `properties` for devices.
+/// Manage `healthcheck`, `prepare`, `recovery`, and `properties` for devices.
 ///
 /// For `healthcheck`, the result of each health check is written as JSON to
 /// the output file (see `--output`). If no device is found, the

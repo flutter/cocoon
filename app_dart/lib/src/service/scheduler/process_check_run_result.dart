@@ -13,7 +13,7 @@ import '../../request_handling/response.dart';
 
 /// Possible results for [Scheduler.processCheckRun].
 ///
-/// It is important to use a precise result type, where possible, as a 500-error
+/// It is important to use a precise result type, where possible, as a 503-error
 /// ([ProcessCheckRunResult.retrySoon]) indicates that a request _could_ be
 /// succeeded at a later point in time, and it is often retried.
 @immutable
@@ -62,7 +62,7 @@ final class SuccessResult implements ProcessCheckRunResult {
 
   @override
   String toString() {
-    return 'ProcessCheckResult.success()';
+    return 'ProcessCheckRunResult.success()';
   }
 }
 
@@ -90,7 +90,7 @@ final class UserErrorResult implements ProcessCheckRunResult {
 
   @override
   String toString() {
-    return 'ProcessCheckResult.userError($message)';
+    return 'ProcessCheckRunResult.userError($message)';
   }
 }
 
@@ -118,7 +118,7 @@ final class MissingEntityErrorResult implements ProcessCheckRunResult {
 
   @override
   String toString() {
-    return 'ProcessCheckResult.missingEntity($message)';
+    return 'ProcessCheckRunResult.missingEntity($message)';
   }
 }
 
@@ -131,12 +131,12 @@ final class RetrySoonErrorResult implements ProcessCheckRunResult {
 
   @override
   bool operator ==(Object other) {
-    return other is UnexpectedErrorResult && message == other.message;
+    return other is RetrySoonErrorResult && message == other.message;
   }
 
   @override
   int get hashCode {
-    return Object.hash(UnexpectedErrorResult, message);
+    return Object.hash(RetrySoonErrorResult, message);
   }
 
   @override

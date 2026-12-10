@@ -12,9 +12,11 @@ import 'package:cocoon_service/src/model/firestore/content_aware_hash_builds.dar
 import 'package:cocoon_service/src/model/github/workflow_job.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
 import 'package:cocoon_service/src/service/content_aware_hash_service.dart';
+import 'package:cocoon_service/src/service/scheduler/process_check_run_result.dart';
 import 'package:github/github.dart';
 import 'package:http/http.dart';
 import 'package:mockito/mockito.dart';
+import 'package:retry/retry.dart';
 import 'package:test/test.dart';
 
 import '../../model/github/workflow_job_data.dart';
@@ -34,6 +36,7 @@ void main() {
   late FakeGetFilesChanged getFilesChanged;
   late BigQueryService bigQuery;
   late ContentAwareHashService cahs;
+  late MockGitHub github;
   late MockLuciBuildService luci;
 
   setUp(() {
@@ -88,7 +91,7 @@ void main() {
     getFilesChanged.cannedFiles = ['abc/def'];
     cache = CacheService.inMemory();
 
-    final github = MockGitHub();
+    github = MockGitHub();
     when(
       github.request(
         'GET',
@@ -108,7 +111,14 @@ void main() {
       MockJobsResource(),
     );
 
-    cahs = ContentAwareHashService(config: config, firestore: firestore);
+    cahs = ContentAwareHashService(
+      config: config,
+      firestore: firestore,
+      annotationRetry: const RetryOptions(
+        delayFactor: Duration.zero,
+        maxAttempts: 3,
+      ),
+    );
     scheduler = Scheduler(
       githubService: config.githubService ?? FakeGithubService(),
       cache: cache,
@@ -133,8 +143,9 @@ void main() {
     });
 
     final job = workflowJobTemplate().toWorkflowJob();
-    await scheduler.processWorkflowJob(job);
+    final result = await scheduler.processWorkflowJob(job);
 
+    expect(result, const ProcessCheckRunResult.success());
     expect(firestore.documents, isNotEmpty);
     expect(
       firestore,
@@ -164,8 +175,9 @@ void main() {
     });
 
     final job = workflowJobTemplate().toWorkflowJob();
-    await scheduler.processWorkflowJob(job);
+    final result = await scheduler.processWorkflowJob(job);
 
+    expect(result, const ProcessCheckRunResult.success());
     expect(firestore.documents, isNotEmpty);
     expect(
       firestore,
@@ -216,8 +228,9 @@ void main() {
         ),
       );
 
-      await scheduler.processWorkflowJob(job);
+      final result = await scheduler.processWorkflowJob(job);
 
+      expect(result, const ProcessCheckRunResult.success());
       verify(
         mockGithubChecksUtil.createCheckRun(
           any,
@@ -231,7 +244,190 @@ void main() {
     },
   );
 
-  test('cancelDestroyedMergeGroupTargets failes the hash document', () async {
+  void verifyNoBuildsScheduled() {
+    verifyNever(
+      mockGithubChecksUtil.createCheckRun(
+        any,
+        any,
+        any,
+        any,
+        output: anyNamed('output'),
+        conclusion: anyNamed('conclusion'),
+      ),
+    );
+    verifyNever(
+      luci.scheduleMergeGroupBuilds(
+        commit: anyNamed('commit'),
+        targets: anyNamed('targets'),
+        contentHash: anyNamed('contentHash'),
+      ),
+    );
+  }
+
+  test('recovers via in-process retry on second annotation fetch', () async {
+    config.dynamicConfig = DynamicConfig.fromJson({
+      'contentAwareHashing': {'waitOnContentHash': true},
+    });
+    var calls = 0;
+    when(github.request('GET', any)).thenAnswer(
+      (_) async => (++calls == 1)
+          ? Response('[]', 200)
+          : Response(goodAnnotation(), 200),
+    );
+
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate().toWorkflowJob(),
+    );
+
+    expect(result, const ProcessCheckRunResult.success());
+    verify(github.request('GET', any)).called(2);
+    verify(
+      luci.scheduleMergeGroupBuilds(
+        commit: anyNamed('commit'),
+        targets: anyNamed('targets'),
+        contentHash: '65038ef4984b927fd1762ef01d35c5ecc34ff5f7',
+      ),
+    ).called(1);
+  });
+
+  test('returns retrySoon when annotations are not yet available', () async {
+    config.dynamicConfig = DynamicConfig.fromJson({
+      'contentAwareHashing': {'waitOnContentHash': true},
+    });
+    when(
+      github.request('GET', any),
+    ).thenAnswer((_) async => Response('[]', 200));
+
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate().toWorkflowJob(),
+    );
+
+    expect(
+      result,
+      isA<RetrySoonErrorResult>().having(
+        (r) => r.message,
+        'message',
+        contains('Content-aware hash not yet available'),
+      ),
+    );
+    verifyNoBuildsScheduled();
+  });
+
+  test('returns success for ignored workflow jobs', () async {
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate(action: 'in_progress').toWorkflowJob(),
+    );
+    expect(result, const ProcessCheckRunResult.success());
+  });
+
+  test('returns retrySoon when Firestore state update fails', () async {
+    config.dynamicConfig = DynamicConfig.fromJson({
+      'contentAwareHashing': {'waitOnContentHash': true},
+    });
+    firestore.failOnTransactionCommit(clearAfter: false);
+
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate().toWorkflowJob(),
+    );
+
+    expect(
+      result,
+      isA<RetrySoonErrorResult>().having(
+        (r) => r.message,
+        'message',
+        contains('Failed to update content-aware hash state'),
+      ),
+    );
+    verifyNoBuildsScheduled();
+  });
+
+  test('returns retrySoon when triggerTargetsForMergeGroup throws', () async {
+    config.dynamicConfig = DynamicConfig.fromJson({
+      'contentAwareHashing': {'waitOnContentHash': true},
+    });
+    when(
+      mockGithubChecksUtil.createCheckRun(
+        any,
+        any,
+        any,
+        any,
+        output: anyNamed('output'),
+      ),
+    ).thenThrow(Exception('Transient GitHub API failure'));
+
+    final result = await scheduler.processWorkflowJob(
+      workflowJobTemplate().toWorkflowJob(),
+    );
+
+    expect(
+      result,
+      isA<RetrySoonErrorResult>().having(
+        (r) => r.message,
+        'message',
+        contains('Failed to process workflow job'),
+      ),
+    );
+  });
+
+  test(
+    'redelivery after triggerTargetsForMergeGroup throws resumes build with contentHash',
+    () async {
+      config.dynamicConfig = DynamicConfig.fromJson({
+        'contentAwareHashing': {'waitOnContentHash': true},
+      });
+      var createCheckRunCalls = 0;
+      when(
+        mockGithubChecksUtil.createCheckRun(
+          any,
+          any,
+          any,
+          any,
+          output: anyNamed('output'),
+        ),
+      ).thenAnswer((inv) async {
+        if (++createCheckRunCalls == 1) {
+          throw Exception('Transient GitHub API failure');
+        }
+        final slug = inv.positionalArguments[1] as RepositorySlug;
+        final sha = inv.positionalArguments[2] as String;
+        final name = inv.positionalArguments[3] as String?;
+        return createGithubCheckRun(
+          id: 1,
+          owner: slug.owner,
+          repo: slug.name,
+          sha: sha,
+          name: name,
+        );
+      });
+
+      final job = workflowJobTemplate().toWorkflowJob();
+      final firstResult = await scheduler.processWorkflowJob(job);
+      expect(firstResult, isA<RetrySoonErrorResult>());
+
+      final secondResult = await scheduler.processWorkflowJob(job);
+      expect(secondResult, const ProcessCheckRunResult.success());
+
+      expect(
+        firestore,
+        existsInStorage(ContentAwareHashBuilds.metadata, [
+          isContentAwareHashBuilds
+              .hasCommitSha('27bfdee25949bc48044c4e16678f3449dd213b6e')
+              .hasContentHash('65038ef4984b927fd1762ef01d35c5ecc34ff5f7')
+              .hasStatus(BuildStatus.inProgress)
+              .hasWaitingShas([]),
+        ]),
+      );
+      verify(
+        luci.scheduleMergeGroupBuilds(
+          commit: anyNamed('commit'),
+          targets: anyNamed('targets'),
+          contentHash: '65038ef4984b927fd1762ef01d35c5ecc34ff5f7',
+        ),
+      ).called(1);
+    },
+  );
+
+  test('cancelDestroyedMergeGroupTargets fails the hash document', () async {
     firestore.putDocument(
       ContentAwareHashBuilds(
         createdOn: DateTime(2025, 05, 20),

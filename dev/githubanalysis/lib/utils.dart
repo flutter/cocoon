@@ -51,7 +51,7 @@ void verifyStringSanity(
 ) {
   for (final substring in disallowedSubstrings) {
     if (value.contains(substring)) {
-      throw FormatException('Found "$disallowedSubstrings" in "$value".');
+      throw FormatException('Found "$substring" in "$value".');
     }
   }
 }

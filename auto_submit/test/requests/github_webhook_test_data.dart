@@ -565,14 +565,14 @@ const String compareToTCommitsMock = '''{
   "files": []
 }''';
 
-// successMergeMock is from the offcial github API: https://docs.github.com/en/rest/reference/pulls#merge-a-pull-request.
+// successMergeMock is from the official github API: https://docs.github.com/en/rest/reference/pulls#merge-a-pull-request.
 const String successMergeMock = '''
 {
   "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
   "merged": true
 }''';
 
-// createCommentMock is from the offcial github API: https://docs.github.com/en/rest/reference/pulls#create-a-review-comment-for-a-pull-request.
+// createCommentMock is from the official github API: https://docs.github.com/en/rest/reference/pulls#create-a-review-comment-for-a-pull-request.
 const String createCommentMock = '''
 {
   "id": 10,

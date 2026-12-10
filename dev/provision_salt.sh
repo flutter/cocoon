@@ -10,14 +10,24 @@ MINION_PLIST_PATH=/Library/LaunchDaemons/com.saltstack.salt.minion.plist
 LINUX_SALT_CLIENT_PATH="$HOME/salt-client"
 # NOTE: https://github.com/flutter/flutter/issues/142627#issuecomment-1919922724
 # before increasing this
-SALT_VERSION='3006.9'
+SALT_VERSION='3006.10'
 
 # Installs salt minion.
-# Pins the version to 2019.2.0 and Python 2 to be compatible with Fuchsia salt master.
+# Pins the version to $SALT_VERSION to be compatible with Fuchsia salt master.
 function install_salt() {
   OS="$(uname)"
   if [[ "$OS" == 'Darwin' ]]; then
-    ARCH="$(uname -m)"
+    # Determine which physical hardware we're on. If this script is run under
+    # Rosetta (for example, when run from an x86_64 salt-minion), `uname -m`
+    # will report x86_64 even on Apple Silicon.
+    #
+    # `hw.optional.arm64` is 1 on Apple Silicon even under Rosetta.
+    # This sysctl value doesn't exist on Intel Macs.
+    if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" == '1' ]]; then
+      ARCH='arm64'
+    else
+      ARCH='x86_64'
+    fi
     curl -L "https://packages.broadcom.com/artifactory/saltproject-generic/macos/$SALT_VERSION/salt-$SALT_VERSION-py3-$ARCH.pkg" -o /tmp/salt.pkg
     sudo installer -pkg /tmp/salt.pkg -target /
   elif [[ "$OS" == 'Linux' ]]; then

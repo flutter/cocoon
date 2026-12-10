@@ -27,7 +27,7 @@ enum CiType {
   fusionEngine,
 }
 
-/// Wrapper around one or more [CiYamlSet] files contained in a single repository.
+/// Wrapper around one or more [CiYaml] files contained in a single repository.
 ///
 /// Single sourced repositories will have exactly one `.ci.yaml` file at the
 /// root of the tree. This will have the type [CiType.any].
@@ -64,12 +64,12 @@ final class CiYamlSet {
 
   final configs = <CiType, CiYaml>{};
 
-  /// Get's the [pb.SchedulerConfig] for the requested [type].
+  /// Gets the [pb.SchedulerConfig] for the requested [type].
   ///
   /// The type is expected to exist and will fail otherwise.
   pb.SchedulerConfig configFor(CiType type) => configs[type]!.config;
 
-  /// Get's the [CiYaml] for the requested [type].
+  /// Gets the [CiYaml] for the requested [type].
   ///
   /// The type is expected to exist and will fail otherwise.
   CiYaml ciYamlFor(CiType type) => configs[type]!;
@@ -108,11 +108,11 @@ final class CiYamlSet {
   List<Target> targets({CiType type = CiType.any}) => configs[type]!.targets;
 }
 
-/// This is a wrapper class around S[pb.SchedulerConfig].
+/// This is a wrapper class around [pb.SchedulerConfig].
 ///
 /// See //CI_YAML.md for high level documentation.
 class CiYaml {
-  /// Creates [CiYamlSet] from a [RepositorySlug], [branch], [pb.SchedulerConfig] and an optional [CiYamlSet] of tip of tree CiYaml.
+  /// Creates [CiYaml] from a [RepositorySlug], [branch], [pb.SchedulerConfig] and an optional [CiYaml] of tip of tree CiYaml.
   ///
   /// If [totConfig] is passed, the validation will verify no new targets have been added that may temporarily break the LUCI infrastructure (such as new prod or presubmit targets).
   CiYaml({
@@ -151,9 +151,9 @@ class CiYaml {
   /// This list is unmodifiable.
   late final List<String> _totTargetNames;
 
-  /// Target names that execute on postsubmit at tip-of-tree.
+  /// Target names that exist at tip-of-tree, used to filter postsubmit targets.
   ///
-  /// This list is unmodifiable.
+  /// This is the same list as [_totTargetNames], and is unmodifiable.
   late final List<String> _totPostsubmitTargetNames;
 
   /// The underlying protobuf that contains the raw data from .ci.yaml.
@@ -239,7 +239,7 @@ class CiYaml {
     }
   }
 
-  /// Filters targets that were removed from main. [slug] is the gihub
+  /// Filters targets that were removed from main. [slug] is the GitHub
   /// slug for branch under test, [targets] is the list of targets from
   /// the branch under test and [totTargetNames] is the list of target
   /// names enabled on the default branch.
@@ -324,12 +324,11 @@ class CiYaml {
   ///   3. If a second [pb.SchedulerConfig] is passed in,
   ///   we compare the current list of [pb.Target] inside the current [pb.SchedulerConfig], i.e., [schedulerConfig],
   ///   with the list of [pb.Target] from tip of the tree [pb.SchedulerConfig], i.e., [totSchedulerConfig].
-  ///   If a [pb.Target] is indentified as a new target compared to target list from tip of the tree, The new target
+  ///   If a [pb.Target] is identified as a new target compared to target list from tip of the tree, the new target
   ///   should have its field [pb.Target.bringup] set to true.
-  ///   4. no cycle should exist in the dependency graph, as tracked by map [targetGraph]
-  ///   5. [pb.Target] should not depend on self
-  ///   6. [pb.Target] cannot have more than 1 dependency
-  ///   7. [pb.Target] should depend on target that already exist in depedency graph, and already recorded in map [targetGraph]
+  ///   4. No two [pb.Target]s have the same [pb.Target.name]
+  ///   5. On the default branch of [slug], every entry in the `dependencies` property of a [pb.Target]
+  ///   has a `version` that is neither empty nor `latest`, see [DependencyValidator.hasVersion]
   void _validate(
     pb.SchedulerConfig schedulerConfig,
     String branch, {
@@ -389,9 +388,7 @@ class CiYaml {
     }
 
     if (exceptions.isNotEmpty) {
-      final fullException = exceptions.reduce(
-        (String exception, _) => '$exception\n',
-      );
+      final fullException = exceptions.join('\n');
       throw FormatException(fullException);
     }
   }
@@ -427,9 +424,7 @@ class DependencyValidator {
     }
 
     if (exceptions.isNotEmpty) {
-      final fullException = exceptions.reduce(
-        (String exception, _) => '$exception\n',
-      );
+      final fullException = exceptions.join('\n');
       throw FormatException(fullException);
     }
   }

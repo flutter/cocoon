@@ -85,7 +85,7 @@ void cd(dynamic directory) {
   }
 }
 
-/// Starts a process for an executable command, and returns the processes.
+/// Starts a process for an executable command, and returns the process.
 Future<Process> startProcess(
   String executable,
   List<String> arguments, {

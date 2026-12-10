@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:convert';
-
 import 'package:cocoon_service/src/model/firestore/content_aware_hash_builds.dart';
 import 'package:cocoon_service/src/model/github/workflow_job.dart';
 import 'package:cocoon_service/src/service/config.dart';
@@ -26,22 +24,6 @@ class FakeContentAwareHashService implements ContentAwareHashService {
     final status = nextReturn ?? ContentHashWorkflowStatus.ok;
     nextReturn = null;
     return status;
-  }
-
-  final hashFromWorkflowJobs = <WorkflowJobEvent>[];
-  String? nextHashReturn;
-
-  @override
-  Future<String?> hashFromWorkflowJobEvent(WorkflowJobEvent workflow) {
-    // make a copy
-    hashFromWorkflowJobs.add(
-      WorkflowJobEvent.fromJson(
-        json.decode(json.encode(workflow.toJson())) as Map<String, Object?>,
-      ),
-    );
-    final hash = nextHashReturn;
-    nextHashReturn = null;
-    return Future.value(hash);
   }
 
   final processWorkflowJobs = <WorkflowJobEvent>[];

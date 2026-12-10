@@ -38,7 +38,7 @@ void main() {
     );
   });
 
-  group('calculateStatus', () {
+  group('calculateCumulativeStatus', () {
     test('returns failure if there are no commits', () async {
       final status = await buildStatusService.calculateCumulativeStatus(
         slug,
@@ -140,7 +140,7 @@ void main() {
           ),
           generateFirestoreTask(
             2,
-            status: TaskStatus.failed,
+            status: TaskStatus.cancelled,
             commitSha: newerCommit.sha,
           ),
           generateFirestoreTask(
@@ -170,8 +170,8 @@ void main() {
           newerCommit,
           olderCommit,
           generateFirestoreTask(
-            1,
-            status: TaskStatus.succeeded,
+            2,
+            status: TaskStatus.failed,
             commitSha: olderCommit.sha,
           ),
           generateFirestoreTask(
@@ -189,7 +189,7 @@ void main() {
       },
     );
 
-    test('ignores failures on flaky commits', () async {
+    test('ignores failures on bringup tasks', () async {
       firestore.putDocuments([
         newerCommit,
         olderCommit,
