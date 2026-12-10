@@ -665,6 +665,23 @@ void main() {
     });
 
     test('visitDirectory codesigns framework bundle', () async {
+      codesignVisitor = cs.FileCodesignVisitor(
+        codesignCertName: randomString,
+        fileSystem: fileSystem,
+        appSpecificPasswordFilePath: appSpecificPasswordFilePath,
+        codesignAppstoreIDFilePath: codesignAppstoreIDFilePath,
+        codesignTeamIDFilePath: codesignTeamIDFilePath,
+        processManager: processManager,
+        rootDirectory: rootDirectory,
+        inputZipPath: inputZipPath,
+        outputZipPath: outputZipPath,
+        dryrun: false,
+        notarizationTimerDuration: Duration.zero,
+        retryOptions: const RetryOptions(
+          maxAttempts: 3,
+          delayFactor: Duration.zero,
+        ),
+      );
       fileSystem
         ..file(
           '${rootDirectory.path}/remote_zip_6/non_bundle/file_a',
@@ -754,6 +771,48 @@ void main() {
         contains(
           'Executing: /usr/bin/codesign --keychain build.keychain -f -s $randomString ${rootDirectory.path}/remote_zip_6/bundle.xcframework --timestamp --options=runtime\n',
         ),
+      );
+    });
+
+    test('visitDirectory does not sign framework bundle in a dryrun', () async {
+      fileSystem
+          .file(
+            '${rootDirectory.path}/remote_zip_6/bundle.xcframework/bundle.framework/file_b',
+          )
+          .createSync(recursive: true);
+      final testDirectory = fileSystem.directory(
+        '${rootDirectory.path}/remote_zip_6',
+      );
+      processManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            'file',
+            '--mime-type',
+            '-b',
+            '${rootDirectory.absolute.path}/remote_zip_6/bundle.xcframework/bundle.framework/file_b',
+          ],
+          stdout: 'other_files',
+        ),
+      ]);
+      // The visitor of this group is built with the default `dryrun: true`.
+      await codesignVisitor.visitDirectory(
+        directory: testDirectory,
+        parentVirtualPath: '',
+      );
+      expect(processManager, hasNoRemainingExpectations);
+      final messages = records
+          .where((LogRecord record) => record.level == Level.INFO)
+          .map((LogRecord record) => record.message)
+          .toSet();
+      expect(
+        messages,
+        contains(
+          'Visiting directory ${rootDirectory.path}/remote_zip_6/bundle.xcframework/bundle.framework',
+        ),
+      );
+      expect(
+        messages,
+        isNot(contains(startsWith('Executing: /usr/bin/codesign'))),
       );
     });
 

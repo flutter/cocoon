@@ -313,8 +313,9 @@ configuration files, please delete or update these file paths accordingly.
       );
     }
     final directoryExtension = directory.basename.split('.').last;
-    if (directoryExtension == 'framework' ||
-        directoryExtension == 'xcframework') {
+    if (!dryrun &&
+        (directoryExtension == 'framework' ||
+            directoryExtension == 'xcframework')) {
       await codesignAtPath(binaryOrBundlePath: directory.absolute.path);
     }
   }
