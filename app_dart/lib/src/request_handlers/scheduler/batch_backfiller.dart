@@ -92,9 +92,8 @@ final class BatchBackfiller extends ApiRequestHandler {
 
   Future<void> _doBackfillFrom(
     RepositorySlug slug,
-    List<CommitAndTasks> fsGrid, {
-    bool forceLowPriority = false,
-  }) async {
+    List<CommitAndTasks> fsGrid,
+  ) async {
     if (fsGrid.isEmpty) {
       log.info('No commits to backfill');
       return;
@@ -152,15 +151,6 @@ final class BatchBackfiller extends ApiRequestHandler {
     log.debug(
       'Backfilling ${toBackfillTasks.length} tasks (pruned from $beforePruning)',
     );
-
-    if (forceLowPriority) {
-      log.debug('Overriding ${toBackfillTasks.length} tasks to low priority');
-      for (var i = 0; i < toBackfillTasks.length; i++) {
-        toBackfillTasks[i] = toBackfillTasks[i].copyWith(
-          priority: LuciBuildService.kBackfillPriority,
-        );
-      }
-    }
 
     // Update the database first before we schedule builds.
     await _updateFirestore(toBackfillTasks, grid.skippableTasks);
