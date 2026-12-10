@@ -246,7 +246,7 @@ void main() {
           bigQuery: bigQuery,
         );
 
-        // This test is testing `GuaranteedPolicy` get scheduled - there's only one now.
+        // This test is testing `GuaranteedPolicy` get scheduled - only flutter/packages uses it.
         await scheduler.addCommits(
           createCommitList(<String>['1'], branch: 'main', repo: 'packages'),
         );
@@ -302,7 +302,7 @@ void main() {
           bigQuery: bigQuery,
         );
 
-        // This test is testing `GuaranteedPolicy` get scheduled - there's only one now.
+        // This test is testing `GuaranteedPolicy` get scheduled - only flutter/packages uses it.
         await scheduler.addCommits(
           createCommitList(<String>['1'], branch: 'main', repo: 'packages'),
         );
