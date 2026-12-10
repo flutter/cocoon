@@ -757,13 +757,13 @@ void main() {
 
     late MockCocoonService cocoonService;
     late FakeBuildState buildState;
-    late bool isAuthenticatd;
+    late bool isAuthenticated;
 
     setUp(() {
       cocoonService = MockCocoonService();
       throwOnMissingStub(cocoonService);
 
-      when(fakeAuthService.isAuthenticated).thenAnswer((_) => isAuthenticatd);
+      when(fakeAuthService.isAuthenticated).thenAnswer((_) => isAuthenticated);
       when(fakeAuthService.idToken).thenAnswer((_) async => '1234567890');
 
       buildState = FakeBuildState(
@@ -784,7 +784,7 @@ void main() {
     });
 
     testWidgets('is disabled if signed out', (WidgetTester tester) async {
-      isAuthenticatd = false;
+      isAuthenticated = false;
       configureView(tester.view);
 
       await tester.pumpWidget(
@@ -819,7 +819,7 @@ void main() {
     testWidgets('is disabled on flutter/flutter master', (
       WidgetTester tester,
     ) async {
-      isAuthenticatd = true;
+      isAuthenticated = true;
       configureView(tester.view);
 
       await tester.pumpWidget(
@@ -851,7 +851,7 @@ void main() {
     testWidgets('is disabled on flutter/cocoon non-master', (
       WidgetTester tester,
     ) async {
-      isAuthenticatd = true;
+      isAuthenticated = true;
       configureView(tester.view);
 
       await tester.pumpWidget(
@@ -886,7 +886,7 @@ void main() {
     testWidgets('is enabled if signed in, on flutter/flutter, on non-master', (
       WidgetTester tester,
     ) async {
-      isAuthenticatd = true;
+      isAuthenticated = true;
       configureView(tester.view);
 
       await tester.pumpWidget(
