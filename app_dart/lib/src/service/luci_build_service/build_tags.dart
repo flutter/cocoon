@@ -354,13 +354,18 @@ final class GitHubCheckRunIdBuildTag extends BuildTag {
   final int checkRunId;
 }
 
-/// A link back to the GitHub checkRun for this build.
+/// A link back to the "Dashboard Checks" GitHub checkRun shared by the
+/// presubmit builds of a pull request.
+///
+/// Builds scheduled under a "Dashboard Checks" checkRun get no checkRun of
+/// their own, so they carry this tag instead of a [GitHubCheckRunIdBuildTag].
+/// The guard in the name is that checkRun, not the "Merge Queue Guard" one.
 final class GuardCheckRunIdBuildTag extends BuildTag {
   static const _keyName = 'guard_checkrun';
   GuardCheckRunIdBuildTag({required this.guardCheckRunId})
     : super(_keyName, '$guardCheckRunId');
 
-  /// ID of the checkRun.
+  /// ID of the "Dashboard Checks" checkRun.
   final int guardCheckRunId;
 }
 
