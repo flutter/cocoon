@@ -727,7 +727,13 @@ void main() {
         return true;
       });
 
-      await tester.post(handler);
+      expect(await tester.post(handler), Response.emptyOk);
+      verify(
+        mockLuciBuildService.rerunDartInternalReleaseBuilder(
+          commit: anyNamed('commit'),
+          task: anyNamed('task'),
+        ),
+      ).called(1);
     });
   });
 
