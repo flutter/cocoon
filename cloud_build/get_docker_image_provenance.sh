@@ -5,7 +5,7 @@
 
 # This script is used to pull a docker image's provenance and save it to a file.
 DOCKER_IMAGE_URL=$1
-OUTPUT_DIRECTORY=$2
+PROVENANCE_PATH=$2
 # Getting the docker image provenance can be flaky due to the provenance not
 # uploading fast enough, or a transient error from artifact registry, so retry
 # up to 3 times.
@@ -20,7 +20,7 @@ for attempt in $(seq 1 $MAX_ATTEMPTS)
 do
     echo "(Attempt $attempt) Obtaining provenance for $1"
     gcloud artifacts docker images describe \
-	    $DOCKER_IMAGE_URL --show-provenance --format json > $OUTPUT_DIRECTORY
+	    $DOCKER_IMAGE_URL --show-provenance --format json > $PROVENANCE_PATH
     COMMAND_RESULT=$?
     if [[ $COMMAND_RESULT -eq 0 ]]
     then
