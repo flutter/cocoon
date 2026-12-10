@@ -79,10 +79,6 @@ class BuildState extends ChangeNotifier {
       'An error occurred rerunning tasks from Cocoon';
 
   @visibleForTesting
-  static const String errorMessageFetchingFailingTasks =
-      'An error occurred fetching the list of failing tasks from Cocoon';
-
-  @visibleForTesting
   static const String errorMessageFetchingBranches =
       'An error occurred fetching branches from flutter/flutter on Cocoon.';
 
