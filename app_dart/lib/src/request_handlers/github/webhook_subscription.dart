@@ -211,11 +211,11 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
   ///
   /// Regarding merged pull request events: the commit must be mirrored to GoB
   /// before we can trigger postsubmit tasks. If the commit is not found, the
-  /// event will be failed so it can be retried. As of Jan 26, 2023, the
-  /// retention policy for Pub/Sub messages is 7 days. This event will be
-  /// retried with exponential backoff within that time period. The GoB mirror
-  /// should be caught up within that time frame via either the internal
-  /// mirroring service or [VacuumGithubCommits].
+  /// event will be failed so it can be retried, but only while the pull
+  /// request was closed less than [_estimatedGitOnBorgMaximumSyncDuration]
+  /// ago. After that, the event fails with a "missing entity" error and is
+  /// not retried. Commits missed this way can still be added later by
+  /// [VacuumGithubCommits].
   Future<Response> _handlePullRequest(String rawRequest) async {
     final pullRequestEvent = _getPullRequestEvent(rawRequest);
     if (pullRequestEvent == null) {

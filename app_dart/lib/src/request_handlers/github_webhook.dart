@@ -116,8 +116,8 @@ final class GithubWebhook extends RequestHandler {
 
   /// Ensures signature provided for the given payload matches what is expected.
   ///
-  /// The expected key is the sha1 hash of the payload using the private key of
-  /// the GitHub app.
+  /// The expected key is the sha1 hash of the payload using the webhook secret
+  /// of the GitHub app.
   Future<void> _validateRequest(
     String? signature,
     List<int> requestBody,

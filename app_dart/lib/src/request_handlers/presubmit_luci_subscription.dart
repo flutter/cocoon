@@ -13,8 +13,8 @@ import '../service/luci_build_service/build_tags.dart';
 ///
 /// [ScheduleBuildRequest.notify] property is set to tell LUCI to use this
 /// PubSub topic. LUCI then publishes updates about build status to that topic,
-/// which we listen to on the github-updater subscription. When new messages
-/// arrive, they are posted to this web service.
+/// which we listen to on the `build-bucket-presubmit-sub` subscription. When
+/// new messages arrive, they are posted to this web service.
 ///
 /// The PubSub subscription is set up here:
 /// https://console.cloud.google.com/cloudpubsub/subscription/detail/build-bucket-presubmit-sub?project=flutter-dashboard
