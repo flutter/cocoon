@@ -538,8 +538,6 @@ void main() {
 
       final guard = await UnifiedCheckRun.getLatestPresubmitGuardForCheckRun(
         firestoreService: firestoreService,
-        slug: slug,
-        prNum: 1,
         checkRunId: 123,
       );
 

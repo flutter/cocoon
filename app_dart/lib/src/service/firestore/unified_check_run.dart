@@ -91,8 +91,6 @@ final class UnifiedCheckRun {
   }) async {
     final guard = await getLatestPresubmitGuardForCheckRun(
       firestoreService: firestoreService,
-      slug: slug,
-      prNum: prNum,
       checkRunId: guardCheckRunId,
     );
 
@@ -110,8 +108,6 @@ final class UnifiedCheckRun {
     // only in latest guard.
     final latestGuard = await getLatestPresubmitGuardForCheckRun(
       firestoreService: firestoreService,
-      slug: slug,
-      prNum: prNum,
       checkRunId: guardCheckRunId,
       transaction: transaction,
     );
@@ -188,8 +184,6 @@ final class UnifiedCheckRun {
 
     final guard = await getLatestPresubmitGuardForCheckRun(
       firestoreService: firestoreService,
-      slug: slug,
-      prNum: prNum,
       checkRunId: guardCheckRunId,
       transaction: transaction,
     );
@@ -361,8 +355,6 @@ final class UnifiedCheckRun {
   /// Returns the latest [PresubmitGuard] for the specified github [checkRunId].
   static Future<PresubmitGuard?> getLatestPresubmitGuardForCheckRun({
     required FirestoreService firestoreService,
-    required RepositorySlug slug,
-    required int prNum,
     required int checkRunId,
     Transaction? transaction,
   }) async {
@@ -401,20 +393,6 @@ final class UnifiedCheckRun {
     return latestChecks.values
         .where((check) => check.status.isFailure)
         .toList();
-  }
-
-  /// Returns the latest [PresubmitGuard] for the specified github [checkRunId].
-  static Future<PresubmitGuard?> getLatestPresubmitGuardForCheckRunId({
-    required FirestoreService firestoreService,
-    required int checkRunId,
-    Transaction? transaction,
-  }) async {
-    return (await _queryPresubmitGuards(
-      firestoreService: firestoreService,
-      checkRunId: checkRunId,
-      transaction: transaction,
-      limit: 1,
-    )).firstOrNull;
   }
 
   /// Returns the latest [PresubmitGuard] for the specified [slug] and [prNum].
