@@ -131,7 +131,10 @@ class PresubmitBuildCompletionService {
       //   keep the `Merge Queue Guard` open and require action on the
       //   `Dashboard Checks` check run.
       if (check.isMergeGroup) {
-        await _completeArtifacts(check.sha, false);
+        await _contentAwareHash.completeArtifacts(
+          commitSha: check.sha,
+          successful: false,
+        );
         final guard = GithubChecksService.checkRunFromString(
           stagingConclusion.mergeQueueGuard!,
         );
@@ -200,12 +203,14 @@ class PresubmitBuildCompletionService {
     switch (stage) {
       case CiStage.fusionEngineBuild:
         if (check.isMergeGroup) {
-          await _completeArtifacts(check.sha, true);
+          await _contentAwareHash.completeArtifacts(
+            commitSha: check.sha,
+            successful: true,
+          );
           await _closeMergeQueue(
             mergeQueueGuard: stagingConclusion.mergeQueueGuard!,
             slug: check.slug,
             sha: check.sha,
-            stage: CiStage.fusionEngineBuild,
             logCrumb: logCrumb,
           );
         } else {
@@ -232,21 +237,6 @@ class PresubmitBuildCompletionService {
     return true;
   }
 
-  Future<void> _completeArtifacts(String commitSha, bool successful) async {
-    try {
-      await _contentAwareHash.completeArtifacts(
-        commitSha: commitSha,
-        successful: successful,
-      );
-    } catch (e, s) {
-      log.warn(
-        'failed to simulate completing artifacts with successful:$successful',
-        e,
-        s,
-      );
-    }
-  }
-
   Future<void> _closeSuccessfulEngineBuildStage({
     required cocoon_checks.CheckRun checkRun,
     String? dashboardChecks,
@@ -261,12 +251,8 @@ class PresubmitBuildCompletionService {
 
     await _scheduler.proceedToCiTestingStage(
       checkRun: checkRun,
-      dashboardChecks: dashboardChecks != null
-          ? GithubChecksService.checkRunFromString(dashboardChecks)
-          : null,
-      mergeQueueGuard: mergeQueueGuard != null
-          ? GithubChecksService.checkRunFromString(mergeQueueGuard)
-          : null,
+      dashboardChecks: dashboardChecks,
+      mergeQueueGuard: mergeQueueGuard,
       slug: slug,
       sha: sha,
       logCrumb: logCrumb,
@@ -334,7 +320,6 @@ class PresubmitBuildCompletionService {
     required String mergeQueueGuard,
     required RepositorySlug slug,
     required String sha,
-    required CiStage stage,
     required String logCrumb,
   }) async {
     log.info('$logCrumb: Merge Queue finished successfully');

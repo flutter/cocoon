@@ -1652,9 +1652,7 @@ targets:
                 checkRun: checkRunEvent.checkRun!,
                 slug: RepositorySlug('flutter', 'flutter'),
                 sha: 'abc1234',
-                mergeQueueGuard: GithubChecksService.checkRunFromString(
-                  checkRunFor(name: Config.kMergeQueueLockName),
-                ),
+                mergeQueueGuard: checkRunFor(name: Config.kMergeQueueLockName),
                 logCrumb: 'test',
               );
 
@@ -1757,9 +1755,7 @@ targets:
               checkRun: checkRunEvent.checkRun!,
               slug: RepositorySlug('flutter', 'flutter'),
               sha: 'abc1234',
-              mergeQueueGuard: GithubChecksService.checkRunFromString(
-                checkRunFor(name: Config.kMergeQueueLockName),
-              ),
+              mergeQueueGuard: checkRunFor(name: Config.kMergeQueueLockName),
               logCrumb: 'test',
             );
 

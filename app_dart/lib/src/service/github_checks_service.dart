@@ -306,19 +306,18 @@ class GithubChecksService {
     );
   }
 
-  /// Marks the "Merge Queue Guard" check run as requiring action with a
-  /// "Re-run Failed" button.
+  /// Marks a guard check run as requiring action with a "Re-run Failed" button.
   Future<void> requireActionForGuard({
     required github.RepositorySlug slug,
     required github.CheckRun lock,
     required String headSha,
     required String summary,
     required String details,
+    required String title,
     String? detailsUrl,
-    String title = Config.kMergeQueueLockName,
   }) async {
     log.info('''
-Require action for merge group guard ${lock.id} for:
+Require action for $title (${lock.id}) for:
 head sha: $headSha
 slug: $slug
 summary: $summary

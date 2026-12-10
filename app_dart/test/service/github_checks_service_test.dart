@@ -284,6 +284,7 @@ void main() {
           headSha: 'the_sha',
           summary: 'summary text',
           details: 'details text',
+          title: Config.kMergeQueueLockName,
           detailsUrl: 'https://example.com',
         );
 

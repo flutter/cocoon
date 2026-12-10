@@ -2027,8 +2027,8 @@ class MockGithubChecksService extends _i1.Mock
     required String? headSha,
     required String? summary,
     required String? details,
+    required String? title,
     String? detailsUrl,
-    String? title = 'Merge Queue Guard',
   }) =>
       (super.noSuchMethod(
             Invocation.method(#requireActionForGuard, [], {
@@ -2037,8 +2037,8 @@ class MockGithubChecksService extends _i1.Mock
               #headSha: headSha,
               #summary: summary,
               #details: details,
-              #detailsUrl: detailsUrl,
               #title: title,
+              #detailsUrl: detailsUrl,
             }),
             returnValue: _i13.Future<void>.value(),
             returnValueForMissingStub: _i13.Future<void>.value(),
@@ -5956,8 +5956,8 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
     required _i30.CheckRun? checkRun,
     required _i7.RepositorySlug? slug,
     required String? sha,
-    _i7.CheckRun? dashboardChecks,
-    _i7.CheckRun? mergeQueueGuard,
+    String? dashboardChecks,
+    String? mergeQueueGuard,
     required String? logCrumb,
   }) =>
       (super.noSuchMethod(

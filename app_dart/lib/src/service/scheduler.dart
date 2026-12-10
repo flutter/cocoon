@@ -832,7 +832,10 @@ $s
       reason: 'Merge group was destroyed',
     );
     // Mark content hash as invalid (if it exists)
-    await _completeArtifacts(headSha, false);
+    await _contentAwareHash.completeArtifacts(
+      commitSha: headSha,
+      successful: false,
+    );
   }
 
   /// Pushes the required "Merge Queue Guard" check to the merge queue, which
@@ -1021,21 +1024,6 @@ $s
     return getTargetsToRun(presubmitTargets, filesChanged);
   }
 
-  Future<void> _completeArtifacts(String commitSha, bool successful) async {
-    try {
-      await _contentAwareHash.completeArtifacts(
-        commitSha: commitSha,
-        successful: successful,
-      );
-    } catch (e, s) {
-      log.warn(
-        'failed to simulate completing artifacts with successful:$successful',
-        e,
-        s,
-      );
-    }
-  }
-
   /// Whether the [checkRun] is for a merge group (rather than a pull request).
   bool detectMergeGroup(cocoon_checks.CheckRun checkRun) {
     final headBranch = checkRun.checkSuite?.headBranch;
@@ -1171,8 +1159,8 @@ $s
     required cocoon_checks.CheckRun checkRun,
     required RepositorySlug slug,
     required String sha,
-    CheckRun? dashboardChecks,
-    CheckRun? mergeQueueGuard,
+    String? dashboardChecks,
+    String? mergeQueueGuard,
     required String logCrumb,
   }) async {
     final pullRequest = await findPullRequestCached(
@@ -1191,8 +1179,12 @@ $s
     try {
       await _runCiTestingStage(
         pullRequest: pullRequest,
-        dashboardChecks: dashboardChecks,
-        mergeQueueGuard: mergeQueueGuard,
+        dashboardChecks: dashboardChecks != null
+            ? GithubChecksService.checkRunFromString(dashboardChecks)
+            : null,
+        mergeQueueGuard: mergeQueueGuard != null
+            ? GithubChecksService.checkRunFromString(mergeQueueGuard)
+            : null,
         logCrumb: logCrumb,
         testsToRun: _FlutterRepoTestsToRun.engineTestsAndFrameworkTests,
       );
