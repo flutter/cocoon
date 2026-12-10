@@ -79,10 +79,17 @@ void main() {
           .stalePrProtectionInDaysForBaseRefs['flutter/cocoon/main'],
       30,
     );
+
+    // The fake GitHub service has no file contents left to return, so a second
+    // read only succeeds if it is served from the cache.
+    expect(githubService.fileContentsMockList, isEmpty);
+    final cachedRepositoryConfiguration = await repositoryConfigurationManager
+        .readRepositoryConfiguration(RepositorySlug('flutter', 'cocoon'));
+    expect('$cachedRepositoryConfiguration', '$repositoryConfiguration');
   });
 
   test(
-    'Omitted issues_repository assumes provided slug is for issues',
+    'Reads configuration without stale_pr_protection_in_days_for_base_refs',
     () async {
       const sampleConfig = '''
       default_branch: main
@@ -330,7 +337,7 @@ void main() {
     });
 
     test(
-      'base_commit_expiration overridden by local config if value is not empty',
+      'stale_pr_protection_in_days_for_base_refs overridden by local config if value is not empty',
       () {
         final localRepositoryConfiguration = RepositoryConfiguration(
           stalePrProtectionInDaysForBaseRefs: <String, int>{'foo/bar/buz': 3},
@@ -362,7 +369,7 @@ void main() {
     );
 
     test(
-      'base_commit_expiration is not overridden by local config if empty',
+      'stale_pr_protection_in_days_for_base_refs is not overridden by local config if empty',
       () {
         final localRepositoryConfiguration = RepositoryConfiguration();
         final globalRepositoryConfiguration = RepositoryConfiguration.fromYaml(

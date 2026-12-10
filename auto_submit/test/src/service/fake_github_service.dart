@@ -7,21 +7,11 @@ import 'dart:convert';
 import 'package:auto_submit/service/github_service.dart';
 import 'package:cocoon_server_test/mocks.dart';
 import 'package:github/github.dart';
-import 'package:shelf/src/response.dart';
 import 'package:test/test.dart';
 
 /// A fake GithubService implementation.
 class FakeGithubService implements GithubService {
-  FakeGithubService({
-    MockGitHub? client,
-    String? checkRunsMock,
-    String? commitMock,
-    String? pullRequest,
-    String? compareTwoCommitsMock,
-    String? successMergeMock,
-    String? createCommentMock,
-    String? pullRequestMergeMock,
-  }) : github = client ?? MockGitHub();
+  FakeGithubService({MockGitHub? client}) : github = client ?? MockGitHub();
 
   @override
   final MockGitHub github;
@@ -283,7 +273,7 @@ class FakeGithubService implements GithubService {
   }
 
   @override
-  Future<Response> autoMergeBranch(PullRequest pullRequest) {
+  Future<void> autoMergeBranch(PullRequest pullRequest) {
     // TODO: implement autoMergeBranch
     throw UnimplementedError();
   }
@@ -460,7 +450,7 @@ class FakeGithubService implements GithubService {
 
   String? branchMockData;
 
-  set branchMock(String data) => branchMock = data;
+  set branchMock(String data) => branchMockData = data;
 
   @override
   Future<Branch> getBranch(RepositorySlug slug, String branchName) async {
