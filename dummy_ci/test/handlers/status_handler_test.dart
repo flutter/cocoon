@@ -63,7 +63,9 @@ void main() {
     });
 
     String makeStatusJwt({
-      String uid = 'task-uid-1',
+      Object? uid = 'task-uid-1',
+      String? version = 'v1',
+      bool omitVersion = false,
       String? audOverride,
       int? expOverride,
       bool omitData = false,
@@ -74,6 +76,7 @@ void main() {
         'aud': audOverride ?? config.statusUrl,
         'iat': nowSec,
         'exp': expOverride ?? (nowSec + 300),
+        if (!omitVersion) 'version': version,
         if (!omitData) 'data': <String, Object?>{'uid': uid},
       });
     }
@@ -109,6 +112,26 @@ void main() {
     Future<Response> callAtNow(Request request) =>
         withClock(Clock.fixed(now), () => handler(request));
 
+    Future<void> expectJsonError(
+      Response response,
+      int statusCode,
+      String expectedMessageSubstring, {
+      bool expectBearerChallenge = false,
+    }) async {
+      expect(response.statusCode, statusCode);
+      expect(
+        response.headers[HttpHeaders.contentTypeHeader],
+        'application/json',
+      );
+      expect(response.headers[HttpHeaders.cacheControlHeader], 'no-store');
+      if (expectBearerChallenge) {
+        expect(response.headers[HttpHeaders.wwwAuthenticateHeader], 'Bearer');
+      }
+      final body =
+          jsonDecode(await response.readAsString()) as Map<String, Object?>;
+      expect(body['message'], contains(expectedMessageSubstring));
+    }
+
     test('returns 200 for in_progress task without message field', () async {
       taskStore.put(makeTask());
 
@@ -127,6 +150,7 @@ void main() {
         response.headers[HttpHeaders.contentTypeHeader],
         'application/json',
       );
+      expect(response.headers[HttpHeaders.cacheControlHeader], 'no-store');
       final body =
           jsonDecode(await response.readAsString()) as Map<String, Object?>;
       expect(body.containsKey('message'), isFalse);
@@ -158,17 +182,24 @@ void main() {
       );
 
       expect(response.statusCode, HttpStatus.ok);
+      expect(response.headers[HttpHeaders.cacheControlHeader], 'no-store');
       final body =
           jsonDecode(await response.readAsString()) as Map<String, Object?>;
       expect(body['status'], 'failed');
       expect(body['message'], '1 of 4 suites failed.');
     });
 
-    test('returns 401 when Authorization header or JWT is invalid', () async {
+    test('returns 401 with WWW-Authenticate: Bearer when Authorization header '
+        'or JWT is invalid', () async {
       final missing = await callAtNow(
         Request('GET', Uri.parse('http://localhost/status?uid=task-uid-1')),
       );
-      expect(missing.statusCode, HttpStatus.unauthorized);
+      await expectJsonError(
+        missing,
+        HttpStatus.unauthorized,
+        'Missing or malformed Authorization Bearer token',
+        expectBearerChallenge: true,
+      );
 
       final basic = await callAtNow(
         Request(
@@ -179,7 +210,12 @@ void main() {
           },
         ),
       );
-      expect(basic.statusCode, HttpStatus.unauthorized);
+      await expectJsonError(
+        basic,
+        HttpStatus.unauthorized,
+        'Missing or malformed Authorization Bearer token',
+        expectBearerChallenge: true,
+      );
 
       final wrongAud = await callAtNow(
         Request(
@@ -191,7 +227,12 @@ void main() {
           },
         ),
       );
-      expect(wrongAud.statusCode, HttpStatus.unauthorized);
+      await expectJsonError(
+        wrongAud,
+        HttpStatus.unauthorized,
+        'Invalid status JWT',
+        expectBearerChallenge: true,
+      );
 
       final nowSec = now.millisecondsSinceEpoch ~/ 1000;
       final expired = await callAtNow(
@@ -204,48 +245,220 @@ void main() {
           },
         ),
       );
-      expect(expired.statusCode, HttpStatus.unauthorized);
+      await expectJsonError(
+        expired,
+        HttpStatus.unauthorized,
+        'Invalid status JWT',
+        expectBearerChallenge: true,
+      );
     });
 
-    test(
-      'returns 400 when uid query param is missing, invalid, or mismatched',
-      () async {
-        final missingUid = await callAtNow(
-          Request(
-            'GET',
-            Uri.parse('http://localhost/status'),
-            headers: <String, String>{
-              HttpHeaders.authorizationHeader: 'Bearer ${makeStatusJwt()}',
-            },
-          ),
-        );
-        expect(missingUid.statusCode, HttpStatus.badRequest);
-
-        final mismatched = await callAtNow(
-          Request(
-            'GET',
-            Uri.parse('http://localhost/status?uid=other-uid'),
-            headers: <String, String>{
-              HttpHeaders.authorizationHeader:
-                  'Bearer ${makeStatusJwt(uid: 'task-uid-1')}',
-            },
-          ),
-        );
-        expect(mismatched.statusCode, HttpStatus.badRequest);
-
-        final missingData = await callAtNow(
+    test('returns 503 on transient JWKS fetch failure and 500 on unexpected '
+        'verifier error', () async {
+      final outageVerifier = CocoonJwtVerifier(
+        jwksClient: JwksClient(
+          jwksUri: Uri.parse(cocoonJwksUrl),
+          httpClient: MockClient((_) async => http.Response('{}', 503)),
+        ),
+        expectedIssuer: config.cocoonIssuer,
+        clockSkew: config.jwtClockSkew,
+      );
+      final outageHandler = StatusHandler(
+        config: config,
+        jwtVerifier: outageVerifier,
+        taskStore: taskStore,
+      );
+      final outageResponse = await withClock(
+        Clock.fixed(now),
+        () => outageHandler(
           Request(
             'GET',
             Uri.parse('http://localhost/status?uid=task-uid-1'),
             headers: <String, String>{
-              HttpHeaders.authorizationHeader:
-                  'Bearer ${makeStatusJwt(omitData: true)}',
+              HttpHeaders.authorizationHeader: 'Bearer ${makeStatusJwt()}',
             },
           ),
-        );
-        expect(missingData.statusCode, HttpStatus.badRequest);
-      },
-    );
+        ),
+      );
+      await expectJsonError(
+        outageResponse,
+        HttpStatus.serviceUnavailable,
+        'JWKS unavailable',
+      );
+
+      // Missing serviceBaseUrl makes config.statusUrl throw StateError inside
+      // the verify try/catch block, verifying the JSON 500 fallback.
+      final badConfigHandler = StatusHandler(
+        config: DummyCiConfig(
+          serviceBaseUrl: '',
+          cocoonJwksUrl: cocoonJwksUrl,
+          cocoonCallbackUrl: cocoonCallbackUrl,
+        ),
+        jwtVerifier: outageVerifier,
+        taskStore: taskStore,
+      );
+      final unexpectedResponse = await withClock(
+        Clock.fixed(now),
+        () => badConfigHandler(
+          Request(
+            'GET',
+            Uri.parse('http://localhost/status?uid=task-uid-1'),
+            headers: <String, String>{
+              HttpHeaders.authorizationHeader: 'Bearer ${makeStatusJwt()}',
+            },
+          ),
+        ),
+      );
+      await expectJsonError(
+        unexpectedResponse,
+        HttpStatus.internalServerError,
+        'Failed to verify status JWT',
+      );
+    });
+
+    test('returns 400 when uid query param, version, or data claim is '
+        'invalid', () async {
+      final missingUid = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader: 'Bearer ${makeStatusJwt()}',
+          },
+        ),
+      );
+      await expectJsonError(
+        missingUid,
+        HttpStatus.badRequest,
+        'Missing or invalid "uid" query parameter',
+      );
+
+      final traversalUid = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=../escape'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader:
+                'Bearer ${makeStatusJwt(uid: '../escape')}',
+          },
+        ),
+      );
+      await expectJsonError(
+        traversalUid,
+        HttpStatus.badRequest,
+        'Missing or invalid "uid" query parameter',
+      );
+
+      final duplicateUid = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=other&uid=task-uid-1'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader: 'Bearer ${makeStatusJwt()}',
+          },
+        ),
+      );
+      await expectJsonError(
+        duplicateUid,
+        HttpStatus.badRequest,
+        'Missing or invalid "uid" query parameter',
+      );
+
+      final paddedUid = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=%20task-uid-1%20'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader: 'Bearer ${makeStatusJwt()}',
+          },
+        ),
+      );
+      await expectJsonError(
+        paddedUid,
+        HttpStatus.badRequest,
+        'Missing or invalid "uid" query parameter',
+      );
+
+      final missingVersion = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=task-uid-1'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader:
+                'Bearer ${makeStatusJwt(omitVersion: true)}',
+          },
+        ),
+      );
+      await expectJsonError(
+        missingVersion,
+        HttpStatus.badRequest,
+        'Unsupported status payload version',
+      );
+
+      final badVersion = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=task-uid-1'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader:
+                'Bearer ${makeStatusJwt(version: 'v2')}',
+          },
+        ),
+      );
+      await expectJsonError(
+        badVersion,
+        HttpStatus.badRequest,
+        'Unsupported status payload version',
+      );
+
+      final missingData = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=task-uid-1'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader:
+                'Bearer ${makeStatusJwt(omitData: true)}',
+          },
+        ),
+      );
+      await expectJsonError(
+        missingData,
+        HttpStatus.badRequest,
+        '"data" must be a JSON map',
+      );
+
+      final nonStringDataUid = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=task-uid-1'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader:
+                'Bearer ${makeStatusJwt(uid: 12345)}',
+          },
+        ),
+      );
+      await expectJsonError(
+        nonStringDataUid,
+        HttpStatus.badRequest,
+        'does not match JWT "data.uid"',
+      );
+
+      final mismatched = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=other-uid'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader:
+                'Bearer ${makeStatusJwt(uid: 'task-uid-1')}',
+          },
+        ),
+      );
+      await expectJsonError(
+        mismatched,
+        HttpStatus.badRequest,
+        'does not match JWT "data.uid"',
+      );
+    });
 
     test('returns 404 when task does not exist', () async {
       final response = await callAtNow(
@@ -258,7 +471,26 @@ void main() {
           },
         ),
       );
-      expect(response.statusCode, HttpStatus.notFound);
+      await expectJsonError(response, HttpStatus.notFound, 'Task not found.');
+    });
+
+    test('returns 500 JSON error on TaskStore failure', () async {
+      taskStore.getError = StateError('Firestore unavailable');
+
+      final response = await callAtNow(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/status?uid=task-uid-1'),
+          headers: <String, String>{
+            HttpHeaders.authorizationHeader: 'Bearer ${makeStatusJwt()}',
+          },
+        ),
+      );
+      await expectJsonError(
+        response,
+        HttpStatus.internalServerError,
+        'Failed to fetch task status.',
+      );
     });
   });
 }

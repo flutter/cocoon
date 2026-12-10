@@ -109,79 +109,85 @@ void main() {
       });
     });
 
-    test('POST /webhook routes to WebhookHandler', () async {
-      await withClock(Clock.fixed(now), () async {
-        final nowSec = now.millisecondsSinceEpoch ~/ 1000;
-        final token = cocoonKey.signJwt(<String, Object?>{
-          'iss': config.cocoonIssuer,
-          'aud': config.webhookUrl,
-          'iat': nowSec,
-          'exp': nowSec + 300,
-          'version': 'v1',
-          'data': <String, Object?>{
-            'uid': 'routed-uid-1',
-            'slug': 'flutter/flutter',
-            'branch': 'main',
-            'pr': 7,
-            'sha': 'abc123',
-          },
-        });
-
-        final response = await handler(
-          Request(
-            'POST',
-            Uri.parse('http://localhost/webhook'),
-            body: token,
-            headers: const <String, String>{
-              HttpHeaders.contentTypeHeader: 'application/jwt',
+    test(
+      'routes POST /webhook, GET /status, and encoded GET /logs end to end',
+      () async {
+        await withClock(Clock.fixed(now), () async {
+          const uid = 'routed.uid:1';
+          final nowSec = now.millisecondsSinceEpoch ~/ 1000;
+          final token = cocoonKey.signJwt(<String, Object?>{
+            'iss': config.cocoonIssuer,
+            'aud': config.webhookUrl,
+            'iat': nowSec,
+            'exp': nowSec + 300,
+            'version': 'v1',
+            'data': <String, Object?>{
+              'uid': uid,
+              'slug': 'flutter/flutter',
+              'branch': 'main',
+              'pr': 7,
+              'sha': 'abc123',
             },
-          ),
-        );
+          });
 
-        expect(response.statusCode, HttpStatus.ok);
-        expect(await taskStore.get('routed-uid-1'), isNotNull);
-        expect(taskScheduler.scheduledTasks, hasLength(1));
-
-        // Verify GET /status?uid=routed-uid-1 returns the persisted task.
-        final statusToken = cocoonKey.signJwt(<String, Object?>{
-          'iss': config.cocoonIssuer,
-          'aud': config.statusUrl,
-          'iat': nowSec,
-          'exp': nowSec + 300,
-          'data': <String, Object?>{'uid': 'routed-uid-1'},
-        });
-        final statusResponse = await handler(
-          Request(
-            'GET',
-            Uri.parse('http://localhost/status?uid=routed-uid-1'),
-            headers: <String, String>{
-              HttpHeaders.authorizationHeader: 'Bearer $statusToken',
-            },
-          ),
-        );
-        expect(statusResponse.statusCode, HttpStatus.ok);
-        final statusJson =
-            jsonDecode(await statusResponse.readAsString())
-                as Map<String, Object?>;
-        expect(statusJson['status'], 'in_progress');
-
-        // Verify GET /logs/<uid>/<testName> serves synthetic plain-text log.
-        final logsResponse = await handler(
-          Request(
-            'GET',
-            Uri.parse(
-              'http://localhost/logs/routed-uid-1/device_1_test_suite_1',
+          final response = await handler(
+            Request(
+              'POST',
+              Uri.parse('http://localhost/webhook'),
+              body: token,
+              headers: const <String, String>{
+                HttpHeaders.contentTypeHeader: 'application/jwt',
+              },
             ),
-          ),
-        );
-        expect(logsResponse.statusCode, HttpStatus.ok);
-        expect(
-          logsResponse.headers[HttpHeaders.contentTypeHeader],
-          'text/plain; charset=utf-8',
-        );
-        expect(await logsResponse.readAsString(), contains('routed-uid-1'));
-      });
-    });
+          );
+
+          expect(response.statusCode, HttpStatus.ok);
+          expect(await taskStore.get(uid), isNotNull);
+          expect(taskScheduler.scheduledTasks, hasLength(1));
+
+          // Verify GET /status returns the persisted task and log URLs.
+          final statusToken = cocoonKey.signJwt(<String, Object?>{
+            'iss': config.cocoonIssuer,
+            'aud': config.statusUrl,
+            'iat': nowSec,
+            'exp': nowSec + 300,
+            'version': 'v1',
+            'data': <String, Object?>{'uid': uid},
+          });
+          final statusResponse = await handler(
+            Request(
+              'GET',
+              Uri.parse(
+                'http://localhost/status?uid=${Uri.encodeQueryComponent(uid)}',
+              ),
+              headers: <String, String>{
+                HttpHeaders.authorizationHeader: 'Bearer $statusToken',
+              },
+            ),
+          );
+          expect(statusResponse.statusCode, HttpStatus.ok);
+          final statusJson =
+              jsonDecode(await statusResponse.readAsString())
+                  as Map<String, Object?>;
+          expect(statusJson['status'], 'in_progress');
+          final details = (statusJson['details'] as List<Object?>)
+              .cast<Map<String, Object?>>();
+          final emittedLogPath = Uri.parse(details.first['url'] as String).path;
+          expect(emittedLogPath, contains('routed.uid%3A1'));
+
+          // Follow the emitted percent-encoded log URL through shelf_router.
+          final logsResponse = await handler(
+            Request('GET', Uri.parse('http://localhost$emittedLogPath')),
+          );
+          expect(logsResponse.statusCode, HttpStatus.ok);
+          expect(
+            logsResponse.headers[HttpHeaders.contentTypeHeader],
+            'text/plain; charset=utf-8',
+          );
+          expect(await logsResponse.readAsString(), contains(uid));
+        });
+      },
+    );
 
     test('unknown route returns 404 Not Found', () async {
       final response = await handler(
