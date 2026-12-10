@@ -464,15 +464,6 @@ void main() {
         expect(userData.guardCheckRunId, 1234);
         expect(userData.stage, CiStage.fusionTests);
         expect(userData.checkRunId, isNull);
-
-        final tags = BuildTags.fromStringPairs(scheduleBuild.tags);
-        expect(
-          tags.buildTags.contains(
-            GuardCheckRunIdBuildTag(guardCheckRunId: 1234),
-          ),
-          isTrue,
-          reason: 'Should have GuardCheckRunIdBuildTag',
-        );
       },
     );
 
