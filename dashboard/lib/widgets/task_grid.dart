@@ -496,7 +496,6 @@ class _TaskGridState extends State<TaskGrid> {
     final renderBox = context.findRenderObject() as RenderBox;
     final position = renderBox.localToGlobal(Offset.zero);
 
-    print('_showTestDetails: $position');
     _taskOverlay = OverlayEntry(
       builder: (BuildContext context) => Stack(
         children: <Widget>[
