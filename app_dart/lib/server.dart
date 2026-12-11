@@ -268,6 +268,7 @@ Server createServer({
           cache: cache,
           config: config,
           buildBucketClient: buildBucketClient,
+          presubmitBuildCompletionService: presubmitBuildCompletionService,
         ),
     '/api/scheduler/vacuum-stale-tasks': VacuumStaleTasks(
       config: config,

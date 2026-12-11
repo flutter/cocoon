@@ -393,14 +393,9 @@ class LuciBuildService {
             cipdVersion: cipdVersion,
             userData: userData,
             properties: properties,
-            // Use the guard check run id if present, else the check run id.
             tags: BuildTags([
               if (pullRequest.user?.login != null)
                 AuthorBuildTag(value: pullRequest.user!.login!),
-              if (dashboardChecks != null)
-                GuardCheckRunIdBuildTag(guardCheckRunId: dashboardChecks.id!),
-              if (dashboardChecks == null && userData.checkRunId != null)
-                GitHubCheckRunIdBuildTag(checkRunId: userData.checkRunId!),
               if (attemptNumber > 1)
                 CurrentAttemptBuildTag(attemptNumber: attemptNumber),
               if (isOrderedPresubmit)

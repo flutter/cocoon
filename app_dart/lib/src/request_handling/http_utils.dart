@@ -20,6 +20,7 @@ class HttpStatus {
   static const int notFound = 404;
   static const int methodNotAllowed = 405;
   static const int conflict = 409;
+  static const int tooManyRequests = 429;
   static const int internalServerError = 500;
   static const int serviceUnavailable = 503;
 }
