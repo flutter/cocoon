@@ -15,7 +15,6 @@ import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/luci_build_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service/pending_task.dart';
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
-import 'package:fixnum/fixnum.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
@@ -832,44 +831,6 @@ void main() {
     test(
       'builds the request from the commit, not from an earlier build',
       () async {
-        // The newest build of the builder belongs to another commit. It must
-        // not be looked up, so none of its tags or properties can be copied.
-        when(mockBuildBucketClient.batch(any)).thenAnswer((_) async {
-          return bbv2.BatchResponse(
-            responses: [
-              bbv2.BatchResponse_Response(
-                searchBuilds: bbv2.SearchBuildsResponse(
-                  builds: [
-                    generateBbv2Build(
-                      Int64(999),
-                      name: checkRunEvent.checkRun!.name!,
-                      input: bbv2.Build_Input(
-                        properties: bbv2.Struct(
-                          fields: {
-                            'content_hash': bbv2.Value(
-                              stringValue: 'other-hash',
-                            ),
-                          },
-                        ),
-                      ),
-                      tags: [
-                        bbv2.StringPair(
-                          key: 'buildset',
-                          value: 'commit/git/other',
-                        ),
-                        bbv2.StringPair(
-                          key: 'user_agent',
-                          value: 'flutter-cocoon',
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        });
-
         final fsCommit = generateFirestoreCommit(0, sha: 'rerun');
 
         final fsTask = generateFirestoreTask(0, commitSha: fsCommit.sha);
@@ -882,6 +843,8 @@ void main() {
           task: fsTask,
         );
 
+        // Nothing is looked up in BuildBucket, so the tags and properties of
+        // another build, such as its buildset or content_hash, cannot be copied.
         verifyNever(mockBuildBucketClient.batch(any));
 
         final bbv2.ScheduleBuildRequest scheduleBuild;
