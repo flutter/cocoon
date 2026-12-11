@@ -44,12 +44,13 @@ the `build` folder. Then push to cipd by running
 
 ```bash
 cipd create -in build                   \
-  -name flutter/device_doctor/<os>-amd64 \
+  -name flutter/device_doctor/<os>-<arch> \
   -ref <ref>                     \
   -tag sha_timestamp:<revision>_<timestamp>
 ```
 
 * os: `linux`, `mac`, or `windows`.
+* arch: `amd64`, or `arm64` when built on an Apple silicon Mac.
 * ref: `release` or `staging`
 
 ## How to use
@@ -57,7 +58,7 @@ cipd create -in build                   \
 `device_doctor` is the executable binary, and can be called
 
 ```bash
-/path/to/device_doctor --action <healthcheck|recovery|properties> --device-os <android|ios>
+/path/to/device_doctor --action <healthcheck|prepare|recovery|properties> --device-os <android|ios>
 ```
 
 Use `/path/to/device_doctor --help` to learn more.

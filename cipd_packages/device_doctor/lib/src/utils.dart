@@ -57,34 +57,6 @@ Directory dir(
   );
 }
 
-Future<dynamic> inDirectory(
-  dynamic directory,
-  Future<dynamic> Function() action,
-) async {
-  final previousCwd = path.current;
-  try {
-    cd(directory);
-    return await action();
-  } finally {
-    cd(previousCwd);
-  }
-}
-
-void cd(dynamic directory) {
-  Directory d;
-  if (directory is String) {
-    d = dir(directory);
-  } else if (directory is Directory) {
-    d = directory;
-  } else {
-    throw 'Unsupported type ${directory.runtimeType} of $directory';
-  }
-
-  if (!d.existsSync()) {
-    throw 'Cannot cd into directory that does not exist: $directory';
-  }
-}
-
 /// Starts a process for an executable command, and returns the process.
 Future<Process> startProcess(
   String executable,
@@ -144,7 +116,7 @@ Iterable<String> grep(Pattern pattern, {required String? from}) {
   });
 }
 
-/// Write [results] to [filePath].
+/// Write [results] to [file].
 void writeToFile(String results, File file) {
   if (file.existsSync()) {
     try {
@@ -161,7 +133,7 @@ void writeToFile(String results, File file) {
 
 /// Return Mac binary path.
 ///
-/// For M1 bots, binaries like `ideviceinstaller` are installed under `kM1BrewBinPath`,
+/// For M1 bots, binaries like `ideviceinstaller` are installed under `kM1BrewBinPaths`,
 /// where they are not visible in `$PATH` by default.
 Future<String> getMacBinaryPath(
   String name, {
