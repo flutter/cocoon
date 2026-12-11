@@ -98,7 +98,7 @@ final class TaskId extends AppDocumentId<Task> {
 ///
 /// This documents layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/tasks/
+///  /projects/flutter-dashboard/databases/cocoon/documents/tasks/
 ///    document: <this.commitSha>_<this.taskName>_<this.attempt>
 ///
 /// See also: [TaskId].

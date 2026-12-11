@@ -28,7 +28,7 @@ import 'base.dart';
 ///
 /// This document layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/prCheckRuns/
+///  /projects/flutter-dashboard/databases/cocoon/documents/prCheckRuns/
 ///     document: <firebase unique id>
 ///       pull_request: json string
 ///       slug: json string

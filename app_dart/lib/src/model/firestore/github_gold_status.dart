@@ -21,7 +21,7 @@ const String kGithubGoldStatusRepositoryField = 'repository';
 ///
 /// This documents layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/githubGoldStatuses/
+///  /projects/flutter-dashboard/databases/cocoon/documents/githubGoldStatuses/
 ///    document: <this.slug.owner>_<this.slug.name>_<this.prNumber>
 /// ```
 final class GithubGoldStatus extends AppDocument<GithubGoldStatus> {

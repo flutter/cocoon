@@ -615,6 +615,60 @@ void main() {
     });
 
     test(
+      'getLatestFailedJobs returns the jobs whose latest attempt failed',
+      () async {
+        PresubmitJob job(
+          String jobName,
+          int attemptNumber,
+          TaskStatus status, {
+          int checkRunId = 1234,
+        }) {
+          return PresubmitJob(
+            slug: slug,
+            checkRunId: checkRunId,
+            jobName: jobName,
+            status: status,
+            attemptNumber: attemptNumber,
+            creationTime: attemptNumber * 100,
+          );
+        }
+
+        await firestoreService.writeViaTransaction(
+          documentsToWrites([
+            // Failed on its only attempt.
+            job('linux_test', 1, TaskStatus.failed),
+            // Failed twice: only the latest attempt is returned.
+            job('mac_test', 1, TaskStatus.failed),
+            job('mac_test', 2, TaskStatus.infraFailure),
+            // Failed, then succeeded: not returned.
+            job('windows_test', 1, TaskStatus.failed),
+            job('windows_test', 2, TaskStatus.succeeded),
+            // Failed jobs of another check run: not returned.
+            job('linux_test', 1, TaskStatus.failed, checkRunId: 5678),
+            job('web_test', 1, TaskStatus.failed, checkRunId: 5678),
+          ], exists: false),
+        );
+
+        final failed = await UnifiedCheckRun.getLatestFailedJobs(
+          firestoreService: firestoreService,
+          checkRunId: 1234,
+        );
+
+        expect(
+          {
+            for (final job in failed)
+              job.jobName: (job.checkRunId, job.attemptNumber, job.status),
+          },
+          {
+            'linux_test': (1234, 1, TaskStatus.failed),
+            'mac_test': (1234, 2, TaskStatus.infraFailure),
+          },
+        );
+        expect(failed, hasLength(2));
+      },
+    );
+
+    test(
       'reInitializeInProgressJob creates newJob and updates currentJob',
       () async {
         final slug = RepositorySlug('flutter', 'flutter');

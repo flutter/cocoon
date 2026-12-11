@@ -51,7 +51,7 @@ final class CiStagingId extends AppDocumentId<CiStaging> {
 ///
 /// This document layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/ciStaging/
+///  /projects/flutter-dashboard/databases/cocoon/documents/ciStaging/
 ///     document: <this.slug.owner>_<this.slug.repo>_<this.sha>_<this.stage>
 ///       total: int >= 0
 ///       remaining: int >= 0
