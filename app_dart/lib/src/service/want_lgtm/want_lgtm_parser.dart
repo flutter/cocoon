@@ -26,64 +26,122 @@ final _kGitHubLoginRegExp = RegExp(
   caseSensitive: false,
 );
 
-/// Splits directive payloads on commas and whitespace.
-final _kTokenSplitRegExp = RegExp(r'[,\s]+');
+/// Normalizes optional whitespace around `||` before splitting AND clauses.
+final _kOrOperatorWhitespaceRegExp = RegExp(r'\s*\|\|\s*');
 
-/// Extracts raw directive tokens from all `^WANT_LGTM=` lines in [body].
-({bool hasDirective, List<String> tokens}) _extractDirectives(String body) {
+/// Splits directive payloads into AND clauses on commas and whitespace.
+final _kClauseSplitRegExp = RegExp(r'[,\s]+');
+
+/// Extracts raw AND-clause tokens from all `^WANT_LGTM=` lines in [body].
+({bool hasDirective, List<String> clauses}) _extractDirectives(String body) {
   final matches = _kDirectiveLineRegExp.allMatches(
     body.replaceAll('\r\n', '\n'),
   );
   if (matches.isEmpty) {
-    return (hasDirective: false, tokens: const []);
+    return (hasDirective: false, clauses: const []);
   }
 
-  final tokens = <String>[
+  final clauses = <String>[
     for (final match in matches)
-      ...match
-          .group(1)!
-          .split(_kTokenSplitRegExp)
-          .where((token) => token.isNotEmpty),
+      for (final clause
+          in match
+              .group(1)!
+              .replaceAll(_kOrOperatorWhitespaceRegExp, '||')
+              .split(_kClauseSplitRegExp))
+        if (clause.isNotEmpty) clause,
   ];
-  return (hasDirective: true, tokens: tokens);
+  return (hasDirective: true, clauses: clauses);
 }
 
-/// Classifies tokens into `requiresAll`, `explicitLogins`, and `invalidTokens`.
-({bool requiresAll, List<String> explicitLogins, List<String> invalidTokens})
-_classifyTokens(List<String> rawTokens, String normalizedAuthor) {
+/// Validates and normalizes an OR-group clause (containing `||`).
+///
+/// Returns lowercase, `@`-stripped logins if every member is a valid GitHub
+/// login (and not `all`), or `null` if any member is empty or invalid.
+List<String>? _parseOrGroupClause(String clause) {
+  final rawMembers = clause.split('||');
+  final logins = <String>[];
+
+  for (final member in rawMembers) {
+    if (member.isEmpty) {
+      return null;
+    }
+    final candidate = member.startsWith('@') ? member.substring(1) : member;
+    final lower = candidate.toLowerCase();
+    if (lower == 'all' || !_kGitHubLoginRegExp.hasMatch(candidate)) {
+      return null;
+    }
+    logins.add(lower);
+  }
+  return logins;
+}
+
+/// Strips [normalizedAuthor], deduplicates, sorts, and inserts a group into
+/// [groupsByKey] keyed by its canonical `||`-joined representation.
+void _addExplicitGroup(
+  Map<String, List<String>> groupsByKey,
+  List<String> logins,
+  String normalizedAuthor,
+) {
+  final filtered = <String>{
+    for (final login in logins)
+      if (login != normalizedAuthor) login,
+  };
+  if (filtered.isEmpty) {
+    return;
+  }
+  final sorted = [...filtered]..sort();
+  groupsByKey[sorted.join('||')] = sorted;
+}
+
+/// Classifies raw clauses into `requiresAll`, `explicitGroups`, and `invalidTokens`.
+({
+  bool requiresAll,
+  List<List<String>> explicitGroups,
+  List<String> invalidTokens,
+})
+_classifyClauses(List<String> rawClauses, String normalizedAuthor) {
   var requiresAll = false;
-  final explicitLogins = <String>{};
+  final groupsByKey = <String, List<String>>{};
   final invalidTokens = <String>[];
 
-  for (final token in rawTokens) {
-    final candidate = token.startsWith('@') ? token.substring(1) : token;
-    if (candidate.toLowerCase() == 'all') {
+  for (final clause in rawClauses) {
+    if (clause.contains('||')) {
+      final parsed = _parseOrGroupClause(clause);
+      if (parsed == null) {
+        invalidTokens.add(clause);
+        continue;
+      }
+      _addExplicitGroup(groupsByKey, parsed, normalizedAuthor);
+      continue;
+    }
+
+    final candidate = clause.startsWith('@') ? clause.substring(1) : clause;
+    final lower = candidate.toLowerCase();
+    if (lower == 'all') {
       requiresAll = true;
       continue;
     }
 
     if (!_kGitHubLoginRegExp.hasMatch(candidate)) {
-      invalidTokens.add(token);
+      invalidTokens.add(clause);
       continue;
     }
 
-    final login = candidate.toLowerCase();
-    if (login != normalizedAuthor) {
-      explicitLogins.add(login);
-    }
+    _addExplicitGroup(groupsByKey, [lower], normalizedAuthor);
   }
 
+  final sortedKeys = [...groupsByKey.keys]..sort();
   return (
     requiresAll: requiresAll,
-    explicitLogins: explicitLogins.toList()..sort(),
+    explicitGroups: [for (final key in sortedKeys) groupsByKey[key]!],
     invalidTokens: invalidTokens,
   );
 }
 
 /// Parses a PR [body] to extract and validate any `WANT_LGTM=` directives.
 ///
-/// Only directives starting at column 0 of a line are matched. The [authorLogin]
-/// is excluded from the parsed explicit logins.
+/// Only directives starting at column 0 of a line are matched. Clauses are
+/// validated before [authorLogin] is stripped from explicit groups.
 ParsedWantLgtmDirective parseWantLgtmDirective(
   String? body, {
   required String authorLogin,
@@ -92,13 +150,13 @@ ParsedWantLgtmDirective parseWantLgtmDirective(
     return const NoWantLgtmDirective();
   }
 
-  final (:hasDirective, :tokens) = _extractDirectives(body);
+  final (:hasDirective, :clauses) = _extractDirectives(body);
   if (!hasDirective) {
     return const NoWantLgtmDirective();
   }
 
-  final (:requiresAll, :explicitLogins, :invalidTokens) = _classifyTokens(
-    tokens,
+  final (:requiresAll, :explicitGroups, :invalidTokens) = _classifyClauses(
+    clauses,
     authorLogin.trim().toLowerCase(),
   );
 
@@ -106,12 +164,12 @@ ParsedWantLgtmDirective parseWantLgtmDirective(
     return InvalidWantLgtmDirective(invalidTokens: invalidTokens);
   }
 
-  if (!requiresAll && explicitLogins.isEmpty) {
+  if (!requiresAll && explicitGroups.isEmpty) {
     return const NoWantLgtmDirective();
   }
 
   return ValidWantLgtmDirective(
     requiresAll: requiresAll,
-    explicitLogins: explicitLogins,
+    explicitGroups: explicitGroups,
   );
 }
