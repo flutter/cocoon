@@ -320,6 +320,9 @@ class LuciBuildService {
       // Dual-write the legacy `Dashboard Checks` key pointing to the same
       // check-run ID so older app_dart instances during a rolling deploy or
       // rollback can still resolve the PR in `PrCheckRuns`.
+      // TODO(ievdokdm): Remove once this change has been deployed long enough
+      // that rollback to a binary without Merge Queue Guard lookup support is
+      // no longer needed (https://github.com/flutter/flutter/issues/198081).
       if (guardCheckRun.name == Config.kMergeQueueLockName) {
         checkRuns.add(
           CheckRun.fromJson({
@@ -462,10 +465,11 @@ class LuciBuildService {
           ),
         );
         final guard = PresubmitGuard.fromDocument(presubmitGuardDoc);
-        final checkRun = guard.checkRun;
 
         if (guard.status == GuardStatus.inProgress) {
           log.info('Re-creating Presubmit check run for Guard $guard');
+          final detailsUrl =
+              'https://flutter-dashboard.appspot.com/#/presubmit?repo=${slug.name}&sha=${guard.commitSha}';
           await _githubChecksUtil.createCheckRun(
             _config,
             slug,
@@ -476,7 +480,7 @@ class LuciBuildService {
               summary: GithubChecksService.kPresubmitCheckDescription,
             ),
             status: CheckRunStatus.inProgress,
-            detailsUrl: checkRun.detailsUrl,
+            detailsUrl: detailsUrl,
           );
         }
       } catch (e, s) {

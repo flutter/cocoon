@@ -762,7 +762,8 @@ void main() {
               summary: GithubChecksService.kPresubmitCheckDescription,
             ),
             status: CheckRunStatus.inProgress,
-            detailsUrl: checkRunGuard.detailsUrl,
+            detailsUrl:
+                'https://flutter-dashboard.appspot.com/#/presubmit?repo=flutter&sha=headsha123',
           ),
         ).called(1);
       },
@@ -858,7 +859,8 @@ void main() {
               summary: GithubChecksService.kPresubmitCheckDescription,
             ),
             status: CheckRunStatus.inProgress,
-            detailsUrl: dashboardChecks.detailsUrl,
+            detailsUrl:
+                'https://flutter-dashboard.appspot.com/#/presubmit?repo=flutter&sha=headsha123',
           ),
         ).called(1);
       },
