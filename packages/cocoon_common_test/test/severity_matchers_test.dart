@@ -13,11 +13,11 @@ void main() {
     });
 
     test('matches a greater', () {
-      expect(Severity.warning, atLeastSeverity(Severity.error));
+      expect(Severity.error, atLeastSeverity(Severity.warning));
     });
 
     test('does not match a lesser', () {
-      expect(Severity.warning, isNot(atLeastSeverity(Severity.info)));
+      expect(Severity.info, isNot(atLeastSeverity(Severity.warning)));
     });
 
     test('describes a failure', () {
@@ -35,11 +35,11 @@ void main() {
     });
 
     test('does not match a greater', () {
-      expect(Severity.warning, isNot(atMostSeverity(Severity.error)));
+      expect(Severity.error, isNot(atMostSeverity(Severity.warning)));
     });
 
     test('matches a lesser', () {
-      expect(Severity.warning, atMostSeverity(Severity.info));
+      expect(Severity.info, atMostSeverity(Severity.warning));
     });
 
     test('describes a failure', () {

@@ -70,7 +70,7 @@ abstract base mixin class LogSink {
     log(message, severity: Severity.debug, error: error, trace: trace);
   }
 
-  /// A shortcut for calling [log] with [Severity.debug].
+  /// A shortcut for calling [logJson] with [Severity.debug].
   @nonVirtual
   void debugJson(Object? message, [Object? error, StackTrace? trace]) {
     logJson(message, severity: Severity.debug, error: error, trace: trace);
@@ -82,7 +82,7 @@ abstract base mixin class LogSink {
     log(message, severity: Severity.info, error: error, trace: trace);
   }
 
-  /// A shortcut for calling [log] with (an explicit) [Severity.info].
+  /// A shortcut for calling [logJson] with (an explicit) [Severity.info].
   @nonVirtual
   void infoJson(Object? message, [Object? error, StackTrace? trace]) {
     logJson(message, severity: Severity.info, error: error, trace: trace);
@@ -94,7 +94,7 @@ abstract base mixin class LogSink {
     log(message, severity: Severity.notice, error: error, trace: trace);
   }
 
-  /// A shortcut for calling [log] with (an explicit) [Severity.info].
+  /// A shortcut for calling [logJson] with [Severity.notice].
   @nonVirtual
   void noticeJson(Object? message, [Object? error, StackTrace? trace]) {
     logJson(message, severity: Severity.notice, error: error, trace: trace);
@@ -106,7 +106,7 @@ abstract base mixin class LogSink {
     log(message, severity: Severity.warning, error: error, trace: trace);
   }
 
-  /// A shortcut for calling [log] with [Severity.warning].
+  /// A shortcut for calling [logJson] with [Severity.warning].
   @nonVirtual
   void warnJson(Object? message, [Object? error, StackTrace? trace]) {
     logJson(message, severity: Severity.warning, error: error, trace: trace);
@@ -118,7 +118,7 @@ abstract base mixin class LogSink {
     log(message, severity: Severity.error, error: error, trace: trace);
   }
 
-  /// A shortcut for calling [log] with [Severity.error].
+  /// A shortcut for calling [logJson] with [Severity.error].
   @nonVirtual
   void errorJson(Object? message, [Object? error, StackTrace? trace]) {
     logJson(message, severity: Severity.error, error: error, trace: trace);

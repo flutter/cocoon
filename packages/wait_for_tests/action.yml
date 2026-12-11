@@ -6,7 +6,7 @@ inputs:
     description: 'The commit SHA to poll'
     required: true
   repo:
-    description: 'The repository slug (e.g., flutter or packages)'
+    description: 'The repository slug (e.g., flutter/flutter or flutter/packages)'
     required: true
   required-tests:
     description: 'Comma or newline-separated list of tests to wait for (optional, if omitted waits for all scheduled tests)'
