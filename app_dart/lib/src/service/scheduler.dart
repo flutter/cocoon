@@ -325,6 +325,11 @@ class Scheduler {
       detailsUrl:
           'https://flutter-dashboard.appspot.com/#/presubmit?repo=${slug.name}&sha=$sha',
       isMergeQueue: false,
+      omitDashboardChecks:
+          pullRequest.user?.login != null &&
+          _config.flags.isOmitDashboardChecksEnabledForUser(
+            pullRequest.user!.login!,
+          ),
     );
     final dashboardChecks = lockResult.dashboardChecks;
     final mergeQueueGuard = lockResult.mergeQueueGuard;
@@ -469,10 +474,10 @@ class Scheduler {
     // there are situations (see code above) when it needs to be unlocked
     // immediately.
     if (unlockMergeGroup) {
-      await _githubChecksService.unlockCheckRun(slug, sha, dashboardChecks);
-      if (mergeQueueGuard != null) {
-        await _githubChecksService.unlockCheckRun(slug, sha, mergeQueueGuard);
+      if (dashboardChecks != null) {
+        await _githubChecksService.unlockCheckRun(slug, sha, dashboardChecks);
       }
+      await _githubChecksService.unlockCheckRun(slug, sha, mergeQueueGuard);
       if (presubmit != null) {
         await _githubChecksService.unlockCheckRun(slug, sha, presubmit);
       }
@@ -599,9 +604,10 @@ class Scheduler {
       slug,
       headSha,
       isMergeQueue: true,
+      omitDashboardChecks: _config.flags.omitDashboardChecks.useForAll,
     );
     final dashboardChecks = lockResult.dashboardChecks;
-    final mergeQueueGuard = lockResult.mergeQueueGuard!;
+    final mergeQueueGuard = lockResult.mergeQueueGuard;
 
     // If the repo is not fusion, it doesn't run anything in the MQ, so just
     // close the merge group guard.
@@ -840,6 +846,7 @@ $s
     String headSha, {
     String? detailsUrl,
     required bool isMergeQueue,
+    required bool omitDashboardChecks,
   }) async {
     final mergeQueueGuard = await _githubChecksService.githubChecksUtil
         .createCheckRun(
@@ -851,32 +858,39 @@ $s
             title: Config.kMergeQueueLockName,
             summary: GithubChecksService.kMergeQueueLockDescription,
           ),
-        );
-    // TODO(ievdokdm): Remove dashboard check for merge groups.
-    final dashboardChecks = await _githubChecksService.githubChecksUtil
-        .createCheckRun(
-          _config,
-          slug,
-          headSha,
-          Config.kDashboardCheckName,
-          output: const CheckRunOutput(
-            title: Config.kDashboardCheckName,
-            summary: GithubChecksService.kDashboardChecksDescription,
-          ),
-          detailsUrl: isMergeQueue ? null : detailsUrl,
+          detailsUrl: (!isMergeQueue && omitDashboardChecks)
+              ? detailsUrl
+              : null,
         );
 
+    CheckRun? dashboardChecks;
+    if (!omitDashboardChecks) {
+      dashboardChecks = await _githubChecksService.githubChecksUtil
+          .createCheckRun(
+            _config,
+            slug,
+            headSha,
+            Config.kDashboardCheckName,
+            output: const CheckRunOutput(
+              title: Config.kDashboardCheckName,
+              summary: GithubChecksService.kDashboardChecksDescription,
+            ),
+            detailsUrl: isMergeQueue ? null : detailsUrl,
+          );
+      if (isMergeQueue) {
+        // Skip Dashboard Checks
+        await _githubChecksService.githubChecksUtil.updateCheckRun(
+          _config,
+          slug,
+          dashboardChecks,
+          status: CheckRunStatus.completed,
+          conclusion: CheckRunConclusion.success,
+        );
+      }
+    }
+
     CheckRun? presubmit;
-    if (isMergeQueue) {
-      // Skip Dashboard Checks
-      await _githubChecksService.githubChecksUtil.updateCheckRun(
-        _config,
-        slug,
-        dashboardChecks,
-        status: CheckRunStatus.completed,
-        conclusion: CheckRunConclusion.success,
-      );
-    } else {
+    if (!isMergeQueue) {
       presubmit = await _githubChecksService.githubChecksUtil.createCheckRun(
         _config,
         slug,
@@ -890,6 +904,7 @@ $s
         detailsUrl: detailsUrl,
       );
     }
+
     return CheckRunLockResult(
       dashboardChecks: dashboardChecks,
       mergeQueueGuard: mergeQueueGuard,
@@ -1635,13 +1650,13 @@ enum _TaskCommitScheduling {
 }
 
 class CheckRunLockResult {
-  final CheckRun dashboardChecks;
-  final CheckRun? mergeQueueGuard;
+  final CheckRun? dashboardChecks;
+  final CheckRun mergeQueueGuard;
   final CheckRun? presubmit;
 
   const CheckRunLockResult({
-    required this.dashboardChecks,
-    this.mergeQueueGuard,
+    this.dashboardChecks,
+    required this.mergeQueueGuard,
     this.presubmit,
   });
 }
