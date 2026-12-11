@@ -23,12 +23,6 @@ import 'package:yaml/yaml.dart';
 import '../src/request_handling/api_request_handler_tester.dart';
 import 'check_flaky_builders_test_data.dart';
 
-const String kThreshold = '0.02';
-const String kCurrentMasterSHA = 'b6156fc8d1c6e992fe4ea0b9128f9aef10443bdb';
-const String kCurrentUserName = 'Name';
-const String kCurrentUserLogin = 'login';
-const String kCurrentUserEmail = 'login@email.com';
-
 void main() {
   useTestLoggerPerTest();
 
@@ -43,8 +37,6 @@ void main() {
     late MockGitHub mockGitHubClient;
     late MockRepositoriesService mockRepositoriesService;
     late MockIssuesService mockIssuesService;
-    late MockGitService mockGitService;
-    late MockUsersService mockUsersService;
 
     late FakeFirestoreService firestore;
     late CacheService cache;
@@ -52,11 +44,7 @@ void main() {
     late TestSuppression suppression;
 
     setUp(() {
-      request = FakeHttpRequest(
-        queryParametersValue: <String, dynamic>{
-          FileFlakyIssueAndPR.kThresholdKey: kThreshold,
-        },
-      );
+      request = FakeHttpRequest();
 
       clientContext = FakeClientContext();
       auth = FakeDashboardAuthentication(clientContext: clientContext);
@@ -64,8 +52,6 @@ void main() {
       mockGitHubClient = MockGitHub();
       mockRepositoriesService = MockRepositoriesService();
       mockIssuesService = MockIssuesService();
-      mockGitService = MockGitService();
-      mockUsersService = MockUsersService();
 
       firestore = FakeFirestoreService();
       cache = CacheService.inMemory();
@@ -90,44 +76,8 @@ void main() {
           ),
         );
       });
-      // when gets the content of TESTOWNERS
-      when(
-        // ignore: discarded_futures
-        mockRepositoriesService.getContents(captureAny, kTestOwnerPath),
-      ).thenAnswer((Invocation invocation) {
-        return Future<RepositoryContents>.value(
-          RepositoryContents(
-            file: GitHubFile(content: gitHubEncode(testOwnersContent)),
-          ),
-        );
-      });
-      // when gets the current head of master branch
-      // ignore: discarded_futures
-      when(mockGitService.getReference(captureAny, kMasterRefs)).thenAnswer((
-        Invocation invocation,
-      ) {
-        return Future<GitReference>.value(
-          GitReference(
-            ref: 'refs/$kMasterRefs',
-            object: GitObject('', kCurrentMasterSHA, ''),
-          ),
-        );
-      });
-      // when gets the current user.
-      // ignore: discarded_futures
-      when(mockUsersService.getCurrentUser()).thenAnswer((
-        Invocation invocation,
-      ) {
-        final result = CurrentUser();
-        result.email = kCurrentUserEmail;
-        result.name = kCurrentUserName;
-        result.login = kCurrentUserLogin;
-        return Future<CurrentUser>.value(result);
-      });
       when(mockGitHubClient.repositories).thenReturn(mockRepositoriesService);
       when(mockGitHubClient.issues).thenReturn(mockIssuesService);
-      when(mockGitHubClient.git).thenReturn(mockGitService);
-      when(mockGitHubClient.users).thenReturn(mockUsersService);
       config = FakeConfig(githubService: GithubService(mockGitHubClient));
       tester = ApiRequestHandlerTester(request: request);
 
@@ -428,6 +378,69 @@ void main() {
 
       config.minimumPassingTestsToDeflake =
           semanticsIntegrationTestRecordsFailed.length;
+      final result =
+          await utf8.decoder
+                  .bind((await tester.get(handler)).body as Stream<List<int>>)
+                  .transform(json.decoder)
+                  .single
+              as Map<String, dynamic>;
+
+      // Verify firestore remains suppressed
+      expect(
+        firestore,
+        existsInStorage(SuppressedTest.metadata, [
+          isSuppressedTest
+              .hasTestName('Mac_android android_semantics_integration_test')
+              .hasIsSuppressed(isTrue),
+        ]),
+      );
+
+      expect(result['Status'], 'success');
+    });
+
+    test('Do not unsuppress if the records have flaky runs', () async {
+      // When queries flaky data from BigQuery.
+      when(
+        mockBigQueryService.listRecentBuildRecordsForBuilder(
+          kBigQueryProjectId,
+          builder: captureAnyNamed('builder'),
+          limit: captureAnyNamed('limit'),
+        ),
+      ).thenAnswer((Invocation invocation) {
+        return Future<List<BuilderRecord>>.value(
+          semanticsIntegrationTestRecordsFlaky,
+        );
+      });
+
+      // Seed Firestore with a suppressed test
+      final suppressedTest =
+          SuppressedTest(
+              name: 'Mac_android android_semantics_integration_test',
+              repository: 'flutter/flutter',
+              issueLink: existingIssueURL,
+              isSuppressed: true,
+              createTimestamp: fakeNow,
+            )
+            ..name = firestore.resolveDocumentName(
+              SuppressedTest.kCollectionId,
+              'doc1',
+            );
+      firestore.putDocument(suppressedTest);
+
+      // When get issue
+      when(mockIssuesService.get(captureAny, captureAny)).thenAnswer((_) {
+        return Future<Issue>.value(
+          Issue(
+            number: existingIssueNumber,
+            state: 'CLOSED',
+            htmlUrl: existingIssueURL,
+            closedAt: fakeNow.subtract(const Duration(days: 50)),
+          ),
+        );
+      });
+
+      config.minimumPassingTestsToDeflake =
+          semanticsIntegrationTestRecordsFlaky.length;
       final result =
           await utf8.decoder
                   .bind((await tester.get(handler)).body as Stream<List<int>>)

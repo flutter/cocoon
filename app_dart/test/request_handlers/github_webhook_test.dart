@@ -61,7 +61,7 @@ void main() {
     request.headers.set('X-GitHub-Event', 'pull_request');
     request.headers.set('X-Hub-Signature', 'bar');
     request.body = 'Hello, World!';
-    expect(tester.post(webhook), throwsA(isA<Forbidden>()));
+    await expectLater(tester.post(webhook), throwsA(isA<Forbidden>()));
     expect(pubsub.messages, isEmpty);
   });
 

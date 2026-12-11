@@ -31,7 +31,7 @@ void main() {
     handler = GetSuppressedTests(config: config, firestore: firestore);
   });
 
-  test('throws MethodNotAllowed if feature flag is disabled', () async {
+  test('returns empty list if feature flag is disabled', () async {
     config = FakeConfig(
       dynamicConfig: DynamicConfig(dynamicTestSuppression: false),
     );

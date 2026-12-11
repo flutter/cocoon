@@ -35,7 +35,7 @@ void main() {
   late SubscriptionTester tester;
   late MockRepositoriesService mockRepositoriesService;
   late MockGithubChecksService mockGithubChecksService;
-  late MockLuciBuildService mockLuciBuildService;
+  late FakeLuciBuildService luciBuildService;
   late FakeCiYamlFetcher ciYamlFetcher;
   late MockPresubmitBuildCompletionService mockPresubmitBuildCompletionService;
   late FakeFirestoreService firestore;
@@ -47,7 +47,6 @@ void main() {
     pubSub = FakePubSub();
 
     config = FakeConfig();
-    mockLuciBuildService = MockLuciBuildService();
     mockGithubChecksService = MockGithubChecksService();
     mockPresubmitBuildCompletionService = MockPresubmitBuildCompletionService();
 
@@ -56,14 +55,15 @@ void main() {
     );
 
     buildBucketClient = FakeBuildBucketClient();
+    luciBuildService = FakeLuciBuildService(
+      config: config,
+      firestore: firestore,
+      buildBucketClient: buildBucketClient,
+    );
     handler = PresubmitLuciSubscription(
       cache: CacheService.inMemory(),
       config: config,
-      luciBuildService: FakeLuciBuildService(
-        config: config,
-        firestore: firestore,
-        buildBucketClient: buildBucketClient,
-      ),
+      luciBuildService: luciBuildService,
       githubChecksService: mockGithubChecksService,
       authProvider: FakeDashboardAuthentication(),
       presubmitBuildCompletionService: mockPresubmitBuildCompletionService,
@@ -184,9 +184,6 @@ void main() {
         rescheduled: true,
       ),
     ).thenAnswer((_) async => true);
-    when(
-      mockLuciBuildService.getBuildById(any, buildMask: anyNamed('buildMask')),
-    ).thenAnswer((_) async => bbv2.Build(summaryMarkdown: 'test summary'));
 
     tester.message = createPushMessage(
       Int64(1),
@@ -205,45 +202,10 @@ void main() {
       extraTags: [InMergeQueueBuildTag().toStringPair()],
     );
 
-    when(
-      mockLuciBuildService.reschedulePresubmitBuild(
-        build: anyNamed('build'),
-        builderName: anyNamed('builderName'),
-        nextAttempt: anyNamed('nextAttempt'),
-        userData: anyNamed('userData'),
-      ),
-    ).thenAnswer(
-      (_) async => bbv2.Build(
-        id: Int64(8905920700440101120),
-        builder: bbv2.BuilderID(
-          bucket: 'luci.flutter.prod',
-          project: 'flutter',
-          builder: 'Linux B',
-        ),
-      ),
-    );
-
-    /// Create a handler using the mock LuciBuildService instead of the fake.
-    final luciHandler = PresubmitLuciSubscription(
-      cache: CacheService.inMemory(),
-      config: config,
-      luciBuildService: mockLuciBuildService,
-      githubChecksService: mockGithubChecksService,
-      authProvider: FakeDashboardAuthentication(),
-      presubmitBuildCompletionService: mockPresubmitBuildCompletionService,
-      ciYamlFetcher: ciYamlFetcher,
-      firestore: firestore,
-    );
-
-    await tester.post(luciHandler);
-    verify(
-      mockLuciBuildService.reschedulePresubmitBuild(
-        build: anyNamed('build'),
-        builderName: 'Linux A',
-        nextAttempt: 2,
-        userData: anyNamed('userData'),
-      ),
-    ).called(1);
+    await tester.post(handler);
+    final rescheduled = luciBuildService.rescheduledPresubmitBuilds.single;
+    expect(rescheduled.builderName, 'Linux A');
+    expect(rescheduled.nextAttempt, 2);
     verify(
       mockGithubChecksService.updateCheckStatus(
         build: anyNamed('build'),
@@ -294,21 +256,8 @@ void main() {
         userData: userData,
       );
 
-      final buildsPubSub = createBuild(
-        Int64(1),
-        status: bbv2.Status.FAILURE,
-        builder: 'Linux C',
-      );
-
       await tester.post(handler);
-      verifyNever(
-        mockLuciBuildService.reschedulePresubmitBuild(
-          build: buildsPubSub.build,
-          builderName: 'Linux C',
-          userData: userData,
-          nextAttempt: 1,
-        ),
-      );
+      expect(luciBuildService.rescheduledPresubmitBuilds, isEmpty);
       verify(
         mockGithubChecksService.updateCheckStatus(
           build: anyNamed('build'),
@@ -328,6 +277,7 @@ void main() {
   test(
     'In merge queue, build not rescheduled if ci.yaml fails validation.',
     () async {
+      ciYamlFetcher.failCiYamlValidation = true;
       when(
         mockGithubChecksService.updateCheckStatus(
           build: anyNamed('build'),
@@ -357,26 +307,13 @@ void main() {
       tester.message = createPushMessage(
         Int64(1),
         status: bbv2.Status.FAILURE,
-        builder: 'Linux C',
+        builder: 'Linux A',
         extraTags: [InMergeQueueBuildTag().toStringPair()],
         userData: userData,
       );
 
-      final buildsPubSub = createBuild(
-        Int64(1),
-        status: bbv2.Status.FAILURE,
-        builder: 'Linux C',
-      );
-
       await tester.post(handler);
-      verifyNever(
-        mockLuciBuildService.reschedulePresubmitBuild(
-          build: buildsPubSub.build,
-          builderName: 'Linux C',
-          userData: userData,
-          nextAttempt: 1,
-        ),
-      );
+      expect(luciBuildService.rescheduledPresubmitBuilds, isEmpty);
       verify(
         mockGithubChecksService.updateCheckStatus(
           build: anyNamed('build'),
@@ -431,9 +368,6 @@ void main() {
         rescheduled: anyNamed('rescheduled'),
       ),
     ).thenAnswer((_) async => true);
-    when(
-      mockLuciBuildService.getBuildById(any, buildMask: anyNamed('buildMask')),
-    ).thenAnswer((_) async => bbv2.Build(summaryMarkdown: 'test summary'));
 
     tester.message = createPushMessage(
       Int64(1),
@@ -451,48 +385,9 @@ void main() {
       ),
     );
 
-    when(
-      mockLuciBuildService.reschedulePresubmitBuild(
-        build: captureAnyNamed('build'),
-        builderName: anyNamed('builderName'),
-        nextAttempt: anyNamed('nextAttempt'),
-        userData: anyNamed('userData'),
-      ),
-    ).thenAnswer((_) async {
-      return bbv2.Build(
-        id: Int64(8905920700440101120),
-        builder: bbv2.BuilderID(
-          bucket: 'luci.flutter.prod',
-          project: 'flutter',
-          builder: 'Linux Coverage',
-        ),
-      );
-    });
+    await tester.post(handler);
 
-    /// Create a handler using the mock LuciBuildService instead of the fake.
-    final luciHandler = PresubmitLuciSubscription(
-      cache: CacheService.inMemory(),
-      config: config,
-      luciBuildService: mockLuciBuildService,
-      githubChecksService: mockGithubChecksService,
-      authProvider: FakeDashboardAuthentication(),
-      presubmitBuildCompletionService: mockPresubmitBuildCompletionService,
-      ciYamlFetcher: ciYamlFetcher,
-      firestore: firestore,
-    );
-
-    await tester.post(luciHandler);
-
-    final build =
-        verify(
-              mockLuciBuildService.reschedulePresubmitBuild(
-                build: captureAnyNamed('build'),
-                builderName: anyNamed('builderName'),
-                nextAttempt: anyNamed('nextAttempt'),
-                userData: anyNamed('userData'),
-              ),
-            ).captured[0]
-            as bbv2.Build;
+    final build = luciBuildService.rescheduledPresubmitBuilds.single.build;
 
     // Check that the build.input.properties extracted from build_large_fields
     // contains the git_ref property encoded in the test data.

@@ -226,7 +226,7 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/171186.
-  test('reports statuses with input branch', () async {
+  test('single failed attempt is not reported as flaky', () async {
     buildStatusService = FakeBuildStatusService(
       commitTasksStatuses: [
         CommitTasksStatus(generateFirestoreCommit(1, sha: commit1.sha), [
