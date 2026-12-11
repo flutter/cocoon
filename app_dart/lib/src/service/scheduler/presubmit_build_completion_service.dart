@@ -143,10 +143,14 @@ class PresubmitBuildCompletionService {
           details: stagingConclusion.details,
         );
       } else if (stagingConclusion.failedCountChanged) {
-        final guard = GithubChecksService.checkRunFromString(
-          stagingConclusion.dashboardChecks!,
-        );
-        final checkSuiteId = check.checkSuiteId ?? guard.checkSuiteId;
+        final dashboardChecks = stagingConclusion.dashboardChecks;
+        final checkSuiteId =
+            check.checkSuiteId ??
+            (dashboardChecks != null
+                ? GithubChecksService.checkRunFromString(
+                    dashboardChecks,
+                  ).checkSuiteId
+                : null);
         if (checkSuiteId == null) {
           log.warn(
             '$logCrumb: Missing checkSuiteId for ${Config.kPresubmitCheckName} check run',
