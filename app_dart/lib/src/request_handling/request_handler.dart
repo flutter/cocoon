@@ -58,11 +58,18 @@ abstract base class RequestHandler {
       if (onError != null) {
         await onError(error);
       }
-      return Response.json({
-        'error': error.message,
-      }, statusCode: error.statusCode);
+      return Response.json(
+        createErrorBody(error.message),
+        statusCode: error.statusCode,
+      );
     }
   }
+
+  /// Creates the JSON response body for an [HttpStatusException].
+  @protected
+  Map<String, Object?> createErrorBody(String message) => <String, Object?>{
+    'error': message,
+  };
 
   /// Responds (using [response]).
   ///
