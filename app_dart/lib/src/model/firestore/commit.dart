@@ -22,7 +22,7 @@ import 'base.dart';
 ///
 /// This documents layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/commits/
+///  /projects/flutter-dashboard/databases/cocoon/documents/commits/
 ///    document: <this.sha>
 /// ```
 final class Commit extends AppDocument<Commit> {

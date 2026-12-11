@@ -36,7 +36,7 @@ final class GithubWebhookMessage extends AppDocument<GithubWebhookMessage> {
     );
   }
 
-  /// Create [GithubWebhookMessage] from a GithubBuildStatus Document.
+  /// Create [GithubWebhookMessage] from a GithubWebhookMessage Document.
   GithubWebhookMessage.fromDocument(super.document);
 
   static const _fieldTimestamp = 'timestamp';
