@@ -328,13 +328,6 @@ class FakeGithubService implements GithubService {
     return commentExistsMock;
   }
 
-  User userByAccountIdMock = User();
-
-  @override
-  Future<User> getUserByAccountId(String accountId) async {
-    return userByAccountIdMock;
-  }
-
   bool hasUserWritePermissionsMock = false;
 
   @override

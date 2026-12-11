@@ -19,8 +19,8 @@ import 'exceptions.dart';
 /// systems can access the endpoints.
 ///
 /// If the request has [HttpHeaders.authorizationHeader], the token
-/// will be authenticated as a LUCI bot. This token is validated against
-/// Google Auth APIs.
+/// will be authenticated as one of [Config.allowedPubsubServiceAccounts].
+/// This token is validated against Google Auth APIs.
 ///
 /// If there is no token, or it cannot be authenticated, [Unauthenticated] is thrown.
 @immutable
@@ -51,8 +51,8 @@ class PubsubAuthenticationProvider implements AuthenticationProvider {
   /// Authenticates the specified [request] and returns the associated
   /// [AuthenticatedContext].
   ///
-  /// See the class documentation on [AuthenticationProvider] for a discussion
-  /// of the different types of authentication that are accepted.
+  /// See the class documentation on [PubsubAuthenticationProvider] for a
+  /// discussion of the different types of authentication that are accepted.
   ///
   /// This will throw an [Unauthenticated] exception if the request is
   /// unauthenticated.
@@ -72,7 +72,9 @@ class PubsubAuthenticationProvider implements AuthenticationProvider {
     required ClientContext clientContext,
   }) async {
     if (idToken == null || !idToken.startsWith(kBearerTokenPrefix)) {
-      throw const Unauthenticated('${HttpHeaders.authorizationHeader} is null');
+      throw const Unauthenticated(
+        '${HttpHeaders.authorizationHeader} is missing or not a Bearer token',
+      );
     }
     final client = httpClientProvider();
     final oauth2api = Oauth2Api(client);

@@ -193,7 +193,7 @@ class _TestDetailsPopoverState extends State<TestDetailsPopover> {
                       if (value == null || value.isEmpty) {
                         return 'Please enter an issue link';
                       }
-                      if (!Uri.tryParse(value)!.hasAbsolutePath) {
+                      if (Uri.tryParse(value)?.hasAbsolutePath != true) {
                         return 'Please enter a valid URL';
                       }
                       return null;

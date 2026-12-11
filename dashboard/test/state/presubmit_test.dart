@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:cocoon_common/guard_status.dart';
 import 'package:cocoon_common/rpc_model.dart';
 import 'package:cocoon_common/task_status.dart';
@@ -154,7 +156,7 @@ void main() {
   );
 
   test(
-    'PresubmitState fetchCheckDetails updates checks and notifies listeners',
+    'PresubmitState fetchJobDetails updates jobs and notifies listeners',
     () async {
       final checks = [
         PresubmitJobResponse(
@@ -260,6 +262,55 @@ void main() {
     },
   );
 
+  test(
+    'PresubmitState fetchIfNeeded does not refetch available shas if pr is unchanged',
+    () async {
+      presubmitState.pr = '123';
+      presubmitState.sha = 'sha1';
+      await presubmitState.fetchIfNeeded();
+      clearInteractions(mockCocoonService);
+
+      await presubmitState.fetchIfNeeded();
+
+      verifyNever(
+        mockCocoonService.fetchPresubmitGuardSummaries(
+          repo: anyNamed('repo'),
+          pr: anyNamed('pr'),
+        ),
+      );
+    },
+  );
+
+  test(
+    'PresubmitState fetchIfNeeded fetches available shas for pr learned from guard status',
+    () async {
+      const guardResponse = PresubmitGuardResponse(
+        prNum: 123,
+        author: 'dash',
+        guardStatus: GuardStatus.succeeded,
+        checkRunId: 456,
+        stages: [],
+      );
+      when(
+        mockCocoonService.fetchPresubmitGuard(sha: 'sha1', repo: 'flutter'),
+      ).thenAnswer(
+        (_) async =>
+            const CocoonResponse<PresubmitGuardResponse>.data(guardResponse),
+      );
+
+      presubmitState.sha = 'sha1';
+      await presubmitState.fetchIfNeeded();
+
+      expect(presubmitState.pr, '123');
+      verify(
+        mockCocoonService.fetchPresubmitGuardSummaries(
+          pr: '123',
+          repo: 'flutter',
+        ),
+      ).called(1);
+    },
+  );
+
   test('PresubmitState refresh timer management', () async {
     presubmitState.addListener(() {}); // Trigger timer start
     expect(presubmitState.refreshTimer, isNotNull);
@@ -288,7 +339,6 @@ void main() {
         authService: mockAuthService,
       );
       localPresubmitState.syncUpdate({'pr': '123'});
-      // Wait for constructor fetch
       await Future<void>.delayed(Duration.zero);
       clearInteractions(mockCocoonService);
 
@@ -296,9 +346,9 @@ void main() {
       when(mockAuthService.isAuthenticated).thenReturn(true);
       localPresubmitState.onAuthChanged();
 
-      // onAuthChanged triggers _fetchRefreshUpdate -> fetchIfNeeded -> fetchAvailableShas
+      // onAuthChanged triggers _fetchRefreshUpdate -> fetchAvailableShas
       // which is async. We just need to wait for it to complete.
-      await localPresubmitState.fetchAvailableShas();
+      await Future<void>.delayed(Duration.zero);
 
       verify(
         mockCocoonService.fetchPresubmitGuardSummaries(
@@ -310,7 +360,7 @@ void main() {
   );
 
   test(
-    'PresubmitState refreshes on auth change when becoming unauthenticated',
+    'PresubmitState does not refresh on auth change when becoming unauthenticated',
     () async {
       when(mockAuthService.isAuthenticated).thenReturn(true);
       final localPresubmitState = PresubmitState(
@@ -337,6 +387,7 @@ void main() {
   );
 
   test('rerunFailedJob triggers API and updates loading state', () async {
+    final rerunCompleter = Completer<CocoonResponse<void>>();
     when(
       mockCocoonService.rerunFailedJob(
         idToken: anyNamed('idToken'),
@@ -344,12 +395,21 @@ void main() {
         pr: anyNamed('pr'),
         jobName: anyNamed('jobName'),
       ),
-    ).thenAnswer((_) async => const CocoonResponse<void>.data(null));
+    ).thenAnswer((_) => rerunCompleter.future);
 
     presubmitState.pr = '123';
-    final error = await presubmitState.rerunFailedJob('check1');
+
+    // Start re-running
+    final rerunFuture = presubmitState.rerunFailedJob('check1');
+    await Future<void>.delayed(Duration.zero);
+    expect(presubmitState.isLoading, isTrue);
+
+    // Finish re-running
+    rerunCompleter.complete(const CocoonResponse<void>.data(null));
+    final error = await rerunFuture;
 
     expect(error, isNull);
+    expect(presubmitState.isLoading, isFalse);
     verify(
       mockCocoonService.rerunFailedJob(
         idToken: anyNamed('idToken'),
@@ -361,18 +421,28 @@ void main() {
   });
 
   test('rerunAllFailedJobs triggers API and updates loading state', () async {
+    final rerunCompleter = Completer<CocoonResponse<void>>();
     when(
       mockCocoonService.rerunAllFailedJobs(
         idToken: anyNamed('idToken'),
         repo: anyNamed('repo'),
         pr: anyNamed('pr'),
       ),
-    ).thenAnswer((_) async => const CocoonResponse<void>.data(null));
+    ).thenAnswer((_) => rerunCompleter.future);
 
     presubmitState.pr = '123';
-    final error = await presubmitState.rerunAllFailedJobs();
+
+    // Start re-running
+    final rerunFuture = presubmitState.rerunAllFailedJobs();
+    await Future<void>.delayed(Duration.zero);
+    expect(presubmitState.isRerunningAll, isTrue);
+
+    // Finish re-running
+    rerunCompleter.complete(const CocoonResponse<void>.data(null));
+    final error = await rerunFuture;
 
     expect(error, isNull);
+    expect(presubmitState.isRerunningAll, isFalse);
     verify(
       mockCocoonService.rerunAllFailedJobs(
         idToken: anyNamed('idToken'),
@@ -382,7 +452,7 @@ void main() {
     ).called(1);
   });
   test(
-    'syncUpdate with null sha resets _lastFetchedPr to force re-fetch when pr is the same',
+    'update with null sha resets _lastFetchedPr to force re-fetch when pr is the same',
     () async {
       const summaries = [
         PresubmitGuardSummary(

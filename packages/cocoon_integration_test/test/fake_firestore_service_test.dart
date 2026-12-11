@@ -46,6 +46,8 @@ void main() {
       );
 
       newDoc.fields!['Hello'] = 'Changed'.toValue();
+      final peeked = firestore.tryPeekDocumentByName(newDoc.name!)!;
+      peeked.fields!['Hello'] = 'Changed'.toValue();
 
       expect(
         firestore.tryPeekDocumentByName(newDoc.name!),
@@ -73,6 +75,20 @@ void main() {
         isA<g.DetailedApiRequestError>().having((e) => e.status, 'status', 500),
       ),
     );
+  });
+
+  test('reset clears failOnTransactionCommit', () async {
+    firestore.failOnTransactionCommit();
+    firestore.reset();
+
+    final name = firestore.resolveDocumentName('messages', 'greeting');
+    await firestore.writeViaTransaction([
+      g.Write(
+        update: g.Document(name: name, fields: {'Hello': 'World'.toValue()}),
+      ),
+    ]);
+
+    expect(firestore.tryPeekDocumentByName(name), isNotNull);
   });
 
   group('createDocument', () {
@@ -792,6 +808,94 @@ void main() {
         final query = await firestore.query('items', {'an_array @>': 1});
         expect(query.map((q) => q.name), [endsWith('1')]);
       });
+
+      test('not-in excludes matching values and missing/null fields', () async {
+        firestore.putDocuments([
+          g.Document(
+            name: firestore.resolveDocumentName('items', '1'),
+            fields: {'slug': 'flutter/flutter'.toValue()},
+          ),
+          g.Document(
+            name: firestore.resolveDocumentName('items', '2'),
+            fields: {'slug': 'flutter/cocoon'.toValue()},
+          ),
+          g.Document(
+            name: firestore.resolveDocumentName('items', '3'),
+            fields: {'slug': 'flutter/packages'.toValue()},
+          ),
+          g.Document(
+            name: firestore.resolveDocumentName('items', '4'),
+            fields: {'slug': g.Value(stringValue: null)},
+          ),
+          g.Document(
+            name: firestore.resolveDocumentName('items', '5'),
+            fields: {},
+          ),
+        ]);
+
+        final query = await firestore.query('items', {
+          'slug not-in': ['flutter/cocoon'],
+        });
+        expect(query.map((q) => q.name), [endsWith('1'), endsWith('3')]);
+      });
+
+      test('not-in rejects empty or >10 element lists', () async {
+        expect(
+          () => firestore.query('items', {'slug not-in': <String>[]}),
+          throwsArgumentError,
+        );
+        expect(
+          () => firestore.query('items', {
+            'slug not-in': List.generate(11, (i) => 'repo/$i'),
+          }),
+          throwsArgumentError,
+        );
+      });
+
+      test('supports field names with spaces and punctuation', () async {
+        firestore.putDocuments([
+          g.Document(
+            name: firestore.resolveDocumentName('items', '1'),
+            fields: {
+              'Dashboard Checks': '147060260820'.toValue(),
+              'ci.yaml validation': '100'.toValue(),
+              'this is my field': 'value'.toValue(),
+            },
+          ),
+          g.Document(
+            name: firestore.resolveDocumentName('items', '2'),
+            fields: {
+              'Dashboard Checks': '999'.toValue(),
+              'ci.yaml validation': '100'.toValue(),
+              'this is my field': 'other'.toValue(),
+            },
+          ),
+        ]);
+
+        final query = await firestore.query('items', {
+          'Dashboard Checks =': '147060260820',
+          'ci.yaml validation =': '100',
+          'this is my field      !=': 'other',
+        });
+        expect(query.map((q) => q.name), [endsWith('1')]);
+      });
+
+      test('rejects malformed filter strings', () async {
+        for (final invalid in const [
+          '',
+          '   =',
+          'field',
+          'field=',
+          'field ==',
+          'field = extra',
+        ]) {
+          expect(
+            () => firestore.query('items', {invalid: 'val'}),
+            throwsArgumentError,
+            reason: 'Expected "$invalid" to be rejected',
+          );
+        }
+      });
     });
 
     group('limit', () {
@@ -890,7 +994,7 @@ void main() {
       });
 
       test('1 field', () async {
-        for (var i = 4; i >= 1; i--) {
+        for (var i = 1; i <= 4; i++) {
           firestore.putDocument(
             g.Document(
               name: firestore.resolveDocumentName('items', '$i'),
@@ -949,6 +1053,21 @@ void main() {
           endsWith('2'),
           endsWith('1'),
         ]);
+      });
+
+      test('rejects a key that is not a valid field name', () async {
+        await expectLater(
+          firestore.query(
+            'items',
+            {},
+            orderMap: {'not a field': kQueryOrderAscending},
+          ),
+          throwsA(
+            isA<ArgumentError>()
+                .having((e) => e.name, 'name', 'orderMap')
+                .having((e) => e.invalidValue, 'invalidValue', 'not a field'),
+          ),
+        );
       });
     });
   });

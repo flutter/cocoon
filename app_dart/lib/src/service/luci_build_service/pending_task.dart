@@ -21,10 +21,10 @@ final class PendingTask {
     required this.currentAttempt,
   });
 
-  /// Target that is represented by [task].
+  /// Target that is represented by [taskName].
   final Target target;
 
-  /// Task that, when executed, faithfully cares out the request in [target].
+  /// Task that, when executed, faithfully carries out the request in [target].
   final String taskName;
 
   /// Priority of the task.

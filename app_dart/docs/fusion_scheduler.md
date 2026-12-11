@@ -11,7 +11,7 @@ cannot be submitted, likely signalling a failure in the `.ci.yaml` files or a
 failure in the infrastructure.
 
 What can be noted here is that anyone with commit access can bypass presubmit
-checks as soon as `ci.yaml validation` completes succesfully - and before any
+checks as soon as `ci.yaml validation` completes successfully - and before any
 actual testing completes. The usage of the `autosubmit` label will wait for all
 checks to pass before merging.
 
@@ -26,7 +26,7 @@ note over cocoon: pubsub loop here
 cocoon ->> cocoon: cancel presubmits
 cocoon ->> github: createCheckRun('ci.yaml validation')
 
-cocoon ->> cocoon: getPresubmitTargets('/.ci/yaml')
+cocoon ->> cocoon: getPresubmitTargets('/.ci.yaml')
 cocoon ->> cocoon: getTriggerList([targets], [filters?])
 cocoon ->> luci: scheduleTryBuilds(filteredTargets)
 
@@ -55,7 +55,7 @@ created that will block progress.
 
 ```mermaid
 sequenceDiagram
-github --) +cocoon: pr openned
+github --) +cocoon: pr opened
 
 note over cocoon: pubsub loop here
 
@@ -64,7 +64,7 @@ cocoon ->> cocoon: cancel presubmits
 cocoon ->> github: createCheckRun('ci.yaml validation')
 
 alt is engine build
-cocoon ->> cocoon: getEngineBuilds('/engine/src/flutter/.ci/yaml')
+cocoon ->> cocoon: getEngineBuilds('/engine/src/flutter/.ci.yaml')
 cocoon ->> github: createCheckRun('engine sentinel')
 cocoon ->> luci: scheduleTryBuilds(engineBuilds)
 deactivate cocoon
@@ -80,7 +80,7 @@ end
 cocoon -->> github: githubChecksService.allCheckRuns()
 alt all completed successful
     cocoon ->> github: updateCheckRun('engine sentinel', success)
-    cocoon ->> cocoon: getPresubmitTargets('/.ci/yaml') &&<br/> getPresubmitTargets('/engine/src/flutter/.ci/yaml')
+    cocoon ->> cocoon: getPresubmitTargets('/.ci.yaml') &&<br/> getPresubmitTargets('/engine/src/flutter/.ci.yaml')
     cocoon ->> cocoon: getTriggerList([targets], [filters?])
     cocoon ->> luci: scheduleTryBuilds(filteredTargets - engineBuilds)
 

@@ -96,7 +96,7 @@ void main() {
     );
   });
 
-  testWidgets('TaskOverlay shows when flaky is true', (
+  testWidgets('TaskOverlay shows when bringup is true', (
     WidgetTester tester,
   ) async {
     await precacheTaskIcons(tester);
@@ -123,7 +123,6 @@ void main() {
               body: _TestGrid(
                 buildState: buildState,
                 task: flakyTask,
-                // Otherwise the task is not rendered at all.
                 filter: TaskGridFilter()..showBringup = true,
               ),
             ),
@@ -278,7 +277,7 @@ void main() {
   testWidgets('TaskOverlay computes durations correctly for queuing task', (
     WidgetTester tester,
   ) async {
-    /// Create a queue time of 2 minutes
+    /// Create a queue time of 11 minutes
     final createTime = utc$2020_9_1_12_30.subtract(const Duration(minutes: 11));
 
     final timeTask = generateTaskForTest(

@@ -15,7 +15,7 @@ final class BuildTags {
     return BuildTags._([...buildTags]);
   }
 
-  /// Creates a new set, parsing the providing [stringPairs] into [BuildTag]s.
+  /// Creates a new set, parsing the provided [stringPairs] into [BuildTag]s.
   factory BuildTags.fromStringPairs(Iterable<bbv2.StringPair> stringPairs) {
     return BuildTags(stringPairs.map(BuildTag.from));
   }
@@ -95,6 +95,11 @@ final class BuildTags {
     final tag = getTagOfType<AuthorBuildTag>();
     return tag?.value;
   }
+
+  @override
+  String toString() {
+    return 'BuildTags <${_buildTags.join(', ')}>';
+  }
 }
 
 /// Valid tags for [bbv2.ScheduleBuildRequest.tags].
@@ -144,10 +149,6 @@ sealed class BuildTag {
             pullRequestNumber: prNumber,
           );
         }
-      case GitHubCheckRunIdBuildTag._keyName:
-        if (int.tryParse(pair.value) case final checkRunId?) {
-          return GitHubCheckRunIdBuildTag(checkRunId: checkRunId);
-        }
       case SchedulerJobIdBuildTag._keyName:
         if (_parseSchedulerJobId.matchAsPrefix(pair.value) case final match?) {
           final targetName = match.group(1)!;
@@ -185,7 +186,7 @@ sealed class BuildTag {
   static final _parsePresubmitRef = RegExp(r'sha/git/(.*)');
   static final _parsePostsubmitRef = RegExp(r'commit/git/(.*)');
   static final _parseCommitGittiles = RegExp(
-    r'commit/gitiles/flutter.googlesource.com/mirrors/(.*)/+/(.*)',
+    r'commit/gitiles/flutter\.googlesource\.com/mirrors/(.*)/\+/(.*)',
   );
   static final _parseGithubPullRequest = RegExp(
     r'https://github.com/(.*)/(.*)/pull/(.*)',
@@ -286,7 +287,7 @@ final class ByPostsubmitCommitBuildSetBuildTag extends BuildSetBuildTag {
   final String commitSha;
 }
 
-/// A [BuildSetBuildTag] for git commit SHAs viewable through `gittiles`.
+/// A [BuildSetBuildTag] for git commit SHAs viewable through `gitiles`.
 ///
 /// This is used for `flutter.googlesource.com/mirrors`.
 final class ByCommitMirroredBuildSetBuildTag extends BuildSetBuildTag {
@@ -342,26 +343,6 @@ final class GitHubPullRequestBuildTag extends BuildTag {
 
   /// Pull request number.
   final int pullRequestNumber;
-}
-
-/// A link back to the GitHub checkRun for this build.
-final class GitHubCheckRunIdBuildTag extends BuildTag {
-  static const _keyName = 'github_checkrun';
-  GitHubCheckRunIdBuildTag({required this.checkRunId})
-    : super(_keyName, '$checkRunId');
-
-  /// ID of the checkRun.
-  final int checkRunId;
-}
-
-/// A link back to the GitHub checkRun for this build.
-final class GuardCheckRunIdBuildTag extends BuildTag {
-  static const _keyName = 'guard_checkrun';
-  GuardCheckRunIdBuildTag({required this.guardCheckRunId})
-    : super(_keyName, '$guardCheckRunId');
-
-  /// ID of the checkRun.
-  final int guardCheckRunId;
 }
 
 /// A build tag that specifies the ID of the scheduling job.

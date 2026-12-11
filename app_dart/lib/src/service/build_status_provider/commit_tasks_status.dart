@@ -29,10 +29,10 @@ final class CommitTasksStatus {
   /// After migrated to Firestore, we are tracking each rerun as a separate Task entry.
   /// But from Frontend side, it is expecting a build list for all retries.
   ///
-  /// Instead of adding burden to the frondend loading, a proactive preparation is
+  /// Instead of adding burden to the frontend loading, a proactive preparation is
   /// added here to provide build list explicitly.
   ///
-  /// Note we use the lastest run as the `task`, surfacing on the dashboard.
+  /// Note we use the latest run as the `task`, surfacing on the dashboard.
   List<FullTask> collateTasksByTaskName() {
     // First, create a Map<Builder, [Tasks from High Attempt > Low]>
     final tasksByBuilder = tasks.groupListsBy((t) => t.taskName);

@@ -6,7 +6,7 @@ import 'dart:async';
 
 import 'package:cocoon_server/logging.dart';
 import 'package:collection/collection.dart';
-import 'package:github/github.dart';
+import 'package:github/github.dart' hide Team;
 import 'package:meta/meta.dart';
 import 'package:yaml/yaml.dart';
 
@@ -14,6 +14,7 @@ import '../../ci_yaml.dart';
 import '../../protos.dart' as pb;
 import '../foundation/utils.dart';
 import '../request_handling/api_request_handler.dart';
+import '../request_handling/exceptions.dart';
 import '../request_handling/request_handler.dart';
 import '../request_handling/response.dart';
 import '../service/big_query.dart';
@@ -46,15 +47,25 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
 
   @override
   Future<Response> get(Request request) async {
-    final slug = Config.flutterSlug;
+    final slug = parseRepoSlug(request);
     final gitHub = config.createGithubServiceWithToken(
       await config.githubOAuthToken,
     );
     final builderStatisticList = await _bigQuery.listBuilderStatistic(
       kBigQueryProjectId,
+      repo: slug.name,
+      branch: Config.defaultBranch(slug),
     );
-    final ci =
-        loadYaml(await gitHub.getFileContent(slug, kCiYamlPath)) as YamlMap?;
+    final ciContent = await gitHub.getFileContent(
+      slug,
+      kCiYamlPath,
+      ref: Config.defaultBranch(slug),
+    );
+    final ci = loadYaml(ciContent);
+    if (ci is! YamlMap) {
+      log.error('Empty or invalid .ci.yaml file for $slug.');
+      throw InternalServerError('Empty or invalid .ci.yaml file for $slug.');
+    }
     final unCheckedSchedulerConfig = pb.SchedulerConfig()
       ..mergeFromProto3Json(ci);
     final ciYaml = CiYamlSet(
@@ -68,8 +79,13 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
     final targets = schedulerConfig.targets;
 
     final threshold = double.parse(request.uri.queryParameters[kThresholdKey]!);
-    final testOwnerContent = await gitHub.getFileContent(slug, kTestOwnerPath);
-    final nameToExistingIssue = await getExistingIssues(gitHub, slug);
+    final testOwnerContent = slug == Config.flutterSlug
+        ? await gitHub.getFileContent(slug, kTestOwnerPath)
+        : null;
+    final nameToExistingIssue = await getExistingIssues(
+      gitHub,
+      Config.flutterSlug,
+    );
     final nameToExistingPR = await getExistingPRs(gitHub, slug);
     var filedIssueAndPRCount = 0;
     for (final statistic in builderStatisticList) {
@@ -78,6 +94,18 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
       }
 
       final type = getTypeForBuilder(statistic.name, ciYaml);
+      final TestOwnership ownership;
+      if (slug == Config.flutterSlug && testOwnerContent != null) {
+        ownership = getTestOwnership(
+          targets.singleWhere((element) => element.name == statistic.name),
+          type,
+          testOwnerContent,
+        );
+      } else if (slug == Config.packagesSlug) {
+        ownership = TestOwnership(null, Team.plugins);
+      } else {
+        ownership = TestOwnership(null, Team.unknown);
+      }
       final issueAndPRFiled = await _fileIssueAndPR(
         gitHub,
         slug,
@@ -85,13 +113,9 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
           statistic: statistic,
           existingIssue: nameToExistingIssue[statistic.name],
           existingPullRequest: nameToExistingPR[statistic.name],
-          isMarkedFlaky: _getIsMarkedFlaky(statistic.name, ci!),
+          isMarkedFlaky: _getIsMarkedFlaky(statistic.name, ci),
           type: type,
-          ownership: getTestOwnership(
-            targets.singleWhere((element) => element.name == statistic.name),
-            type,
-            testOwnerContent,
-          ),
+          ownership: ownership,
         ),
         threshold: threshold,
       );
@@ -172,9 +196,9 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
     RepositorySlug slug,
     Issue? issue,
   ) async {
-    // Don't create a new issue or deflake PR using prod builds statuses if the builder has been marked as flaky.
-    // If the builder is flaky and still hit flakes, a new bug will be filed in `/api/check_flaky_builders`
-    // based on staging builds statuses.
+    // Don't create a new issue if the test is already suppressed in Firestore.
+    // `/api/check_flaky_builders` lifts the suppression once the test is
+    // passing again and its issue, if any, is closed.
     final isSuppressed = await _testSuppression.isTestSuppressed(
       testName: builderDetail.statistic.name,
       repository: slug,

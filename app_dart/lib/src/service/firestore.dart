@@ -25,6 +25,12 @@ const String kDatabase =
 const String kDocumentParent = '$kDatabase/documents';
 const String kFieldFilterOpEqual = 'EQUAL';
 const String kFieldFilterOpNotEqual = 'NOT_EQUAL';
+const String kFieldFilterOpNotIn = 'NOT_IN';
+const String kFieldFilterOpLessThanOrEqual = 'LESS_THAN_OR_EQUAL';
+const String kFieldFilterOpLessThan = 'LESS_THAN';
+const String kFieldFilterOpGreaterThanOrEqual = 'GREATER_THAN_OR_EQUAL';
+const String kFieldFilterOpGreaterThan = 'GREATER_THAN';
+const String kFieldFilterOpArrayContains = 'ARRAY_CONTAINS';
 const String kCompositeFilterOpAnd = 'AND';
 const String kCompositeFilterOpOr = 'OR';
 const String kQueryOrderDescending = 'DESCENDING';
@@ -34,18 +40,20 @@ const int kFilterStringSpaceSplitElements = 2;
 const int kFilterStringSpaceSplitOpIndex = 1;
 
 const Map<String, String> kRelationMapping = <String, String>{
-  '=': 'EQUAL',
-  '<': 'LESS_THAN',
-  '<=': 'LESS_THAN_OR_EQUAL',
-  '>': 'GREATER_THAN',
-  '>=': 'GREATER_THAN_OR_EQUAL',
-  '!=': 'NOT_EQUAL',
-  '@>': 'ARRAY_CONTAINS',
+  '=': kFieldFilterOpEqual,
+  '<=': kFieldFilterOpLessThanOrEqual,
+  '<': kFieldFilterOpLessThan,
+  '>=': kFieldFilterOpGreaterThanOrEqual,
+  '>': kFieldFilterOpGreaterThan,
+  '!=': kFieldFilterOpNotEqual,
+  '@>': kFieldFilterOpArrayContains,
+  'not-in': kFieldFilterOpNotIn,
 };
 
 final kFieldMapRegExp = RegExp(
-  r'([a-zA-Z0-9_\t ]+)'
-  '(${kRelationMapping.keys.join("|")})',
+  r'^\s*(\S(?:.*?\S)?)\s+('
+  '${kRelationMapping.keys.map(RegExp.escape).join("|")}'
+  r')\s*$',
 );
 
 @visibleForTesting
@@ -153,12 +161,13 @@ mixin FirestoreQueries {
       );
     }
 
-    // For tasks, therer is no reason to _not_ order this way.
+    // For tasks, there is no reason to _not_ order this way.
     final orderMap = {Task.fieldCreateTimestamp: kQueryOrderDescending};
     final documents = await query(
       kTaskCollectionId,
       filterMap,
       orderMap: orderMap,
+      limit: limit,
       transaction: transaction,
     );
     return [...documents.map(Task.fromDocument)];
@@ -181,7 +190,7 @@ mixin FirestoreQueries {
     );
   }
 
-  /// Returns _all_ tasks running against the speificed [commitSha].
+  /// Returns _all_ tasks running against the specified [commitSha].
   Future<List<Task>> queryAllTasksForCommit({
     required String commitSha,
     TaskStatus? status,
@@ -343,6 +352,10 @@ class FirestoreService with FirestoreQueries {
   }
 
   const FirestoreService._(this._api);
+
+  @visibleForTesting
+  const FirestoreService.forTesting(this._api);
+
   final FirestoreApi _api;
 
   /// Gets a document based on name.
@@ -462,8 +475,40 @@ class FirestoreService with FirestoreQueries {
       return comparisonOject.toValue();
     } else if (comparisonOject is bool) {
       return comparisonOject.toValue();
+    } else if (comparisonOject is List) {
+      return comparisonOject.toValue();
     }
     return (comparisonOject as String).toValue();
+  }
+
+  /// Validates Cloud Firestore's `NOT_IN` query limit: [value] must be a
+  /// non-empty [List] of at most 10 comparison values.
+  static void validateNotInValue(Object? value, [String? filterString]) {
+    if (value is! List || value.isEmpty || value.length > 10) {
+      throw ArgumentError.value(
+        value,
+        filterString ?? kFieldFilterOpNotIn,
+        'not-in requires a non-empty List of at most 10 elements.',
+      );
+    }
+  }
+
+  /// Parses a filter key (e.g. `'Dashboard Checks ='`) into `(fieldName, operator)`.
+  ///
+  /// Throws [ArgumentError] if [filterString] does not match [kFieldMapRegExp]
+  /// or uses an unrecognized operator.
+  static (String fieldName, String operator) parseFilterString(
+    String filterString,
+  ) {
+    final match = kFieldMapRegExp.firstMatch(filterString);
+    if (match == null) {
+      throw ArgumentError("Invalid filter string '$filterString'.");
+    }
+    final [name!, comparison!] = match.groups([1, 2]);
+    if (!kRelationMapping.containsKey(comparison)) {
+      throw ArgumentError("Invalid filter comparison in '$filterString'.");
+    }
+    return (name, comparison);
   }
 
   /// Generates Firestore query filter based on "human" read conditions.
@@ -473,21 +518,19 @@ class FirestoreService with FirestoreQueries {
   ) {
     final filters = <Filter>[];
     filterMap.forEach((filterString, comparisonOject) {
-      final match = kFieldMapRegExp.firstMatch(filterString);
-      if (match == null) {
-        throw ArgumentError("Invalid filter string '$filterString'.");
-      }
-      final [name!, comparison!] = match.groups([1, 2]);
-      if (!kRelationMapping.containsKey(comparison)) {
-        throw ArgumentError("Invalid filter comparison in '$filterString'.");
+      final (name, comparison) = parseFilterString(filterString);
+      final op = kRelationMapping[comparison]!;
+      if (op == kFieldFilterOpNotIn) {
+        validateNotInValue(comparisonOject, filterString);
       }
 
+      final escapedName = name.replaceAll(r'\', r'\\').replaceAll('`', r'\`');
       final value = _getValueFromFilter(comparisonOject);
       filters.add(
         Filter(
           fieldFilter: FieldFilter(
-            field: FieldReference(fieldPath: '`${name.trim()}`'),
-            op: kRelationMapping[comparison],
+            field: FieldReference(fieldPath: '`$escapedName`'),
+            op: op,
             value: value,
           ),
         ),
@@ -560,7 +603,7 @@ class FirestoreService with FirestoreQueries {
 ///
 /// Null `exists` means either update when a document exists or insert when a document doesn't.
 /// `exists = false` means inserting a new document, assuming a document doesn't exist.
-/// `exists = true` means updating an existing document, assuming it exisits.
+/// `exists = true` means updating an existing document, assuming it exists.
 List<Write> documentsToWrites(List<Document> documents, {bool? exists}) {
   return documents
       .map(

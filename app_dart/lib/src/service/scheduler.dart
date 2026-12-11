@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:cocoon_common/task_status.dart';
@@ -13,21 +12,14 @@ import 'package:github/hooks.dart';
 import 'package:googleapis/bigquery/v2.dart';
 import 'package:googleapis/firestore/v1.dart' as g;
 import 'package:meta/meta.dart';
-import 'package:retry/retry.dart';
 
 import '../foundation/utils.dart';
 import '../model/ci_yaml/ci_yaml.dart';
 import '../model/ci_yaml/target.dart';
 import '../model/commit_ref.dart';
-import '../model/common/checks_extension.dart';
-import '../model/common/presubmit_completed_check.dart';
-import '../model/common/presubmit_guard_conclusion.dart';
-import '../model/common/presubmit_job_state.dart';
 import '../model/firestore/base.dart';
-import '../model/firestore/ci_staging.dart';
 import '../model/firestore/commit.dart' as fs;
 import '../model/firestore/pr_check_runs.dart';
-import '../model/firestore/presubmit_guard.dart';
 import '../model/firestore/task.dart' as fs;
 import '../model/github/checks.dart' as cocoon_checks;
 import '../model/github/checks.dart' show MergeGroup;
@@ -38,7 +30,6 @@ import 'big_query.dart';
 import 'cache_service.dart';
 import 'config.dart';
 import 'content_aware_hash_service.dart';
-import 'exceptions.dart';
 import 'firestore.dart';
 import 'firestore/unified_check_run.dart';
 import 'get_files_changed.dart';
@@ -53,7 +44,7 @@ import 'scheduler/process_check_run_result.dart';
 
 /// Scheduler service to validate all commits to supported Flutter repositories.
 ///
-/// Scheduler responsibilties include:
+/// Scheduler responsibilities include:
 ///   1. Tracking commits in Cocoon
 ///   2. Ensuring commits are validated (via scheduling tasks against commits)
 ///   3. Retry mechanisms for tasks
@@ -96,56 +87,6 @@ class Scheduler {
   /// Name of the subcache to store scheduler related values in redis.
   static const String subcacheName = 'scheduler';
 
-  /// List of check runs that do not need to be tracked or looked up in
-  /// any staging logic.
-  static const kCheckRunsToIgnore = [
-    Config.kMergeQueueLockName,
-    Config.kCiYamlCheckName,
-  ];
-
-  /// Briefly describes what the "Merge Queue Guard" check is for.
-  ///
-  /// Find more details about this check at [kMergeQueueLockName].
-  ///
-  /// This description appears next to the Github check run in the pull request
-  /// and merge queue UI.
-  static const String kMergeQueueLockDescription =
-      'The merge queue guard is a GitHub check that prevents a PR from being '
-      'merged or enqueued before it is ready. It becomes green automatically '
-      'when all tests pass. No manual action is required. If you suspect that '
-      'this check is not working correctly, contact #hackers-infra on Discord. '
-      'If you need to merge your PR without tests (a rare situation, typically '
-      'an emergency), then you can use the `emergency` label.';
-
-  /// Briefly describes what the "Dashboard Checks" check is for.
-  static const String kDashboardChecksDescription =
-      'Dashboard Checks is a set of presubmit jobs to ensure nothing breaks '
-      'when changes are landed. For details on individual job executions, '
-      'please see the presubmit dashboard via the link below. It becomes '
-      'green automatically when all jobs successfully complete. If it fails, '
-      'you can view failure details, get execution logs, and re-run failed '
-      'jobs on the presubmit dashboard page. If you suspect that this check is '
-      'not working correctly, contact #hackers-infra on Discord. If you need '
-      'to merge your PR without presubmit checks (a rare situation, typically '
-      'an emergency), then you can use the `emergency` label.';
-
-  /// Briefly describes what the "Presubmit" check is for.
-  ///
-  /// Find more details about this check at [kPresubmitCheckName].
-  ///
-  /// This description appears next to the Github check run in the pull request
-  /// and merge queue UI.
-  static const String kPresubmitCheckDescription =
-      'The Presubmit check is a GitHub check that prevents a PR from being '
-      'merged or enqueued before it is ready. It becomes green automatically '
-      'when all tests pass. It will fail if at least one job is failed and '
-      'reset to in-progress when all the failed jobs are retried. If it fails, '
-      'you can view failure details, get execution logs, and re-run failed '
-      'jobs on the presubmit dashboard page. If you suspect that this check is '
-      'not working correctly, contact #hackers-infra on Discord. If you need '
-      'to merge your PR without presubmit checks (a rare situation, typically '
-      'an emergency), then you can use the `emergency` label.';
-
   /// Ensure [commits] exist in Cocoon.
   ///
   /// If the commit already exists, it is ignored.
@@ -162,7 +103,8 @@ class Scheduler {
   /// Schedule tasks against [PullRequest].
   ///
   /// If [PullRequest] was merged, schedule prod tasks against it.
-  /// Otherwise if it is presubmit, schedule try tasks against it.
+  /// Otherwise, a warning is logged and nothing is scheduled; presubmit (try)
+  /// tasks are scheduled by [triggerPresubmitTargets] instead.
   Future<void> addPullRequest(PullRequest pr) async {
     // TODO(chillers): Support triggering on presubmit. https://github.com/flutter/flutter/issues/77858
     if (!pr.merged!) {
@@ -316,7 +258,7 @@ class Scheduler {
       }
     }
 
-    // Reverses commits to be in order of oldest to newest.
+    // Commits are returned in the order sorted above: newest to oldest.
     return newCommits;
   }
 
@@ -346,7 +288,7 @@ class Scheduler {
   ///
   /// Cancels all existing targets then schedules the targets.
   ///
-  /// Schedules a [kCiYamlCheckName] to validate [CiYamlSet] is valid and all builds were able to be triggered.
+  /// Schedules a [Config.kCiYamlCheckName] to validate [CiYamlSet] is valid and all builds were able to be triggered.
   /// If [builderTriggerList] is specified, then trigger only those targets.
   Future<void> triggerPresubmitTargets({
     required PullRequest pullRequest,
@@ -393,8 +335,8 @@ class Scheduler {
     final mergeQueueGuard = lockResult.mergeQueueGuard;
     final presubmit = lockResult.presubmit;
 
-    // Track if we should unlock the merge group lock in case of non-fusion or
-    // revert bots.
+    // Track if we should unlock the merge group lock immediately, which is the
+    // case for repositories other than flutter/flutter and flutter/packages.
     var unlockMergeGroup = false;
 
     final ciValidationCheckRun = await _createCiYamlCheckRun(pullRequest, slug);
@@ -532,16 +474,16 @@ class Scheduler {
     // there are situations (see code above) when it needs to be unlocked
     // immediately.
     if (unlockMergeGroup) {
-      await unlockCheckRun(slug, sha, dashboardChecks);
+      await _githubChecksService.unlockCheckRun(slug, sha, dashboardChecks);
       if (mergeQueueGuard != null) {
-        await unlockCheckRun(slug, sha, mergeQueueGuard);
+        await _githubChecksService.unlockCheckRun(slug, sha, mergeQueueGuard);
       }
       if (presubmit != null) {
-        await unlockCheckRun(slug, sha, presubmit);
+        await _githubChecksService.unlockCheckRun(slug, sha, presubmit);
       }
     }
     log.info(
-      'Finished triggering builds for: pr ${pullRequest.number}, commit $sha, branch ${pullRequest.head!.ref} and slug $slug}',
+      'Finished triggering builds for: pr ${pullRequest.number}, commit $sha, branch ${pullRequest.head!.ref} and slug $slug',
     );
   }
 
@@ -563,7 +505,10 @@ class Scheduler {
         conclusion: CheckRunConclusion.success,
       );
     } else {
-      log.warn('Marking $description ${Config.kCiYamlCheckName} as failed', e);
+      log.warn(
+        'Marking $description ${Config.kCiYamlCheckName} as failed',
+        exception,
+      );
       // Failure when validating ci.yaml
       await _githubChecksService.githubChecksUtil.updateCheckRun(
         _config,
@@ -600,8 +545,6 @@ class Scheduler {
     return ciValidationCheckRun;
   }
 
-  static Duration debugCheckPretendDelay = const Duration(minutes: 1);
-
   Future<void> handleMergeGroupEvent({
     required cocoon_checks.MergeGroupEvent mergeGroupEvent,
   }) async {
@@ -610,7 +553,7 @@ class Scheduler {
     final isFusion = slug == Config.flutterSlug;
 
     final logCrumb =
-        'triggerTargetsForMergeGroup($slug, $headSha, ${isFusion ? 'real' : 'simulated'})';
+        'handleMergeGroupEvent($slug, $headSha, ${isFusion ? 'real' : 'simulated'})';
 
     if (isFusion) {
       // Temporarily trigger content-aware-hash for merge groups.
@@ -669,7 +612,7 @@ class Scheduler {
     // If the repo is not fusion, it doesn't run anything in the MQ, so just
     // close the merge group guard.
     if (!isFusion) {
-      await unlockCheckRun(slug, headSha, mergeQueueGuard);
+      await _githubChecksService.unlockCheckRun(slug, headSha, mergeQueueGuard);
       return;
     }
 
@@ -728,7 +671,7 @@ class Scheduler {
       // If Cocoon/LUCI failed to schedule targets, the PR should be kicked out
       // of the queue. To do that, the merge queue guard must fail as it's the
       // only required GitHub check.
-      await failGuardForMergeGroup(
+      await _githubChecksService.failGuardForMergeGroup(
         slug: slug,
         lock: mergeQueueGuard,
         headSha: headSha,
@@ -744,8 +687,12 @@ $s
     }
   }
 
-  // Work in progress - Content Aware hash retrieval.
-  Future<void> processWorkflowJob(WorkflowJobEvent event) async {
+  /// Processes a GitHub `workflow_job` event for content-aware hashing,
+  /// returning [ProcessCheckRunResult.retrySoon] on transient failures.
+  @useResult
+  Future<ProcessCheckRunResult> processWorkflowJob(
+    WorkflowJobEvent event,
+  ) async {
     try {
       final artifactStatus = await _contentAwareHash.processWorkflowJob(event);
       log.info(
@@ -757,7 +704,8 @@ $s
       //   - .build: trigger targets!
       //   - .wait: something is building.
       //   - .completed: hash already built, complete!
-      //   - .*: do nothing
+      //   - .hashUnavailable / .error: return 503 so Pub/Sub retries.
+      //   - .ignoreJob: do nothing.
       // FOR NOW: trigger builds for build/wait/completed because they are also
       //          building for SHA.
       switch (artifactStatus.status) {
@@ -785,15 +733,35 @@ $s
                 ? artifactStatus.contentHash
                 : null,
           );
+          return const ProcessCheckRunResult.success();
 
-        default:
-          break;
+        case MergeQueueHashStatus.hashUnavailable:
+          return ProcessCheckRunResult.retrySoon(
+            'Content-aware hash not yet available for '
+            '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
+          );
+
+        case MergeQueueHashStatus.error:
+          return ProcessCheckRunResult.retrySoon(
+            'Failed to update content-aware hash state for '
+            '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
+          );
+
+        case MergeQueueHashStatus.build ||
+            MergeQueueHashStatus.wait ||
+            MergeQueueHashStatus.complete ||
+            MergeQueueHashStatus.ignoreJob:
+          return const ProcessCheckRunResult.success();
       }
     } catch (e, s) {
-      log.debug(
-        'scheduler.processWorkflowJob(${event.workflowJob?.checkRunUrl}) failed (no-op)',
+      log.warn(
+        'scheduler.processWorkflowJob(${event.workflowJob?.checkRunUrl}) failed; retrying',
         e,
         s,
+      );
+      return ProcessCheckRunResult.retrySoon(
+        'Failed to process workflow job for '
+        '${event.workflowJob?.checkRunUrl}. Failing so this event can be retried',
       );
     }
   }
@@ -861,7 +829,10 @@ $s
       reason: 'Merge group was destroyed',
     );
     // Mark content hash as invalid (if it exists)
-    await _completeArtifacts(headSha, false);
+    await _contentAwareHash.completeArtifacts(
+      commitSha: headSha,
+      successful: false,
+    );
   }
 
   /// Pushes the required "Merge Queue Guard" check to the merge queue, which
@@ -885,7 +856,7 @@ $s
           Config.kMergeQueueLockName,
           output: const CheckRunOutput(
             title: Config.kMergeQueueLockName,
-            summary: kMergeQueueLockDescription,
+            summary: GithubChecksService.kMergeQueueLockDescription,
           ),
         );
     // TODO(ievdokdm): Remove dashboard check for merge groups.
@@ -897,7 +868,7 @@ $s
           Config.kDashboardCheckName,
           output: const CheckRunOutput(
             title: Config.kDashboardCheckName,
-            summary: kDashboardChecksDescription,
+            summary: GithubChecksService.kDashboardChecksDescription,
           ),
           detailsUrl: isMergeQueue ? null : detailsUrl,
         );
@@ -920,7 +891,7 @@ $s
         Config.kPresubmitCheckName,
         output: const CheckRunOutput(
           title: Config.kPresubmitCheckName,
-          summary: kPresubmitCheckDescription,
+          summary: GithubChecksService.kPresubmitCheckDescription,
         ),
         status: CheckRunStatus.inProgress,
         detailsUrl: detailsUrl,
@@ -984,144 +955,7 @@ $s
     }
   }
 
-  /// Completes the checkruns such as:
-  Future<void> unlockCheckRun(
-    RepositorySlug slug,
-    String headSha,
-    CheckRun lock,
-  ) async {
-    log.info('Unlocking check-run: ${lock.name} for $slug/$headSha');
-    await _githubChecksService.githubChecksUtil.updateCheckRun(
-      _config,
-      slug,
-      lock,
-      status: CheckRunStatus.completed,
-      conclusion: CheckRunConclusion.success,
-    );
-  }
-
-  /// Fails the "Merge Queue Guard" check for a merge group.
-  ///
-  /// This removes the merge group from the merge queue without landing it. The
-  /// corresponding pull request will have to be fixed and re-enqueued again.
-  Future<void> failGuardForMergeGroup({
-    required RepositorySlug slug,
-    required CheckRun lock,
-    required String headSha,
-    required String summary,
-    required String details,
-    String? detailsUrl,
-  }) async {
-    log.info('Failing merge group guard for merge group $headSha in $slug');
-    await _githubChecksService.githubChecksUtil.updateCheckRun(
-      _config,
-      slug,
-      lock,
-      status: CheckRunStatus.completed,
-      conclusion: CheckRunConclusion.failure,
-      output: CheckRunOutput(
-        title: Config.kMergeQueueLockName,
-        summary: summary,
-        text: details,
-      ),
-      detailsUrl: detailsUrl,
-    );
-  }
-
-  Future<void> _requireActionForDashboardChecks({
-    required RepositorySlug slug,
-    required CheckRun lock,
-    required String headSha,
-    required String summary,
-    required String details,
-    String? detailsUrl,
-  }) async {
-    log.info('''
-Require action for merge group guard ${lock.id} for:
-head sha: $headSha
-slug: $slug
-summary: $summary
-details: $details
-detailsUrl: $detailsUrl
-''');
-    await _githubChecksService.githubChecksUtil.updateCheckRun(
-      _config,
-      slug,
-      lock,
-      status: CheckRunStatus.completed,
-      conclusion: CheckRunConclusion.actionRequired,
-      output: CheckRunOutput(
-        title: Config.kDashboardCheckName,
-        summary: summary,
-        text: details,
-      ),
-      detailsUrl: detailsUrl,
-      actions: [
-        const CheckRunAction(
-          label: 'Re-run Failed',
-          description: 'Re-run failed tests',
-          identifier: 're_run_failed',
-        ),
-      ],
-    );
-  }
-
-  Future<void> _requireActionForPresubmit({
-    required RepositorySlug slug,
-    required int checkSuiteId,
-    required String headSha,
-    required String summary,
-    required String details,
-    String? detailsUrl,
-  }) async {
-    log.info('''
-Require action for ${Config.kPresubmitCheckName}
-with:
-  summary: $summary
-  details: $details
-  detailsUrl: $detailsUrl
-defined in:
-  repository: $slug
-  check suite: $checkSuiteId
-  head sha: $headSha
-''');
-    final checks = await _githubChecksService.githubChecksUtil.allCheckRuns(
-      _config,
-      slug,
-      checkSuiteId,
-    );
-    log.info('Found check runs: ${checks.keys.join(', ')}');
-    final presubmitCheck = checks[Config.kPresubmitCheckName];
-    if (presubmitCheck == null) {
-      log.warn(
-        '${Config.kPresubmitCheckName} check run not found in check suite $checkSuiteId for $slug/$headSha',
-      );
-      return;
-    }
-
-    await _githubChecksService.githubChecksUtil.updateCheckRun(
-      _config,
-      slug,
-      presubmitCheck,
-      status: CheckRunStatus.completed,
-      conclusion: CheckRunConclusion.actionRequired,
-      output: CheckRunOutput(
-        title: Config.kPresubmitCheckName,
-        summary: summary,
-        text: details,
-      ),
-      detailsUrl: detailsUrl,
-      actions: [
-        const CheckRunAction(
-          label: 'Re-run Failed',
-          description: 'Re-run failed tests',
-          identifier: 're_run_failed',
-        ),
-      ],
-    );
-  }
-
-  /// If [builderTriggerList] is specificed, return only builders that are contained in [presubmitTarget].
+  /// If [builderTriggerList] is specified, return only builders that are contained in [presubmitTarget].
   /// Otherwise, return [presubmitTarget].
   List<Target> filterTargets(
     List<Target> presubmitTarget,
@@ -1187,292 +1021,13 @@ defined in:
     return getTargetsToRun(presubmitTargets, filesChanged);
   }
 
-  /// Process a completed LUCI Build.
-  ///
-  /// Handles both fusion engine build and test stages, and both pull requests
-  /// and merge groups.
-  Future<bool> processBuildCompleted(PresubmitCompletedJob check) async {
-    if (kCheckRunsToIgnore.contains(check.name)) {
-      return true;
-    }
-    final requestor = check.isMergeGroup ? 'merge group' : 'pull request';
-    final logCrumb =
-        'checkCompleted(${check.name}, $requestor, ${check.slug}, ${check.sha}, ${check.status})';
-
-    final isFusion = check.slug == Config.flutterSlug;
-    if (!isFusion && check.isMergeGroup) {
-      return true;
-    }
-
-    late CiStage stage;
-    late PresubmitGuardConclusion stagingConclusion;
-
-    if (check.isMergeGroup) {
-      // for github flow check runs are processed only if the build succeeded or
-      // some kind of failure occurred.
-      if (!check.status.isComplete) {
-        return true;
-      }
-      // Check runs are fired at every stage. However, at this point it is unknown
-      // if this check run belongs in the engine build stage or in the test stage.
-      // So first look for it in the engine stage, and if it's missing, look for
-      // it in the test stage.
-      stage = CiStage.fusionEngineBuild;
-      stagingConclusion = await _recordCurrentCiStage(
-        slug: check.slug,
-        sha: check.sha,
-        stage: stage,
-        name: check.name,
-        conclusion: check.status.toTaskConclusion(),
-      );
-
-      if (stagingConclusion.result == PresubmitGuardConclusionResult.missing) {
-        // Check run not found in the engine stage. Look for it in the test stage.
-        stage = CiStage.fusionTests;
-        stagingConclusion = await _recordCurrentCiStage(
-          slug: check.slug,
-          sha: check.sha,
-          stage: stage,
-          name: check.name,
-          conclusion: check.status.toTaskConclusion(),
-        );
-      }
-    } else {
-      stage = check.stage!;
-      stagingConclusion = await _markUnifiedCheckRunConclusion(
-        guardId: check.guardId,
-        state: check.state,
-      );
-    }
-
-    // First; check if we even recorded anything. This can occur if we've already passed the check_run and
-    // have moved on to running more tests (which wouldn't be present in our document).
-    if (!stagingConclusion.isOk) {
-      return false;
-    }
-
-    // If an internal error happened in Cocoon, we need human assistance to
-    // figure out next steps.
-    if (stagingConclusion.result ==
-        PresubmitGuardConclusionResult.internalError) {
-      // If an internal error happened in the merge group, there may be no further
-      // signals from GitHub that would cause the merge group to either land or
-      // fail. The safest thing to do is to kick the pull request out of the queue
-      // and let humans sort it out. If the group is left hanging in the queue, it
-      // will hold up all other PRs that are trying to land.
-      if (check.isMergeGroup) {
-        await _completeArtifacts(check.sha, false);
-        final guard = checkRunFromString(stagingConclusion.mergeQueueGuard!);
-        await failGuardForMergeGroup(
-          slug: check.slug,
-          lock: guard,
-          headSha: check.sha,
-          summary: stagingConclusion.summary,
-          details: stagingConclusion.details,
-        );
-      }
-      return false;
-    }
-
-    if (stagingConclusion.isFailed) {
-      // Something failed in the current CI stage:
-      //
-      // * If this is a merge group: kick the pull request out of the queue, and
-      //   let the author sort it out.
-      // * If this is a pull request and resetFailedCheckRun flag is enabled:
-      //   keep the `Merge Queue Guard` and `Dashboard Checks` open and require
-      //   action on the `Presubmit` check run.
-      // * If this is a pull request and resetFailedCheckRun flag is disabled:
-      //   keep the `Merge Queue Guard` open and require action on the
-      //   `Dashboard Checks` check run.
-      if (check.isMergeGroup) {
-        await _completeArtifacts(check.sha, false);
-        final guard = checkRunFromString(stagingConclusion.mergeQueueGuard!);
-        await failGuardForMergeGroup(
-          slug: check.slug,
-          lock: guard,
-          headSha: check.sha,
-          summary: stagingConclusion.summary,
-          details: stagingConclusion.details,
-        );
-      } else {
-        final guard = checkRunFromString(stagingConclusion.dashboardChecks!);
-        final detailsUrl =
-            'https://flutter-dashboard.appspot.com/#/presubmit?repo=${check.slug.name}&sha=${check.sha}';
-        final summary = _githubChecksService.getSummaryWithHeader('''
-**[Failed Presubmit Jobs Details]($detailsUrl)**
-''', kDashboardChecksDescription);
-        final details =
-            'Failed presubmit jobs:\n${stagingConclusion.failedJobNames.map((name) => "- `$name`").join("\n")}';
-        // Require action for Dashboard Checks check run or Presubmit check run
-        // based on if the resetFailedCheckRun flag is enabled.
-        if (check.author != null &&
-            _config.flags.isResetFailedCheckRunEnabledForUser(check.author!)) {
-          if (stagingConclusion.failedCountChanged) {
-            await _requireActionForPresubmit(
-              slug: check.slug,
-              checkSuiteId: guard.checkSuiteId!,
-              headSha: check.sha,
-              summary: summary,
-              details: details,
-              detailsUrl: detailsUrl,
-            );
-          }
-        } else {
-          await _requireActionForDashboardChecks(
-            slug: check.slug,
-            lock: guard,
-            headSha: check.sha,
-            summary: summary,
-            details: details,
-            detailsUrl: detailsUrl,
-          );
-        }
-      }
-      return true;
-    }
-
-    // Are there tests remaining? Keep waiting.
-    if (stagingConclusion.isPending) {
-      log.info(
-        '$logCrumb: not progressing, remaining work count: ${stagingConclusion.remaining}',
-      );
-      return false;
-    }
-    // The logic for finishing a stage is different between build and test stages:
-    //
-    // * If this is a build stage, then:
-    //    * If this is a pull request presubmit, then start the test stage.
-    //    * If this is a merge group (in MQ), then close the MQ guard, letting
-    //      GitHub land it.
-    // * If this is a test stage, then close the MQ guard (allowing the PR to
-    //   enter the MQ).
-    switch (stage) {
-      case CiStage.fusionEngineBuild:
-        if (check.isMergeGroup) {
-          await _completeArtifacts(check.sha, true);
-          await _closeMergeQueue(
-            mergeQueueGuard: stagingConclusion.mergeQueueGuard!,
-            slug: check.slug,
-            sha: check.sha,
-            stage: CiStage.fusionEngineBuild,
-            logCrumb: logCrumb,
-          );
-        } else {
-          await _closeSuccessfulEngineBuildStage(
-            checkRun: check.checkRun,
-            dashboardChecks: stagingConclusion.dashboardChecks,
-            mergeQueueGuard: stagingConclusion.mergeQueueGuard,
-            slug: check.slug,
-            sha: check.sha,
-            logCrumb: logCrumb,
-          );
-        }
-        break;
-      case CiStage.fusionTests:
-      case CiStage.genericTests:
-        await _closeSuccessfulTestStage(
-          check: check,
-          logCrumb: logCrumb,
-          dashboardChecks: stagingConclusion.dashboardChecks,
-          mergeQueueGuard: stagingConclusion.mergeQueueGuard,
-        );
-        break;
-    }
-    return true;
-  }
-
-  Future<void> _completeArtifacts(String commitSha, bool successful) async {
-    try {
-      await _contentAwareHash.completeArtifacts(
-        commitSha: commitSha,
-        successful: successful,
-      );
-    } catch (e, s) {
-      log.warn(
-        'failed to simulate completing artifacts with successful:$successful',
-        e,
-        s,
-      );
-    }
-  }
-
-  /// Whether the [checkRunEvent] is for a merge group (rather than a pull request).
+  /// Whether the [checkRun] is for a merge group (rather than a pull request).
   bool detectMergeGroup(cocoon_checks.CheckRun checkRun) {
     final headBranch = checkRun.checkSuite?.headBranch;
     if (headBranch == null) {
       return false;
     }
     return tryParseGitHubMergeQueueBranch(headBranch).parsed;
-  }
-
-  Future<void> _closeSuccessfulEngineBuildStage({
-    required cocoon_checks.CheckRun checkRun,
-    String? dashboardChecks,
-    String? mergeQueueGuard,
-    required RepositorySlug slug,
-    required String sha,
-    required String logCrumb,
-  }) async {
-    log.info(
-      '$logCrumb: Stage completed successfully: ${CiStage.fusionEngineBuild}',
-    );
-
-    await proceedToCiTestingStage(
-      checkRun: checkRun,
-      dashboardChecks: dashboardChecks,
-      mergeQueueGuard: mergeQueueGuard,
-      slug: slug,
-      sha: sha,
-      logCrumb: logCrumb,
-    );
-  }
-
-  Future<void> _closeSuccessfulTestStage({
-    required PresubmitCompletedJob check,
-    required String logCrumb,
-    String? dashboardChecks,
-    String? mergeQueueGuard,
-  }) async {
-    log.info('$logCrumb: Test stage completed');
-    if (check.isMergeGroup) {
-      if (check.stage != CiStage.fusionTests) {
-        // generic tests do not have a staging document nor are associated
-        // with a merge group - they are only used to collect commit stats.
-        log.warn('$logCrumb: generic tests have no merge queue guard.');
-      } else if (mergeQueueGuard != null) {
-        await unlockCheckRun(
-          check.slug,
-          check.sha,
-          checkRunFromString(mergeQueueGuard),
-        );
-      }
-    } else {
-      if (dashboardChecks != null) {
-        final dashboardCheckRun = checkRunFromString(dashboardChecks);
-        await unlockCheckRun(check.slug, check.sha, dashboardCheckRun);
-        if (check.author != null &&
-            _config.flags.isResetFailedCheckRunEnabledForUser(check.author!)) {
-          final checkSuiteId =
-              check.checkSuiteId ?? dashboardCheckRun.checkSuiteId;
-          if (checkSuiteId != null) {
-            final checks = await _githubChecksService.githubChecksUtil
-                .allCheckRuns(_config, check.slug, checkSuiteId);
-            final presubmitCheck = checks[Config.kPresubmitCheckName];
-            if (presubmitCheck != null) {
-              await unlockCheckRun(check.slug, check.sha, presubmitCheck);
-            }
-          }
-        }
-      }
-      if (mergeQueueGuard != null) {
-        await unlockCheckRun(
-          check.slug,
-          check.sha,
-          checkRunFromString(mergeQueueGuard),
-        );
-      }
-    }
   }
 
   /// Returns the presubmit targets for the fusion repo [pullRequest] that should run for the given [stage].
@@ -1497,20 +1052,6 @@ defined in:
           },
         );
     return [...presubmitTargets];
-  }
-
-  Future<void> _closeMergeQueue({
-    required String mergeQueueGuard,
-    required RepositorySlug slug,
-    required String sha,
-    required CiStage stage,
-    required String logCrumb,
-  }) async {
-    log.info('$logCrumb: Merge Queue finished successfully');
-
-    // Unlock the guarding check_run.
-    final checkRunGuard = checkRunFromString(mergeQueueGuard);
-    await unlockCheckRun(slug, sha, checkRunGuard);
   }
 
   /// Schedules post-engine build tests (i.e. engine tests, and framework tests).
@@ -1610,7 +1151,7 @@ defined in:
     }
   }
 
-  @visibleForTesting
+  /// Schedules the fusion testing stage after the engine build stage succeeds.
   Future<void> proceedToCiTestingStage({
     required cocoon_checks.CheckRun checkRun,
     required RepositorySlug slug,
@@ -1636,10 +1177,10 @@ defined in:
       await _runCiTestingStage(
         pullRequest: pullRequest,
         dashboardChecks: dashboardChecks != null
-            ? checkRunFromString(dashboardChecks)
+            ? GithubChecksService.checkRunFromString(dashboardChecks)
             : null,
         mergeQueueGuard: mergeQueueGuard != null
-            ? checkRunFromString(mergeQueueGuard)
+            ? GithubChecksService.checkRunFromString(mergeQueueGuard)
             : null,
         logCrumb: logCrumb,
         testsToRun: _FlutterRepoTestsToRun.engineTestsAndFrameworkTests,
@@ -1674,64 +1215,6 @@ $stacktrace
 ```
 ''',
       );
-    }
-  }
-
-  Future<PresubmitGuardConclusion> _recordCurrentCiStage({
-    required RepositorySlug slug,
-    required String sha,
-    required CiStage stage,
-    required String name,
-    required TaskConclusion conclusion,
-  }) async {
-    final logCrumb = 'checkCompleted($name, $slug, $sha, $conclusion)';
-    final documentName = CiStaging.documentNameFor(
-      slug: slug,
-      sha: sha,
-      stage: stage,
-    );
-    log.info('$logCrumb: $documentName');
-
-    // We're doing a transactional update, which could fail if multiple tasks are running at the same time; so retry
-    // a sane amount of times before giving up.
-    const r = RetryOptions(maxAttempts: 3, delayFactor: Duration(seconds: 2));
-
-    return r.retry(() {
-      return CiStaging.markConclusion(
-        firestoreService: _firestore,
-        slug: slug,
-        sha: sha,
-        stage: stage,
-        checkRun: name,
-        conclusion: conclusion,
-      );
-    });
-  }
-
-  Future<PresubmitGuardConclusion> _markUnifiedCheckRunConclusion({
-    required PresubmitGuardId guardId,
-    required PresubmitJobState state,
-  }) async {
-    final logCrumb =
-        'checkCompleted(${state.jobName}, ${state.buildNumber}, ${guardId.stage}, ${guardId.slug}, ${state.status})';
-
-    log.info('$logCrumb: ${guardId.documentId}');
-    // We're doing a transactional update, which could fail if multiple tasks
-    // are running at the same time so retry a sane amount of times before
-    // giving up.
-    const r = RetryOptions(maxAttempts: 10, maxDelay: Duration(minutes: 2));
-
-    try {
-      return await r.retry(() {
-        return UnifiedCheckRun.markConclusion(
-          firestoreService: _firestore,
-          guardId: guardId,
-          state: state,
-        );
-      });
-    } on Exception catch (e, s) {
-      log.warn('$logCrumb: Failed to mark unified check run conclusion', e, s);
-      rethrow;
     }
   }
 
@@ -1846,7 +1329,7 @@ $stacktrace
             final checkName = name;
             final fs.Task fsTask;
 
-            // Query the lastest run of the `checkName` againt commit `sha`.
+            // Query the latest run of the `checkName` against commit `sha`.
             final fsTasks = await _firestore.queryRecentTasks(
               limit: 1,
               commitSha: fsCommit.sha,
@@ -1874,8 +1357,6 @@ $stacktrace
           }
 
           success = true;
-        } on NoBuildFoundException {
-          log.warn('No build found to reschedule.');
         } on FormatException catch (e) {
           // See https://github.com/flutter/flutter/issues/165018.
           log.info('CheckName: $name failed due to user error: $e');
@@ -2055,7 +1536,7 @@ $stacktrace
     final EngineArtifacts engineArtifacts;
     if (isFusion) {
       // Fusion repos have presubmits split across two .ci.yaml files.
-      // /ci.yaml
+      // /.ci.yaml
       // /engine/src/flutter/.ci.yaml
       presubmitTargets = [
         ...await getPresubmitTargets(pullRequest),
@@ -2125,16 +1606,6 @@ $stacktrace
       log.warn('Failed to add commits to BigQuery', e);
     }
   }
-
-  /// Parses CheckRun from a previously json string encode
-  CheckRun checkRunFromString(String input) {
-    final checkRunJson = json.decode(input) as Map<String, dynamic>;
-    // Workaround for https://github.com/SpinlockLabs/github.dart/issues/412
-    if (checkRunJson['conclusion'] == 'null') {
-      checkRunJson.remove('conclusion');
-    }
-    return CheckRun.fromJson(checkRunJson);
-  }
 }
 
 /// Describes in `flutter/flutter` which tests to schedule.
@@ -2142,10 +1613,10 @@ enum _FlutterRepoTestsToRun {
   /// Run tests _of_ the engine, and tests in the framework (that use an engine).
   engineTestsAndFrameworkTests,
 
-  /// Run only tests in the framework (that use an engine), skpping engine tests.
+  /// Run only tests in the framework (that use an engine), skipping engine tests.
   frameworkTestsOnly,
 
-  /// No tests.
+  /// Run only the `Linux analyze` target, skipping all other tests.
   frameworkFlutterAnalyzeOnly,
 }
 

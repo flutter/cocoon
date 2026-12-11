@@ -37,7 +37,7 @@ import 'exceptions.dart';
 ///
 ///     User accounts are only authorized if the token's email is verified and
 ///     the user is either a "@google.com" account with a linked Google identity
-///     or is an [AllowedAccount] in Cocoon's Firestore.
+///     or is an [Account] in Cocoon's Firestore.
 ///
 ///  3. If the request has github.com token, then the request will be authenticated
 ///     as a GitHub user account.
@@ -60,7 +60,7 @@ interface class ChainOfAuthentication implements AuthenticationProvider {
   /// Authenticates the specified [request] and returns the associated
   /// [AuthenticatedContext].
   ///
-  /// See the class documentation on [AuthenticationProvider] for a discussion
+  /// See the class documentation on [ChainOfAuthentication] for a discussion
   /// of the different types of authentication that are accepted.
   ///
   /// This will throw an [Unauthenticated] exception if the request is
@@ -163,7 +163,11 @@ class DashboardFirebaseAuthentication implements AuthenticationProvider {
   }
 }
 
-/// Firebase authentication for engprod @google.com
+/// Firebase authentication for administrators, intended for engprod Googlers.
+///
+/// A token is authorized if its email is verified and has an [AdminAccount]
+/// document in the `admin_accounts` Firestore collection. The email's domain
+/// is not checked.
 class DashboardFirebaseAdminAuthentication implements AuthenticationProvider {
   DashboardFirebaseAdminAuthentication({
     required FirebaseJwtValidator validator,
@@ -182,7 +186,8 @@ class DashboardFirebaseAdminAuthentication implements AuthenticationProvider {
   final FirebaseJwtValidator _validator;
   final FirestoreService _firestore;
 
-  /// Attempt to validate a JWT as a Firebase token with email @google.com.
+  /// Attempt to validate a JWT as a Firebase token whose verified email has an
+  /// [AdminAccount].
   @override
   Future<AuthenticatedContext> authenticate(Request request) async {
     try {

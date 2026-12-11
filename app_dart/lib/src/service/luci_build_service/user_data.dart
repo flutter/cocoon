@@ -45,7 +45,7 @@ sealed class BuildBucketUserData {
   /// Returns a JSON object representation of this object.
   Map<String, Object?> toJson();
 
-  /// Returns a byte-serialzied representation of this object.
+  /// Returns a byte-serialized representation of this object.
   ///
   /// This format can be reinterpreted by a `*.fromBytes` constructor.
   @nonVirtual
@@ -114,7 +114,7 @@ abstract final class PresubmitUserData extends BuildBucketUserData {
   /// The check suite ID to which check run belongs.
   int? get checkSuiteId;
 
-  /// The check run ID of the MQ guard build associated with this presubmit.
+  /// The ID of the "Dashboard Checks" guard check run for this presubmit.
   /// Used for Unified check runs.
   int? get guardCheckRunId;
 

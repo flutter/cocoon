@@ -57,7 +57,7 @@ void main() {
     late QueryOptions cocoonOption;
     const testSubscription = 'test-sub';
     const testTopic = 'test-topic';
-    const rollorAuthor = 'engine-flutter-autoroll';
+    const rollerAuthor = 'engine-flutter-autoroll';
     const cocoonRepo = 'cocoon';
     const noAutosubmitLabel = 'no_autosubmit';
 
@@ -218,7 +218,7 @@ void main() {
     });
 
     test(
-      'Failing messages are logged by do not fail the entire request handler',
+      'Failing messages are logged but do not fail the entire request handler',
       () async {
         final pullRequest = generatePullRequest(
           prNumber: 0,
@@ -414,7 +414,7 @@ void main() {
     test('Merges unapproved PR from autoroller', () async {
       final pullRequest = generatePullRequest(
         prNumber: 0,
-        author: rollorAuthor,
+        author: rollerAuthor,
       );
       githubService.pullRequestData = pullRequest;
       unawaited(pubsub.publish(testTopic, pullRequest));

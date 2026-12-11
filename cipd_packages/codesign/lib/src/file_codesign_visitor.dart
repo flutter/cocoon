@@ -21,7 +21,7 @@ enum NotaryStatus { pending, failed, succeeded }
 
 /// Types of codesigning configuration file.
 enum CodesignType {
-  /// Binaries requiring codesigning that do not use APIs requiring entitlements.
+  /// Binaries requiring codesigning that use APIs requiring entitlements.
   withEntitlements(filename: 'entitlements.txt'),
 
   /// Binaries requiring codesigning that DO NOT use APIs requiring entitlements.
@@ -35,7 +35,7 @@ enum CodesignType {
   final String filename;
 }
 
-/// Codesign and notarize all files within a [RemoteArchive].
+/// Codesign and notarize all files within a zip archive.
 class FileCodesignVisitor {
   FileCodesignVisitor({
     required this.codesignCertName,
@@ -59,9 +59,10 @@ class FileCodesignVisitor {
       ..writeAsStringSync(_entitlementsFileContents);
   }
 
-  /// Temp [Directory] to download/extract files to.
+  /// Temp [Directory] to extract files to.
   ///
-  /// This file will be deleted if [validateAll] completes successfully.
+  /// The sub-directories created here during [validateAll] are deleted once
+  /// they have been processed, but this directory itself is not deleted.
   final Directory rootDirectory;
   final FileSystem fileSystem;
   final ProcessManager processManager;
@@ -76,9 +77,9 @@ class FileCodesignVisitor {
   final Duration notarizationTimerDuration;
   final RetryOptions retryOptions;
 
-  // 'Apple developer account email used for authentication with notary service.'
+  // Apple developer account email used for authentication with notary service.
   late String codesignAppstoreId;
-  // Unique password of the apple developer account.'
+  // Unique password of the Apple developer account.
   late String appSpecificPassword;
   // Team-id is used by notary service for xcode version 13+.
   late String codesignTeamId;
@@ -126,7 +127,7 @@ class FileCodesignVisitor {
 </plist>
 ''';
   static final RegExp _notarytoolStatusCheckPattern = RegExp(
-    r'[ ]*status: ([a-zA-z ]+)',
+    r'[ ]*status: ([a-zA-Z ]+)',
   );
   static final RegExp _notarytoolRequestPattern = RegExp(r'id: ([a-z0-9-]+)');
 
@@ -185,13 +186,13 @@ configuration files, please delete or update these file paths accordingly.
     await processRemoteZip();
 
     log.info(
-      'Codesign completed. Codesigned zip is located at $outputZipPath.'
+      'Codesign completed. Codesigned zip is located at $outputZipPath. '
       'If you have uploaded the artifacts back to google cloud storage, please delete'
       ' the folder $outputZipPath and $inputZipPath.',
     );
     if (dryrun) {
       log.info(
-        'code signing dry run has completed, this is a quick sanity check without'
+        'code signing dry run has completed, this is a quick sanity check without '
         'going through the notary service. To run the full codesign process, use --no-dryrun flag.',
       );
     }
@@ -204,7 +205,7 @@ configuration files, please delete or update these file paths accordingly.
   /// zip. Notarizes the engine artifact if [dryrun] is false.
   /// Returns null as result if [dryrun] is true.
   Future<String?> processRemoteZip() async {
-    // download the zip file
+    // The input zip file (downloading it is left to the caller).
     final originalFile = rootDirectory.fileSystem.file(inputZipPath);
 
     // This is the starting directory of the unzipped artifact.
@@ -278,7 +279,7 @@ configuration files, please delete or update these file paths accordingly.
     for (var entity in entities) {
       if (entity is io.Link) {
         log.info(
-          'current file or direcotry ${entity.path} is a symlink to ${(entity as io.Link).targetSync()}, '
+          'current file or directory ${entity.path} is a symlink to ${(entity as io.Link).targetSync()}, '
           'codesign is therefore skipped for the current file or directory.',
         );
         continue;
@@ -319,7 +320,7 @@ configuration files, please delete or update these file paths accordingly.
     }
   }
 
-  /// Unzip an [EmbeddedZip] and visit its children.
+  /// Unzip an embedded zip file and visit its children.
   Future<void> visitEmbeddedZip({
     required FileSystemEntity zipEntity,
     required String parentVirtualPath,
@@ -438,7 +439,7 @@ configuration files, please delete or update these file paths accordingly.
 
       throw CodesignException(
         'Failed to codesign binary or bundle at $binaryOrBundlePath with args: ${args.join(' ')}\n'
-        'stdout:\n${(result.stdout as String).trim()}'
+        'stdout:\n${(result.stdout as String).trim()}\n'
         'stderr:\n${(result.stderr as String).trim()}',
       );
     });
@@ -462,8 +463,9 @@ configuration files, please delete or update these file paths accordingly.
 
   /// Extract entitlements configurations from downloaded zip files.
   ///
-  /// Parse and store codesign configurations detailed in configuration files.
-  /// File paths of entitlement files and non entitlement files will be parsed and stored in [withEntitlementsFiles].
+  /// Parse the configuration file for [codesignType] in [parent] and return
+  /// the file paths listed in it, one per line. Return an empty set if that
+  /// file does not exist. The configuration file is deleted after it is read.
   Future<Set<String>> parseCodesignConfig(
     Directory parent,
     CodesignType codesignType,
@@ -476,7 +478,7 @@ configuration files, please delete or update these file paths accordingly.
       log.warning(
         '$codesignConfigPath not found. '
         'by default, system will assume there is no ${codesignType.filename} file. '
-        'As a result, no binary will be codesigned.'
+        'As a result, no binary will be codesigned. '
         'if this is not intended, please provide them along with the engine artifacts.',
       );
       return <String>{};
@@ -506,14 +508,14 @@ configuration files, please delete or update these file paths accordingly.
       try {
         final notaryFinished = checkNotaryJobFinished(uuid);
         if (notaryFinished) {
+          timer.cancel();
           log.info('successfully notarized ${file.path}');
           completer.complete();
         }
       } catch (e, s) {
+        timer.cancel();
         log.severe('failed to notarize', e, s);
         completer.completeError(e, s);
-      } finally {
-        timer.cancel();
       }
     }
 
@@ -526,7 +528,7 @@ configuration files, please delete or update these file paths accordingly.
   ///
   /// A return value of true means that notarization finished successfully,
   /// false means that the job is still pending. If the notarization fails, this
-  /// function will throw a [ConductorException].
+  /// function will throw a [CodesignException].
   bool checkNotaryJobFinished(String uuid) {
     final args = <String>[
       'xcrun',

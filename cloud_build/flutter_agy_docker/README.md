@@ -28,7 +28,7 @@ podman run --userns=keep-id:uid=1000,gid=1000 -it \
   -v "${PWD}:/app:z" \
   -v "dart_tool_cache:/app/.dart_tool" \
   -v "dart_build_cache:/app/build" \
-  -v "$USER/.gemini:/home/coder/.gemini:z" \
+  -v "$HOME/.gemini:/home/coder/.gemini:z" \
   flutter_docker:latest
 ```
 

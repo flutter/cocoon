@@ -21,7 +21,7 @@ final class PresubmitOrderedSubscription extends PresubmitSubscription {
     required super.luciBuildService,
     required super.githubChecksService,
     required super.ciYamlFetcher,
-    required super.scheduler,
+    required super.presubmitBuildCompletionService,
     required super.firestore,
     super.authProvider,
   }) : super(subscriptionName: 'ordered-presubmit-sub');

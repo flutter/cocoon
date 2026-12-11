@@ -53,7 +53,6 @@ void main() {
     test('Author and reviewer in flutter-hackers, pr approved', () async {
       final review = constructSingleReviewerReview(reviewState: 'APPROVED');
 
-      // githubService.isTeamMemberMockList = [true, true];
       githubService.isTeamMemberMockMap['author1'] = true;
       githubService.isTeamMemberMockMap['keyonghan'] = true;
       final result = await computeValidationResult(review);
@@ -71,7 +70,6 @@ void main() {
     test(
       'Author is a NON member and reviewer is a member, needs 1 more review',
       () async {
-        // githubService.isTeamMemberMockList = [true, true];
         githubService.isTeamMemberMockMap['author1'] = false;
         githubService.isTeamMemberMockMap['keyonghan'] = true;
         final review = constructSingleReviewerReview(reviewState: 'APPROVED');
@@ -93,7 +91,6 @@ void main() {
     test(
       'Author is a NON member and reviewer is a NON member, needs 2 more reviews',
       () async {
-        // githubService.isTeamMemberMockList = [true, true];
         githubService.isTeamMemberMockMap['author1'] = false;
         githubService.isTeamMemberMockMap['keyonghan'] = false;
         final review = constructSingleReviewerReview(reviewState: 'APPROVED');
@@ -115,7 +112,6 @@ void main() {
     test(
       'Author is a member and reviewer is NON member, needs 1 more review',
       () async {
-        // githubService.isTeamMemberMockList = [true, true];
         githubService.isTeamMemberMockMap['author1'] = true;
         githubService.isTeamMemberMockMap['keyonghan'] = false;
         final review = constructSingleReviewerReview(reviewState: 'APPROVED');
@@ -233,7 +229,7 @@ void main() {
       },
     );
 
-    test('Verify author review count does not go negative', () async {
+    test('Author and 3 reviewers are NON members, needs 2 reviews', () async {
       githubService.isTeamMemberMockMap['author1'] = false;
       githubService.isTeamMemberMockMap['ricardoamador'] = false;
       githubService.isTeamMemberMockMap['keyonghan'] = false;

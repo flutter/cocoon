@@ -74,14 +74,14 @@ final class PresubmitGuard extends AppDocument<PresubmitGuard> {
     );
   }
 
-  /// Returns a firebase documentName used in [fromFirestore].
+  /// Returns the Firestore document name for the given parameters.
   static String documentNameFor({
     required RepositorySlug slug,
     required int prNum,
     required int checkRunId,
     required CiStage stage,
   }) {
-    // Document names cannot cannot have '/' in the document id.
+    // Document names cannot have '/' in the document id.
     final docId = documentIdFor(
       slug: slug,
       prNum: prNum,
@@ -225,7 +225,7 @@ final class PresubmitGuard extends AppDocument<PresubmitGuard> {
     return int.parse(prNum);
   }
 
-  /// Which commit this stage is recorded for.
+  /// The check run ID this stage is recorded for.
   int get checkRunId {
     if (fields[fieldCheckRunId] != null) {
       return int.parse(fields[fieldCheckRunId]!.integerValue!);

@@ -11,6 +11,7 @@ export 'package:http_parser/http_parser.dart' show MediaType;
 /// This is used instead of 'dart:io' to keep the library platform-neutral.
 class HttpStatus {
   static const int ok = 200;
+  static const int created = 201;
   static const int accepted = 202;
   static const int permanentRedirect = 308;
   static const int movedTemporarily = 302;
@@ -20,6 +21,7 @@ class HttpStatus {
   static const int notFound = 404;
   static const int methodNotAllowed = 405;
   static const int conflict = 409;
+  static const int tooManyRequests = 429;
   static const int internalServerError = 500;
   static const int serviceUnavailable = 503;
 }

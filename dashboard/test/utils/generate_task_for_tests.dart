@@ -11,7 +11,7 @@ final utc$2020_9_1_12_30 = DateTime.utc(2020, 9, 1, 12, 30);
 /// Generates a [Task] for use in a test fixture with as few fields as possible.
 ///
 /// Based on the [status], fields are filled in automatically in order to make
-/// the returned [Task] sementically valid. For example, a _started_ task (is
+/// the returned [Task] semantically valid. For example, a _started_ task (is
 /// neither new or skipped) includes a [startTime] and a [buildNumberList],
 /// while a _completed_ task (is not in progress) also includes a [finishTime].
 ///
@@ -21,7 +21,7 @@ final utc$2020_9_1_12_30 = DateTime.utc(2020, 9, 1, 12, 30);
 /// relative to [nowTime]:
 /// - [createTime] is 52 minutes before [nowTime];
 /// - [startTime] is 50 minutes before [nowTime];
-/// - [finishTime] is 10 minutes before [nowTime].
+/// - [finishTime] is 2 minutes before [nowTime].
 ///
 /// [nowTime], if omitted, defaults to `DateTime.utc(2020, 9, 1, 12, 30)`,
 /// or [utc$2020_9_1_12_30].
@@ -30,7 +30,7 @@ final utc$2020_9_1_12_30 = DateTime.utc(2020, 9, 1, 12, 30);
 ///
 /// To simulate a task that has been _scheduled_, so is "In Progress", but does
 /// not have any active builds ( is queued), explicitly set [buildNumberList]
-/// to an empty string (`''`), or a string containing less build numbers than
+/// to an empty list (`[]`), or a list containing less build numbers than
 /// the amount of attempts:
 /// ```dart
 /// // .buildNumberList automatically has 1 build
@@ -40,10 +40,10 @@ final utc$2020_9_1_12_30 = DateTime.utc(2020, 9, 1, 12, 30);
 /// generateTaskForTest(status: TaskStatus.inProgress, attempts: 3);
 ///
 /// // .buildNumberList is explicitly empty, indicating a queued build.
-/// generateTaskForTest(status: TaskStatus.inProgress, buildNumberList: '')
+/// generateTaskForTest(status: TaskStatus.inProgress, buildNumberList: [])
 ///
 /// // .buildNumberList has less builds than attempts.
-/// generateTaskForTest(status: TaskStatus.inProgress, buildNumberList: '1,2', attempts: 3)
+/// generateTaskForTest(status: TaskStatus.inProgress, buildNumberList: [1, 2], attempts: 3)
 /// ```
 Task generateTaskForTest({
   required TaskStatus status,

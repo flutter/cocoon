@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:buildbucket/buildbucket_pb.dart' as bbv2;
+import 'package:cocoon_common/cocoon_common.dart';
 import 'package:cocoon_common/core_extensions.dart';
 import 'package:cocoon_common/labels.dart';
 import 'package:cocoon_common_test/cocoon_common_test.dart';
@@ -13,10 +14,13 @@ import 'package:cocoon_server/logging.dart';
 import 'package:cocoon_server_test/mocks.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
+import 'package:cocoon_service/protos.dart' as pb;
 import 'package:cocoon_service/src/model/firestore/commit.dart' as fs;
 import 'package:cocoon_service/src/model/github/checks.dart' hide CheckRun;
+import 'package:cocoon_service/src/model/luci/pubsub_message.dart';
 import 'package:cocoon_service/src/request_handling/exceptions.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
+import 'package:cocoon_service/src/service/content_aware_hash_service.dart';
 import 'package:cocoon_service/src/service/firestore/unified_check_run.dart';
 import 'package:cocoon_service/src/service/github_service.dart';
 import 'package:fixnum/fixnum.dart';
@@ -25,6 +29,7 @@ import 'package:googleapis/bigquery/v2.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
+import '../../model/github/workflow_job_data.dart';
 import '../../src/request_handling/subscription_tester.dart';
 
 final labelEventMap = <String, Object?>{
@@ -44,6 +49,7 @@ void main() {
   late CacheService cache;
   late FakeBuildBucketClient fakeBuildBucketClient;
   late FakeConfig config;
+  late FakeContentAwareHashService contentAwareHash;
   late FakeGithubService githubService;
   late FakeHttpRequest request;
   late FakeScheduler scheduler;
@@ -129,10 +135,12 @@ void main() {
     ).thenAnswer((_) async => PullRequest());
     fakeBuildBucketClient = FakeBuildBucketClient();
     mockGithubChecksUtil = MockGithubChecksUtil();
+    contentAwareHash = FakeContentAwareHashService(config: config);
     scheduler = FakeScheduler(
       config: config,
       buildbucket: fakeBuildBucketClient,
       githubChecksUtil: mockGithubChecksUtil,
+      contentAwareHash: contentAwareHash,
       firestore: firestore,
       bigQuery: BigQueryService.forTesting(
         tabledataResource,
@@ -606,7 +614,10 @@ void main() {
         ),
       );
 
-      expect(tester.post(webhook), throwsA(isA<InternalServerError>()));
+      // Unsupported repos return 200 OK instead of throwing 500 so Pub/Sub
+      // ACKs the message instead of retrying it for 7 days.
+      final response = await tester.post(webhook);
+      expect(response, same(Response.emptyOk));
 
       verifyNever(
         pullRequestsService.edit(
@@ -1468,7 +1479,7 @@ void main() {
       );
     });
 
-    test('Framework no comment if only ci.yamlchanged', () async {
+    test('Framework no comment if only ci.yaml changed', () async {
       const issueNumber = 123;
 
       tester.message = generateGithubWebhookMessage(
@@ -1547,6 +1558,92 @@ void main() {
             argThat(contains(config.missingTestsPullRequestMessageValue)),
           ),
         );
+      },
+    );
+
+    test(
+      'Framework no comment or missing-tests label if only .agents/ changed',
+      () async {
+        const issueNumber = 123;
+        tester.message = generateGithubWebhookMessage(
+          action: 'opened',
+          number: issueNumber,
+        );
+        final slug = RepositorySlug('flutter', 'flutter');
+        const codePatch = '@@ -1,1 +1,2 @@\n+void main() {}\n';
+
+        when(pullRequestsService.listFiles(slug, issueNumber)).thenAnswer(
+          (_) => Stream<PullRequestFile>.fromIterable(<PullRequestFile>[
+            PullRequestFile()
+              ..filename =
+                  '.agents/skills/flutter-cherry-pick/scripts/flutter_cp.dart'
+              ..additionsCount = 1
+              ..patch = codePatch,
+            PullRequestFile()
+              ..filename = '.agents/agents/android-agent/config.yaml'
+              ..additionsCount = 1
+              ..patch = '@@ -1,1 +1,2 @@\n+model: gemini\n',
+            PullRequestFile()
+              ..filename = 'packages/foo/.agents/skills/bar/scripts/helper.dart'
+              ..additionsCount = 1
+              ..patch = codePatch,
+          ]),
+        );
+
+        await tester.post(webhook);
+
+        verifyNever(
+          issuesService.createComment(
+            slug,
+            issueNumber,
+            argThat(contains(config.missingTestsPullRequestMessageValue)),
+          ),
+        );
+        verifyNever(
+          issuesService.addLabelsToIssue(
+            slug,
+            issueNumber,
+            argThat(contains(kMissingTestsLabel)),
+          ),
+        );
+      },
+    );
+
+    test(
+      'Framework comments when non-exempt path resembles .agents/',
+      () async {
+        const issueNumber = 123;
+        tester.message = generateGithubWebhookMessage(
+          action: 'opened',
+          number: issueNumber,
+        );
+        final slug = RepositorySlug('flutter', 'flutter');
+
+        when(pullRequestsService.listFiles(slug, issueNumber)).thenAnswer(
+          (_) => Stream<PullRequestFile>.fromIterable(<PullRequestFile>[
+            PullRequestFile()
+              ..filename = 'foo.agents/skills/helper.dart'
+              ..additionsCount = 1
+              ..patch = '@@ -1,1 +1,2 @@\n+void main() {}\n',
+          ]),
+        );
+
+        await tester.post(webhook);
+
+        verify(
+          issuesService.createComment(
+            slug,
+            issueNumber,
+            argThat(contains(config.missingTestsPullRequestMessageValue)),
+          ),
+        ).called(1);
+        verify(
+          issuesService.addLabelsToIssue(
+            slug,
+            issueNumber,
+            argThat(contains(kMissingTestsLabel)),
+          ),
+        ).called(1);
       },
     );
 
@@ -3652,10 +3749,6 @@ void foo() {
   });
 
   group('github webhook merge_group event', () {
-    setUpAll(() {
-      Scheduler.debugCheckPretendDelay = Duration.zero;
-    });
-
     setUp(() {
       gerritService.commitsValue = [
         generateGerritCommit('c9affbbb12aa40cb3afbe94b9ea6b119a256bebf', 1),
@@ -3699,6 +3792,11 @@ void foo() {
             logThat(
               message: equals(
                 'flutter/packages/c9affbbb12aa40cb3afbe94b9ea6b119a256bebf was found on GoB mirror. Scheduling merge group tasks',
+              ),
+            ),
+            logThat(
+              message: equals(
+                'handleMergeGroupEvent(flutter/packages, c9affbbb12aa40cb3afbe94b9ea6b119a256bebf, simulated): scheduling merge group checks',
               ),
             ),
             logThat(
@@ -4071,7 +4169,7 @@ void foo() {
       expect(scheduler.triggerPresubmitTargetsCnt, 0);
     });
 
-    test('opened PR with CICD label does not schedules tests', () async {
+    test('opened PR with CICD label does not schedule tests', () async {
       tester.message = generateGithubWebhookMessage(
         action: 'opened',
         withCicdLabel: true,
@@ -4083,7 +4181,7 @@ void foo() {
     });
 
     test(
-      'opened PR with adds CICD label if author is member of flutter-hackers',
+      'opened PR adds CICD label if author is member of flutter-hackers',
       () async {
         tester.message = generateGithubWebhookMessage(
           action: 'opened',
@@ -4409,6 +4507,120 @@ void foo() {
       }, const Duration(minutes: 5));
 
       expect(lockAcquired, isTrue);
+    });
+  });
+
+  group('github webhook workflow_job event', () {
+    PushMessage workflowJobMessage({
+      required String payload,
+      String? publishTime,
+    }) {
+      final msg = pb.GithubWebhookMessage(
+        event: 'workflow_job',
+        payload: payload,
+      );
+      return PushMessage(
+        data: msg.writeToJson(),
+        messageId: 'abc123',
+        publishTime: publishTime,
+      );
+    }
+
+    void expectWarning(String substring) {
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: contains(substring),
+              severity: equals(Severity.warning),
+            ),
+          ),
+        ),
+      );
+    }
+
+    test('returns 200 for ignored workflow_job events', () async {
+      contentAwareHash.nextStatusReturn = (
+        status: MergeQueueHashStatus.ignoreJob,
+        contentHash: '',
+      );
+      tester.message = workflowJobMessage(
+        payload: workflowJobTemplate(action: 'in_progress'),
+        publishTime: fakeNow.toUtc().toIso8601String(),
+      );
+
+      expect((await tester.post(webhook)).statusCode, HttpStatus.ok);
+    });
+
+    test('<15m hashUnavailable returns 503 for Pub/Sub retry', () async {
+      contentAwareHash.nextStatusReturn = (
+        status: MergeQueueHashStatus.hashUnavailable,
+        contentHash: '',
+      );
+      tester.message = workflowJobMessage(
+        payload: workflowJobTemplate(),
+        publishTime: fakeNow
+            .subtract(const Duration(minutes: 5))
+            .toUtc()
+            .toIso8601String(),
+      );
+
+      final response = await tester.post(webhook);
+      expect(response.statusCode, HttpStatus.serviceUnavailable);
+      await expectLater(
+        response.body.collectBytes(),
+        completion(
+          decodedAsJson(
+            containsPair(
+              'error',
+              contains('Content-aware hash not yet available'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('>=15m hashUnavailable ACKs with 200 and warns', () async {
+      contentAwareHash.nextStatusReturn = (
+        status: MergeQueueHashStatus.hashUnavailable,
+        contentHash: '',
+      );
+      tester.message = workflowJobMessage(
+        payload: workflowJobTemplate(),
+        publishTime: fakeNow
+            .subtract(const Duration(minutes: 20))
+            .toUtc()
+            .toIso8601String(),
+      );
+
+      expect((await tester.post(webhook)).statusCode, HttpStatus.ok);
+      expectWarning('exceeded retry window');
+    });
+
+    test('missing or malformed publishTime ACKs with 200 and warns', () async {
+      for (final publishTime in [null, 'not-a-timestamp']) {
+        contentAwareHash.nextStatusReturn = (
+          status: MergeQueueHashStatus.hashUnavailable,
+          contentHash: '',
+        );
+        tester.message = workflowJobMessage(
+          payload: workflowJobTemplate(),
+          publishTime: publishTime,
+        );
+        expect((await tester.post(webhook)).statusCode, HttpStatus.ok);
+      }
+      expectWarning('missing or unparseable publishTime; not retrying');
+    });
+
+    test('malformed workflow_job payload ACKs with 200 and warns', () async {
+      tester.message = workflowJobMessage(
+        payload: 'not valid json',
+        publishTime: fakeNow.toUtc().toIso8601String(),
+      );
+
+      expect((await tester.post(webhook)).statusCode, HttpStatus.ok);
+      expectWarning('Failed to parse workflow_job event');
     });
   });
 }

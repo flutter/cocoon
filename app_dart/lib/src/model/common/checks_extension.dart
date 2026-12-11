@@ -31,7 +31,7 @@ extension ChecksExtension on TaskStatus {
     };
   }
 
-  /// Converts a [TaskStatus] to a GitHub check conclusion string.
+  /// Converts a [TaskStatus] to a GitHub [CheckRunConclusion].
   CheckRunConclusion toCheckRunConclusion() {
     return switch (this) {
       .succeeded => .success,

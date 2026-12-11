@@ -28,7 +28,7 @@ void main() {
   late MockRepositoriesService mockRepositoriesService;
   late MockGithubChecksService mockGithubChecksService;
   late FakeCiYamlFetcher ciYamlFetcher;
-  late MockScheduler mockScheduler;
+  late MockPresubmitBuildCompletionService mockPresubmitBuildCompletionService;
   late FakeFirestoreService firestore;
 
   setUp(() async {
@@ -36,7 +36,7 @@ void main() {
 
     config = FakeConfig();
     mockGithubChecksService = MockGithubChecksService();
-    mockScheduler = MockScheduler();
+    mockPresubmitBuildCompletionService = MockPresubmitBuildCompletionService();
 
     ciYamlFetcher = FakeCiYamlFetcher(
       ciYaml: examplePresubmitRescheduleFusionConfig,
@@ -51,7 +51,7 @@ void main() {
       ),
       githubChecksService: mockGithubChecksService,
       authProvider: FakeDashboardAuthentication(),
-      scheduler: mockScheduler,
+      presubmitBuildCompletionService: mockPresubmitBuildCompletionService,
       ciYamlFetcher: ciYamlFetcher,
       firestore: firestore,
     );
@@ -81,7 +81,7 @@ void main() {
         mockGithubChecksService.conclusionForResult(any),
       ).thenAnswer((_) => github.CheckRunConclusion.empty);
       when(
-        mockScheduler.processBuildCompleted(any),
+        mockPresubmitBuildCompletionService.processBuildCompleted(any),
       ).thenAnswer((_) async => true);
 
       tester.message = createPushMessage(
@@ -105,7 +105,9 @@ void main() {
       final response = await tester.post(handler);
 
       expect(response, Response.emptyOk);
-      verify(mockScheduler.processBuildCompleted(any)).called(1);
+      verify(
+        mockPresubmitBuildCompletionService.processBuildCompleted(any),
+      ).called(1);
     },
   );
 }

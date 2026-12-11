@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:cocoon_server/logging.dart';
 import 'package:github/github.dart';
 import 'package:retry/retry.dart';
 
@@ -18,8 +19,10 @@ import 'rerun_validation.dart';
 /// POST: /api/rerun-failed-job
 ///
 /// Parameters:
-///   owner: (string in body) mandatory. The GitHub repository owner.
-///   repo: (string in body) mandatory. The GitHub repository name.
+///   owner: (string in body) optional. The GitHub repository owner.
+///     Defaults to 'flutter'.
+///   repo: (string in body) optional. The GitHub repository name.
+///     Defaults to 'flutter'.
 ///   pr: (int in body) mandatory. The Pull Request number.
 ///   job_name: (string in body) mandatory. The name of the job to re-run.
 final class RerunFailedJob extends ApiRequestHandler {
@@ -70,7 +73,12 @@ final class RerunFailedJob extends ApiRequestHandler {
         guard.checkRunId,
         Config.kDashboardCheckName,
       );
-    } catch (e) {
+    } catch (e, st) {
+      log.error(
+        'Error finding pull request for ${Config.kDashboardCheckName} with ${guard.checkRunId} id',
+        e,
+        st,
+      );
       throw NotFoundException(
         'No pull request found for ${Config.kDashboardCheckName} with ${guard.checkRunId} id',
       );

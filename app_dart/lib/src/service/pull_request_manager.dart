@@ -36,7 +36,7 @@ Set<RepositorySlug> kNeedsTests = <RepositorySlug>{
   Config.packagesSlug,
 };
 
-// Extentions for files that use // for single line comments.
+// Extensions for files that use // for single line comments.
 const Set<String> knownCommentCodeExtensions = <String>{
   'cc',
   'cpp',
@@ -89,7 +89,24 @@ class PullRequestManager {
     final pr = event.pullRequest!;
     final slug = event.repository!.slug();
     final prNumber = pr.number!;
-    final lockKey = 'pr_lock_${slug.owner}_${slug.name}_$prNumber';
+    return runWithPrLock<T>(
+      slug: slug,
+      prNumber: prNumber,
+      cache: cache,
+      action: action,
+    );
+  }
+
+  /// Runs an action with a distributed lock on the pull request identified by [slug] and [prNumber].
+  static Future<T> runWithPrLock<T>({
+    required RepositorySlug slug,
+    required int prNumber,
+    required CacheService cache,
+    required Future<T> Function() action,
+    String lockPrefix = 'pr_lock',
+  }) async {
+    final lockKey =
+        '${lockPrefix}_${slug.owner.toLowerCase()}_${slug.name.toLowerCase()}_$prNumber';
 
     T? result;
     final lockAcquired = await cache.tryLock(
@@ -399,7 +416,7 @@ class PullRequestManager {
     if (!pr.draft! && _isPrivileged) {
       final gitHubClient = await config.createGitHubClient(pullRequest: pr);
       await gitHubClient.issues.addLabelsToIssue(slug, pr.number!, ['CICD']);
-      log.debug('Added CICD label to PR $pr.number');
+      log.debug('Added CICD label to PR ${pr.number}');
       await _scheduleIfMergeable(event);
     } else {
       await scheduler.createAwaitingCicdLabelCheckRun(slug, sha);
@@ -643,6 +660,8 @@ class PullRequestManager {
         filename.endsWith('pubspec.yaml') ||
         filename.endsWith('pubspec.yaml.tmpl') ||
         // Exempt categories.
+        filename.startsWith('.agents/') ||
+        filename.contains('/.agents/') ||
         filename.contains('.gemini/') ||
         filename.contains('.github/') ||
         filename.endsWith('.md') ||
@@ -738,7 +757,7 @@ class PullRequestManager {
     return linesAdded > 0 || linesDeleted != linesTotal;
   }
 
-  // Runs automated test checks for both flutter/packages.
+  // Runs automated test checks for flutter/packages.
   Future<bool> _applyPackageTestChecks(
     GitHub gitHubClient,
     PullRequest pr,
@@ -818,7 +837,7 @@ class PullRequestManager {
       return;
     }
 
-    // For repos migrated to main, close PRs opened against master.
+    // For repos migrated to main, retarget PRs opened against master.
     final isMaster = pr.base?.ref == 'master';
     final isMigrated = defaultBranchName == 'main';
     // PRs should never be open to "beta" or "stable."
@@ -878,7 +897,7 @@ class PullRequestManager {
     final linesAdded = file.additionsCount;
     final linesDeleted = file.deletionsCount;
     final patch = file.patch;
-    // If information is missing, err or the side of assuming it's a non-comment
+    // If information is missing, err on the side of assuming it's a non-comment
     // change.
     if (linesAdded == null || linesDeleted == null || patch == null) {
       return false;
@@ -1088,7 +1107,7 @@ The "Merge" button is also unlocked. To bypass presubmits as well as the tree st
         pullRequest.labels?.any((label) => label.name == kEmergencyLabel) ??
         false;
     if (hasEmergencyLabel) {
-      // The merge queue guard and dashboard checks can be unlocked without approval checks because:
+      // The merge queue guard can be unlocked without approval checks because:
       //
       // * For manual merges the GitHub repo settings already require minimum
       //   approvals before the PR can be submitted.

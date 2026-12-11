@@ -16,6 +16,10 @@ import '../request_handling/exceptions.dart';
 
 /// Runs all the applicable tasks for a given PR and commit hash. This will be
 /// used to unblock rollers when creating a new commit is not possible.
+///
+/// **Currently a no-op**: the call that triggers the presubmit targets is
+/// commented out in [get], so this handler only validates its query
+/// parameters and returns an empty response.
 final class ResetTryTask extends ApiRequestHandler {
   const ResetTryTask({
     required super.config,

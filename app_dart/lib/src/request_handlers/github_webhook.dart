@@ -10,6 +10,7 @@ import 'dart:convert';
 
 import 'package:cocoon_server/logging.dart';
 import 'package:crypto/crypto.dart';
+import 'package:github/github.dart' show RepositorySlug;
 import 'package:meta/meta.dart';
 
 import '../model/firestore/github_webhook_message.dart';
@@ -65,7 +66,9 @@ final class GithubWebhook extends RequestHandler {
 
     final requestString = utf8.decode(requestBytes);
 
-    if (_firestore != null && event == 'merge_group') {
+    if (_firestore != null &&
+        event == 'merge_group' &&
+        _isCiEnabledRepoPayload(requestString)) {
       log.info('GithubWebhook: saving to firestore');
       final now = _now();
       final ttl = now.add(const Duration(days: 7));
@@ -83,6 +86,23 @@ final class GithubWebhook extends RequestHandler {
     return await publish(event, requestString);
   }
 
+  /// Returns whether [payload] belongs to a CI-enabled repository.
+  ///
+  /// Non-CI repositories (such as `WANT_LGTM`-only repos) still publish to
+  /// Pub/Sub so `WANT_LGTM` can waive merge-group checks, but skip Firestore
+  /// `merge_group` archiving so they do not enter CI merge-queue telemetry.
+  bool _isCiEnabledRepoPayload(String payload) {
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded case {'repository': {'full_name': final String fullName}}) {
+        return config.supportedRepos.contains(RepositorySlug.full(fullName));
+      }
+    } catch (e, s) {
+      log.warn('GithubWebhook: failed to extract repository slug', e, s);
+    }
+    return false;
+  }
+
   /// Publishes the [event] and [requestString] to PubSub.
   Future<Response> publish(String event, String requestString) async {
     final message = pb.GithubWebhookMessage.create()
@@ -96,8 +116,8 @@ final class GithubWebhook extends RequestHandler {
 
   /// Ensures signature provided for the given payload matches what is expected.
   ///
-  /// The expected key is the sha1 hash of the payload using the private key of
-  /// the GitHub app.
+  /// The expected key is the sha1 hash of the payload using the webhook secret
+  /// of the GitHub app.
   Future<void> _validateRequest(
     String? signature,
     List<int> requestBody,

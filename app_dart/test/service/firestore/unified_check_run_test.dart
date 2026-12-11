@@ -47,7 +47,7 @@ void main() {
     const sha = 'sha';
 
     group('initializeCiStagingDocument', () {
-      test('creates PresubmitGuard and Checks when enabled for user', () async {
+      test('creates PresubmitGuard and jobs for a pull request', () async {
         config.dynamicConfig = DynamicConfig();
 
         await UnifiedCheckRun.initializeCiStagingDocument(
@@ -311,7 +311,7 @@ void main() {
         expect(checkDoc.buildId, Int64.MAX_VALUE);
       });
     });
-    group('reInitializeFailedChecks', () {
+    group('reInitializeFailedJobs', () {
       late PresubmitGuardId fusionGuardId;
 
       setUp(() async {
@@ -538,8 +538,6 @@ void main() {
 
       final guard = await UnifiedCheckRun.getLatestPresubmitGuardForCheckRun(
         firestoreService: firestoreService,
-        slug: slug,
-        prNum: 1,
         checkRunId: 123,
       );
 
@@ -548,33 +546,30 @@ void main() {
       expect(guard.checkRunId, 123);
     });
 
-    test(
-      'getLatestPresubmitGuardByPullRequestNum returns latest guard',
-      () async {
-        final guard1 = generatePresubmitGuard(
-          checkRun: generateCheckRun(1),
-          headSha: 'abc',
-          prNum: 5678,
-          creationTime: 1000,
-        );
-        final guard2 = generatePresubmitGuard(
-          checkRun: generateCheckRun(2),
-          headSha: 'abc',
-          prNum: 5678,
-          creationTime: 2000,
-        );
+    test('getLatestPresubmitGuardForPrNum returns latest guard', () async {
+      final guard1 = generatePresubmitGuard(
+        checkRun: generateCheckRun(1),
+        headSha: 'abc',
+        prNum: 5678,
+        creationTime: 1000,
+      );
+      final guard2 = generatePresubmitGuard(
+        checkRun: generateCheckRun(2),
+        headSha: 'abc',
+        prNum: 5678,
+        creationTime: 2000,
+      );
 
-        firestoreService.putDocument(guard1);
-        firestoreService.putDocument(guard2);
+      firestoreService.putDocument(guard1);
+      firestoreService.putDocument(guard2);
 
-        final result = await UnifiedCheckRun.getLatestPresubmitGuardForPrNum(
-          firestoreService: firestoreService,
-          slug: slug,
-          prNum: 5678,
-        );
-        expect(result!.checkRunId, 2);
-      },
-    );
+      final result = await UnifiedCheckRun.getLatestPresubmitGuardForPrNum(
+        firestoreService: firestoreService,
+        slug: slug,
+        prNum: 5678,
+      );
+      expect(result!.checkRunId, 2);
+    });
 
     test('getPresubmitJobDetails returns all attempts sorted', () async {
       final check1 = PresubmitJob(
@@ -615,6 +610,60 @@ void main() {
       expect(attempts[1].attemptNumber, 1);
       expect(attempts[1].summary, 'attempt 1');
     });
+
+    test(
+      'getLatestFailedJobs returns the jobs whose latest attempt failed',
+      () async {
+        PresubmitJob job(
+          String jobName,
+          int attemptNumber,
+          TaskStatus status, {
+          int checkRunId = 1234,
+        }) {
+          return PresubmitJob(
+            slug: slug,
+            checkRunId: checkRunId,
+            jobName: jobName,
+            status: status,
+            attemptNumber: attemptNumber,
+            creationTime: attemptNumber * 100,
+          );
+        }
+
+        await firestoreService.writeViaTransaction(
+          documentsToWrites([
+            // Failed on its only attempt.
+            job('linux_test', 1, TaskStatus.failed),
+            // Failed twice: only the latest attempt is returned.
+            job('mac_test', 1, TaskStatus.failed),
+            job('mac_test', 2, TaskStatus.infraFailure),
+            // Failed, then succeeded: not returned.
+            job('windows_test', 1, TaskStatus.failed),
+            job('windows_test', 2, TaskStatus.succeeded),
+            // Failed jobs of another check run: not returned.
+            job('linux_test', 1, TaskStatus.failed, checkRunId: 5678),
+            job('web_test', 1, TaskStatus.failed, checkRunId: 5678),
+          ], exists: false),
+        );
+
+        final failed = await UnifiedCheckRun.getLatestFailedJobs(
+          firestoreService: firestoreService,
+          checkRunId: 1234,
+        );
+
+        expect(
+          {
+            for (final job in failed)
+              job.jobName: (job.checkRunId, job.attemptNumber, job.status),
+          },
+          {
+            'linux_test': (1234, 1, TaskStatus.failed),
+            'mac_test': (1234, 2, TaskStatus.infraFailure),
+          },
+        );
+        expect(failed, hasLength(2));
+      },
+    );
 
     test(
       'reInitializeInProgressJob creates newJob and updates currentJob',

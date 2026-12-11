@@ -78,6 +78,10 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// in-progress when all the failed jobs are retried.
   static const String kPresubmitCheckName = 'Presubmit';
 
+  /// A required check that blocks merging until all requested or explicitly
+  /// specified reviewers have approved the pull request.
+  static const String kWantLgtmCheckName = 'WANT_LGTM';
+
   final CacheService _cache;
   final SecretManager _secrets;
   final http.Client _httpClient;
@@ -85,16 +89,13 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// The [http.Client] to use for requests.
   http.Client get httpClient => _httpClient;
 
-  /// List of Github presubmit supported repos.
+  /// List of Github presubmit supported repos, backed by dynamic
+  /// `ciEnabledRepos` configuration.
   ///
   /// This adds support for the `waiting for tree to go green label` to the repo.
   ///
   /// Relies on the GitHub Checks API being enabled for this repo.
-  Set<gh.RepositorySlug> get supportedRepos => <gh.RepositorySlug>{
-    cocoonSlug,
-    flutterSlug,
-    packagesSlug,
-  };
+  Set<gh.RepositorySlug> get supportedRepos => flags.ciEnabledRepoSlugs;
 
   /// Repositories that have all tasks scheduled immediately upon merge.
   ///
@@ -110,7 +111,7 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// [2]: https://github.com/flutter/packages/blob/7e6aaf4a2dce3147e98dc3b2e9539873054eaa5a/.github/workflows/release.yml#L53-L79
   static final guaranteedSchedulingRepos = Set.unmodifiable({packagesSlug});
 
-  /// Repositories where postsubmit tasks are recored as check-runs on Github.
+  /// Repositories where postsubmit tasks are recorded as check-runs on GitHub.
   ///
   /// In particular, the `flutter/packages` repository has [GitHub actions][1]
   /// that want to know [wait until][2] all of the tests, which are recorded as
@@ -145,7 +146,7 @@ interface class Config extends DynamicallyUpdatedConfig {
     return defaultBranches[slug] ?? kDefaultBranchName;
   }
 
-  /// Memorystore subcache name to store [CocoonConfig] values in.
+  /// Memorystore subcache name to store [Config] values in.
   static const String configCacheName = 'config';
 
   /// Default properties when rerunning a prod build.
@@ -189,13 +190,6 @@ interface class Config extends DynamicallyUpdatedConfig {
 
   Future<String> get githubAppId => _getSingleValue('APP_DART_GITHUBAPP_ID');
 
-  Future<Map<String, dynamic>> get githubAppInstallations async {
-    final installations = await _getSingleValue(
-      'APP_DART_GITHUBAPP_INSTALLATIONS',
-    );
-    return jsonDecode(installations) as Map<String, dynamic>;
-  }
-
   // Default recipe bundle used when the PR's base branch name does not exist in
   // the recipes GoB project.
   CipdVersion get defaultRecipeBundleRef => const CipdVersion(branch: 'main');
@@ -203,7 +197,7 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// Which branches on `flutter/flutter` are considered "release" branches.
   List<String> get releaseBranches => const ['stable', 'beta', 'staging'];
 
-  /// What file, in `flutter/flutter`, defines the releaes candidate branch.
+  /// What file, in `flutter/flutter`, defines the release candidate branch.
   String get releaseCandidateBranchPath =>
       'bin/internal/release-candidate-branch.version';
 
@@ -311,7 +305,7 @@ interface class Config extends DynamicallyUpdatedConfig {
   static String newCommitIsNeeded({required String sha}) =>
       'An existing Git SHA, `$sha`, was detected, and no actions were taken.\n'
       '\n'
-      'To re-trigger presubmits after closing or re-opeing a PR, or pushing a '
+      'To re-trigger presubmits after closing or re-opening a PR, or pushing a '
       'HEAD commit (i.e. with `--force`) that already was pushed before, push '
       'a blank commit (`git commit --allow-empty -m "Trigger Build"`) or '
       'rebase to continue.';
@@ -469,9 +463,15 @@ interface class Config extends DynamicallyUpdatedConfig {
   }
 
   Future<Uint8List> _generateGithubToken(gh.RepositorySlug slug) async {
-    final appInstallations = await githubAppInstallations;
     final appInstallation =
-        appInstallations[slug.fullName]['installation_id'] as String?;
+        flags.githubAppInstallations[slug.fullName] ??
+        flags.githubAppInstallations[slug.fullName.toLowerCase()];
+    if (appInstallation == null) {
+      throw StateError(
+        'Missing GitHub App installation ID for ${slug.fullName} '
+        'in dynamic config githubAppInstallations',
+      );
+    }
     final jsonWebToken = generateGitHubJws(
       privateKeyPem: await githubPrivateKey,
       githubAppId: await githubAppId,

@@ -17,11 +17,11 @@ const String kGithubGoldStatusDescriptionField = 'description';
 const String kGithubGoldStatusUpdatesField = 'updates';
 const String kGithubGoldStatusRepositoryField = 'repository';
 
-/// A update having been posted to a GitHub PR on the status of the build.
+/// An update having been posted to a GitHub PR on its `flutter-gold` status.
 ///
 /// This documents layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/commits/
+///  /projects/flutter-dashboard/databases/cocoon/documents/githubGoldStatuses/
 ///    document: <this.slug.owner>_<this.slug.name>_<this.prNumber>
 /// ```
 final class GithubGoldStatus extends AppDocument<GithubGoldStatus> {

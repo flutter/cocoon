@@ -1,0 +1,145 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/flutter/cocoon/main/app_dart/config.schema.json",
+  "title": "Flutter CI (Cocoon) DynamicConfig",
+  "description": "Schema for app_dart/config.yaml, matching DynamicConfig in app_dart/lib/src/service/flags/dynamic_config.dart.",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "repoSlug": {
+      "type": "string",
+      "pattern": "^[a-z0-9._-]+/[a-z0-9._-]+$",
+      "description": "Lowercase GitHub repository slug in owner/name format."
+    }
+  },
+  "properties": {
+    "allowManualTreeClosures": {
+      "type": "boolean",
+      "deprecated": true,
+      "description": "Legacy unused flag retained for backwards compatibility."
+    },
+    "backfillerCommitLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Upper limit of commit rows scanned per backfiller API call."
+    },
+    "ciEnabledRepos": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/definitions/repoSlug"
+      },
+      "description": "GitHub repositories onboarded to Flutter CI (.ci.yaml, LUCI, GoB). Every entry must also exist in githubAppInstallations."
+    },
+    "githubAppInstallations": {
+      "type": "object",
+      "description": "GitHub App installation IDs keyed by lowercase owner/name repository slug.",
+      "propertyNames": {
+        "$ref": "#/definitions/repoSlug"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "ciYaml": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "description": "Flags related to resolving .ci.yaml."
+    },
+    "contentAwareHashing": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Flags associated with content-aware hashing.",
+      "properties": {
+        "waitOnContentHash": {
+          "type": "boolean",
+          "description": "Whether merge groups wait for content-aware hashing before scheduling builds."
+        }
+      }
+    },
+    "closeMqGuardAfterPresubmit": {
+      "type": "boolean",
+      "description": "Whether to close the Merge Queue Guard right after LUCI presubmit completes."
+    },
+    "enableGeminiLogAnalysis": {
+      "type": "boolean",
+      "description": "Whether to enable Gemini log analysis."
+    },
+    "dynamicTestSuppression": {
+      "type": "boolean",
+      "description": "Whether to allow tree status suppression for specific failed tests."
+    },
+    "geminiModel": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Gemini model name used for log analysis."
+    },
+    "resetFailedCheckRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controls whether failed check runs can be reset to in progress.",
+      "properties": {
+        "useForAll": {
+          "type": "boolean",
+          "description": "Whether all users can reset failed check runs."
+        },
+        "useForUsers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "GitHub logins allowed to reset failed check runs when useForAll is false."
+        }
+      }
+    },
+    "orderedPresubmit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controls ordered processing of LUCI presubmit build progress notifications.",
+      "properties": {
+        "useForAll": {
+          "type": "boolean",
+          "description": "Whether ordered presubmit processing applies to all users."
+        },
+        "useForUsers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "GitHub logins opted into ordered presubmit processing when useForAll is false."
+        }
+      }
+    },
+    "wantLgtm": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controls WANT_LGTM pull request merge blocking.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Global kill-switch for WANT_LGTM reconciliation and check run mutations."
+        },
+        "useForAllRepos": {
+          "type": "boolean",
+          "description": "Whether WANT_LGTM applies to all repositories."
+        },
+        "enabledRepos": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/repoSlug"
+          },
+          "description": "Repositories enabled for WANT_LGTM. Every entry must also exist in githubAppInstallations."
+        }
+      }
+    }
+  }
+}

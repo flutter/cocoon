@@ -23,7 +23,7 @@ enum Severity implements Comparable<Severity> {
   /// Production apps will often completely omit debug logs.
   debug,
 
-  /// Rotuine information, such as ongoing status or performance.
+  /// Routine information, such as ongoing status or performance.
   info,
 
   /// Normal but significant events, such as configuration changes.
@@ -51,7 +51,7 @@ enum Severity implements Comparable<Severity> {
   /// API to reflect the current state is often a critical error.
   critical,
 
-  /// Events that are unambigously a sign of requiring human intervention.
+  /// Events that are unambiguously a sign of requiring human intervention.
   alert,
 
   /// Events that indicate a critical system is offline or completely unusable.

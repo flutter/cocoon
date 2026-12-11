@@ -6,7 +6,6 @@ import 'package:github/github.dart';
 import 'package:meta/meta.dart';
 
 import 'config.dart';
-import 'github_service.dart';
 
 /// Provides the ability to query a PR for the files changed.
 ///
@@ -14,7 +13,7 @@ import 'github_service.dart';
 /// implementation details; for example between using [GithubApiGetFilesChanged]
 /// and a hypothetical future `ActionsArtifactGetFilesChanged`.
 abstract interface class GetFilesChanged {
-  /// Returns a future that comples with [FilesChanged].
+  /// Returns a future that completes with [FilesChanged].
   ///
   /// There are two possible outcomes:
   /// - [InconclusiveFilesChanged] an error state that is non-fatal;
@@ -22,13 +21,13 @@ abstract interface class GetFilesChanged {
   Future<FilesChanged> get(RepositorySlug slug, int pullRequestNumber);
 }
 
-/// Uses []"List pull requests files"](https://docs.github.com/en/rest/pulls/pulls?apiVersion=2022-11-28#list-pull-requests-files).
+/// Uses ["List pull requests files"](https://docs.github.com/en/rest/pulls/pulls?apiVersion=2022-11-28#list-pull-requests-files).
 ///
 /// This implementation has a limitation where if too many files are returned we
 /// consider the result [InconclusiveFilesChanged], as we aren't sure we can get
 /// every page of results.
 final class GithubApiGetFilesChanged implements GetFilesChanged {
-  /// Creates from [GithubService].
+  /// Creates from [Config].
   const GithubApiGetFilesChanged(this._config);
   final Config _config;
 
@@ -70,7 +69,7 @@ sealed class FilesChanged {
 
 /// An inconclusive request: assume that all files were changed.
 ///
-/// For debugging, [reason] contains details on why the reuslt was inconclusive.
+/// For debugging, [reason] contains details on why the result was inconclusive.
 final class InconclusiveFilesChanged extends FilesChanged {
   const InconclusiveFilesChanged({
     required super.pullRequestNumber,

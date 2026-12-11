@@ -17,16 +17,16 @@ Example config:
 # /.ci.yaml
 
 # Enabled branches is a list of regexes, with the assumption that these are full line matches.
-# Internally, Cocoon prefixes these with $ and suffixes with ^ to enable matches.
+# Internally, Cocoon prefixes these with ^ and suffixes with $ to enable matches.
 enabled_branches:
   - main
-  - flutter-\\d+\\.\\d+-candidate\\.\\d+
+  - flutter-\d+\.\d+-candidate\.\d+
 
 # Platform properties defines common properties shared among targets from the same platform.
 platform_properties:
   linux:
     properties:
-      # os will be inherited by all Linux targets, but it can be overrided at the target level
+      # os will be inherited by all Linux targets, but it can be overridden at the target level
       os: Linux
 
 targets:
@@ -35,18 +35,14 @@ targets:
 # name: A human readable string to uniquely identify this target.
 #       The first word indicates the platform this test will be run on. This should match
 #       to an existing platform under platform_properties.
-# recipes: LUCI recipes the target follows to run tests
-#          https://flutter.googlesource.com/recipes/+/refs/heads/main/recipes/
+# recipe: LUCI recipe the target follows to run tests
+#         https://flutter.googlesource.com/recipes/+/refs/heads/main/recipes/
 # bringup: Whether this target is under active development and should not block the tree.
 #          If true, will not run in presubmit and will not block postsubmit.
 # presubmit: Whether to run this target on presubmit (defaults to true).
 # postsubmit: Whether to run this target on postsubmit (defaults to true).
-# run_if: List of path regexes that can trigger this target on presubmit.
-#         If none are passed, it will evaluare run_if_not. If both are empty the target
-#         will always run in presubmit.
-# run_if_not: List of path regexes used to filter out presubmit targets. The target will
-#         be run only if the files changed do not match any paths in this list. If run_if
-#         is provided and not empty run_if_not will be ignored.
+# run_if: List of path globs that can trigger this target on presubmit.
+#         If none are passed, the target will always run in presubmit.
 # enabled_branches: List of strings of branches this target can run on.
 #                   This overrides the global enabled_branches.
 # properties: A map of string, string. Values are parsed to their closest data model.
@@ -60,12 +56,12 @@ targets:
 #
 # Bringup example:
 # Linux licenses will run on postsubmit, but it also passes the properties
-# `analyze=true` to the builder. Since `bringup=true`, presubmit is not run,
+# `analyze=license` to the builder. Since `bringup=true`, presubmit is not run,
 # and postsubmit runs will not block the tree.
  - name: Linux licenses
    bringup: true
    properties:
-     - analyze: license
+     analyze: license
 
 #
 # Tags example:
@@ -76,7 +72,7 @@ targets:
      tags: >-
        ["framework", "hostonly"]
    postsubmit_properties:
-     - upload_metrics: "true"
+     upload_metrics: "true"
 
 #
 # Devicelab example:
@@ -84,7 +80,7 @@ targets:
 # 1) target name follows format of `<platform> <taskname>`
 # 2) properties
 #    2.1) update `tags` based on hosts, devices, and tests type. These tags will be used for statistic analysis.
-#    2.2) a `taskname` property is required, which should match the task name
+#    2.2) a `task_name` property is required, which should match the task name
 #
 # Here is the target config for a task named: `analyzer_benchmark.dart`.
  - name: Linux_android analyzer_benchmark
@@ -207,7 +203,7 @@ clobber: "true"
     <td>config_name</td>
     <td>The config name of the targets. It is used for <a href="https://flutter.googlesource.com/recipes/+/refs/heads/main/recipes/engine_v2">`Engine V2 recipes`</a>,
 and is a one-on-one map to the config files located under <a href="https://github.com/flutter/engine/tree/main/ci/builders">`ci/builders`</a>. This is
-not needed for targets using none `Engine V2 recipes`.
+not needed for targets using non-`Engine V2 recipes`.
     </td>
     <td>N/A</td>
     <td>string</td>
@@ -252,7 +248,8 @@ cores: "8"
   </tr>
   <tr>
     <td>dependencies</td>
-    <td>JSON list of objects with "dependency" and optionally "version".
+    <td>JSON list of objects with "dependency" and "version". When Cocoon validates a config on the
+default branch, it rejects any dependency whose "version" is missing, empty or "latest".
 The list of supported deps is in <a href="https://cs.opensource.google/flutter/recipes/+/master:recipe_modules/flutter_deps/api.py">flutter_deps recipe_module</a>.
 Dependencies generate a corresponding swarming cache that can be used in the
 recipe code. The path of the cache will be the name of the dependency.
@@ -266,10 +263,10 @@ Versions can be located in <a href="https://chrome-infra-packages.appspot.com">C
 ``` yaml
 dependencies: >-
   [
-    {"dependency": "android_sdk"},
-    {"dependency": "chrome_and_driver", "version": "latest"},
-    {"dependency": "clang"},
-    {"dependency": "goldctl"}
+    {"dependency": "android_sdk", "version": "version:35v1"},
+    {"dependency": "chrome_and_driver", "version": "version:125.0.6422.141"},
+    {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
+    {"dependency": "goldctl", "version": "git_revision:2387d6fff449587eecbb7e45b2692ca0710b63b9"}
   ]
 ```
 </td>
@@ -353,8 +350,8 @@ gclient_variables: >-
 ``` yaml
 ignore_cache_paths: >-
   [
-    "buibuilder/src/flutter/prebuilts/SDKs",
-    "builder/src/flutter/prebuilts/Library"lder"
+    "builder/src/flutter/prebuilts/SDKs",
+    "builder/src/flutter/prebuilts/Library"
   ]
 ```
 </td>
@@ -491,9 +488,9 @@ test_timeout_secs: "2700"
         properties:
           build_host: "true"
           dependencies: >-
-          [
-              {"dependency": "open_jdk", "version": "11"}
-          ]
+            [
+                {"dependency": "open_jdk", "version": "11"}
+            ]
         timeout: 60
       ```
     - Send PR, wait for the checks to go green (**the change takes effect on both presubmit and postsubmit as cocoon scheduling**
@@ -505,7 +502,7 @@ test_timeout_secs: "2700"
    3. Local LUCI runs need to wait
    4. Package cache needs to wait for roll out
 
-**Note:** updates on other entries except `properties` will not take effect immediately. Ths PR needs
+**Note:** updates on other entries except `properties` will not take effect immediately. This PR needs
 to be landed first to wait for changes propagated in infrastructure.
 
 #### Update target platform
@@ -549,7 +546,7 @@ Add a new config:
 After validating the new target passes, lands the clean up change by removing the config of old target
 `Linux_android web_size__compile_test` and removing the `bringup: true` for the new target.
 
-Note: this change may affect benchmark metrics. Notify the metrics sherrif to monitor potential regression.
+Note: this change may affect benchmark metrics. Notify the metrics sheriff to monitor potential regression.
 
 ### External Tests
 

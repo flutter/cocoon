@@ -165,7 +165,7 @@ void main() {
     );
 
     test(
-      'ValidateCheckRuns succes with multiple successful check runs.',
+      'ValidateCheckRuns success with multiple successful check runs.',
       () async {
         githubService.checkRunsData = multipleCheckRunsMock;
         final checkRuns = await githubService.getCheckRuns(slug, 'ref');
@@ -254,7 +254,7 @@ void main() {
     );
 
     test(
-      'ValidateCheckRuns allSucces false but no failures recorded.',
+      'ValidateCheckRuns allSuccess false but no failures recorded.',
       () async {
         /// This test just checks that a checkRun that has not yet completed and
         /// does not cause failure is a candidate to be temporarily ignored.
@@ -673,28 +673,9 @@ void main() {
       githubService.checkRunsData = checkRunsMock;
 
       final value = await ciSuccessful.validate(queryResult, npr);
-      // fails because in this case there is only a single fail status
+      // Fails because the tree status has not been reported yet.
       expect(false, value.result);
-      // Remove label.
-      expect(value.action, Action.IGNORE_TEMPORARILY);
-      expect(value.message, 'Hold to wait for the tree status ready.');
-    });
-
-    test('Commit has no statuses to verify.', () async {
-      final queryResultJsonDecode =
-          jsonDecode(noStatusInCommitJson) as Map<String, dynamic>;
-      final queryResult = QueryResult.fromJson(queryResultJsonDecode);
-      expect(queryResult, isNotNull);
-      final pr = queryResult.repository!.pullRequest!;
-      expect(pr, isNotNull);
-
-      final npr = generatePullRequest();
-      githubService.checkRunsData = checkRunsMock;
-
-      final value = await ciSuccessful.validate(queryResult, npr);
-      // fails because in this case there is only a single fail status
-      expect(false, value.result);
-      // Remove label.
+      // Ignore temporarily; the label is not removed.
       expect(value.action, Action.IGNORE_TEMPORARILY);
       expect(value.message, 'Hold to wait for the tree status ready.');
     });
@@ -713,9 +694,9 @@ void main() {
       githubService.checkRunsData = checkRunsMock;
 
       final value = await ciSuccessful.validate(queryResult, npr);
-      // fails because in this case there is only a single fail status
+      // Fails because the tree status has not been reported yet.
       expect(false, value.result);
-      // Remove label.
+      // Ignore temporarily; the label is not removed.
       expect(value.action, Action.IGNORE_TEMPORARILY);
       expect(value.message, 'Hold to wait for the tree status ready.');
     });
@@ -789,14 +770,14 @@ void main() {
         final value = await ciSuccessful.validate(queryResult, npr);
         // No failure.
         expect(value.result, isTrue);
-        // Remove label.
+        // Ignore failure (emergency label).
         expect(value.action == Action.IGNORE_FAILURE, isTrue);
         expect(value.message, isEmpty);
       },
     );
 
     test(
-      'Commit has statuses to verify, action failure, no message.',
+      'Commit has statuses to verify, action ignore temporarily, no message.',
       () async {
         final queryResultJsonDecode =
             jsonDecode(nonNullStatusFAILURECommitRepositoryJson)
@@ -813,9 +794,9 @@ void main() {
         githubService.checkRunsData = checkRunsMock;
 
         final value = await ciSuccessful.validate(queryResult, npr);
-        // No failure.
+        // Fails because tree-status is failing.
         expect(false, value.result);
-        // Remove label.
+        // Ignore temporarily; the label is not removed.
         expect(value.action == Action.IGNORE_TEMPORARILY, isTrue);
         expect(value.message, isEmpty);
       },

@@ -9,6 +9,7 @@ import 'package:cocoon_service/src/model/commit_ref.dart';
 import 'package:cocoon_service/src/model/common/presubmit_completed_check.dart';
 import 'package:cocoon_service/src/model/firestore/base.dart';
 import 'package:cocoon_service/src/service/config.dart';
+import 'package:cocoon_service/src/service/luci_build_service/build_tags.dart';
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:github/github.dart';
@@ -17,7 +18,7 @@ import 'package:test/test.dart';
 void main() {
   useTestLoggerPerTest();
 
-  group('PresubmitCompletedCheck', () {
+  group('PresubmitCompletedJob', () {
     const sha = 'abc';
     final slug = RepositorySlug('flutter', 'flutter');
 
@@ -80,6 +81,48 @@ void main() {
 
       expect(check.status, TaskStatus.neutral);
       expect(check.summary, 'Suppressed message\n---\nBuild failed.');
+    });
+
+    test('isMergeQueue detects merge queue via tag or branch', () {
+      expect(
+        PresubmitCompletedJob.isMergeQueue(
+          tags: BuildTags([InMergeQueueBuildTag()]),
+          branch: 'master',
+        ),
+        isTrue,
+      );
+      expect(
+        PresubmitCompletedJob.isMergeQueue(
+          tags: BuildTags(),
+          branch: 'gh-readonly-queue/master/pr-123-abc',
+        ),
+        isTrue,
+      );
+      expect(
+        PresubmitCompletedJob.isMergeQueue(tags: BuildTags(), branch: 'master'),
+        isFalse,
+      );
+      expect(
+        PresubmitCompletedJob.isMergeQueue(tags: BuildTags(), branch: null),
+        isFalse,
+      );
+    });
+
+    test('fromBuild detects merge queue via InMergeQueueBuildTag', () {
+      final build = Build(
+        id: Int64(1),
+        builder: BuilderID(builder: 'Linux A'),
+        status: Status.INFRA_FAILURE,
+        tags: [InMergeQueueBuildTag().toStringPair()],
+      );
+      final userData = PresubmitUserData(
+        commit: CommitRef(slug: slug, sha: sha, branch: 'master'),
+        checkRunId: 1234,
+        checkSuiteId: 10,
+      );
+
+      final check = PresubmitCompletedJob.fromBuild(build, userData);
+      expect(check.isMergeGroup, isTrue);
     });
   });
 }

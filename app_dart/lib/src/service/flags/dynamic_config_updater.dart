@@ -4,6 +4,7 @@
 
 import 'dart:math' show Random;
 import 'package:cocoon_server/logging.dart';
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:retry/retry.dart';
 import 'package:yaml/yaml.dart' show YamlMap, loadYaml;
@@ -93,6 +94,8 @@ interface class DynamicConfigUpdater {
     }
   }
 
+  static const _equality = DeepCollectionEquality();
+
   /// Produce a simple diff of the changing flags.
   List<String> _diffConfigChanges(
     Map<String, Object?> oldFlags,
@@ -102,18 +105,21 @@ interface class DynamicConfigUpdater {
   }) {
     diffs ??= <String>[];
 
-    for (final MapEntry(:key, :value) in oldFlags.entries) {
-      if (value is Map) {
+    for (final key in {...oldFlags.keys, ...newFlags.keys}) {
+      final oldValue = oldFlags[key];
+      final newValue = newFlags[key];
+      if (oldValue is Map<String, Object?> &&
+          newValue is Map<String, Object?>) {
         _diffConfigChanges(
-          value as Map<String, Object?>,
-          newFlags[key] as Map<String, Object?>,
+          oldValue,
+          newValue,
           diffs: diffs,
           chain: '$chain.$key',
         );
         continue;
       }
-      if (value != newFlags[key]) {
-        diffs.add('$chain.$key $value -> ${newFlags[key]}');
+      if (!_equality.equals(oldValue, newValue)) {
+        diffs.add('$chain.$key $oldValue -> $newValue');
       }
     }
     return diffs;

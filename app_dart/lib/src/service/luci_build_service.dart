@@ -23,7 +23,6 @@ import '../model/commit_ref.dart';
 import '../model/firestore/pr_check_runs.dart' as fs;
 import '../model/firestore/task.dart' as fs;
 import '../model/github/checks.dart' as cocoon_checks;
-import 'exceptions.dart';
 import 'luci_build_service/build_tags.dart';
 import 'luci_build_service/cipd_version.dart';
 import 'luci_build_service/engine_artifacts.dart';
@@ -31,8 +30,8 @@ import 'luci_build_service/pending_task.dart';
 import 'luci_build_service/user_data.dart';
 
 /// Class to interact with LUCI buildbucket to get, trigger
-/// and cancel builds for github repos. It uses [_config.luciTryBuilders] to
-/// get the list of available builders.
+/// and cancel builds for github repos. It uses
+/// [BuildBucketClient.listBuilders] to get the list of available builders.
 class LuciBuildService {
   LuciBuildService({
     required Config config,
@@ -80,7 +79,7 @@ class LuciBuildService {
   static const String subCacheName = 'luci';
 
   // the Request objects here are the BatchRequest object in bbv2.
-  /// Shards [rows] into several sublists of size [maxEntityGroups].
+  /// Shards [requests] into several sublists of size [maxShardSize].
   Future<List<List<bbv2.BatchRequest_Request>>> _shard({
     required List<bbv2.BatchRequest_Request> requests,
     required int maxShardSize,
@@ -152,9 +151,9 @@ class LuciBuildService {
     );
   }
 
-  /// Fetches an Iterable of try BuildBucket [Build]s.
+  /// Fetches an Iterable of BuildBucket [Build]s.
   ///
-  /// Returns an iterable of try BuildBucket [Build]s for a given
+  /// Returns an iterable of BuildBucket [Build]s for a given
   /// [builderName], [bucket], and [tags].
   Future<Iterable<bbv2.Build>> _getBuilds({
     required String? builderName,
@@ -203,7 +202,7 @@ class LuciBuildService {
     return builds;
   }
 
-  /// Checks if [proposedVersion] exists as a recipe branch.
+  /// Checks if [branch] exists as a recipe branch.
   ///
   /// If it does not, logs and falls back to [CipdVersion.defaultRecipe].
   Future<CipdVersion> _getAndCheckRecipeVersion({
@@ -237,7 +236,7 @@ class LuciBuildService {
   /// Schedules presubmit [targets] on BuildBucket for [pullRequest].
   ///
   /// [engineArtifacts] determines how framework tests download and use the Flutter engine by
-  /// providing `FLUTTER_PREBUILT_ENGINE_VERISON` if set. For builds that are not running
+  /// providing `FLUTTER_PREBUILT_ENGINE_VERSION` if set. For builds that are not running
   /// framework tests, provide [EngineArtifacts.noFrameworkTests].
   Future<List<Target>> scheduleTryBuilds({
     required List<Target> targets,
@@ -315,7 +314,7 @@ class LuciBuildService {
         stage: stage,
       );
       // We need to store PR to checkrun mapping in order to get PR later in
-      // [Scheduler.proceedUnifiedCheckRunToTestingStage] method
+      // [Scheduler.proceedToCiTestingStage] method
       checkRuns.add(dashboardChecks);
       log.info(
         'Created unified check run ${dashboardChecks.id} for PR# ${pullRequest.number}',
@@ -323,7 +322,7 @@ class LuciBuildService {
     }
 
     for (final MapEntry(key: target, value: attemptNumber) in targets.entries) {
-      // In merge queue create individual check runs for each target.
+      // With no guard check run, create individual check runs for each target.
       if (dashboardChecks == null) {
         final checkRun = await _githubChecksUtil.createCheckRun(
           _config,
@@ -363,7 +362,7 @@ class LuciBuildService {
           case SpecifiedEngineArtifacts(:final commitSha, :final flutterRealm):
             properties.addAll({
               // If we've touched the engine, we must use the current git sha's uploaded engine artifacts.
-              // Otherwise, let the flutter tool find the previously built artfiacts (using content-aware hashing).
+              // Otherwise, let the flutter tool find the previously built artifacts (using content-aware hashing).
               // TODO(matanlurey): Review with jtmcdole to ensure this is correct.
               if (engineArtifacts.isBuiltFromSource)
                 'flutter_prebuilt_engine_version': commitSha,
@@ -387,20 +386,15 @@ class LuciBuildService {
           scheduleBuild: _createPresubmitScheduleBuild(
             slug: slug,
             sha: pullRequest.head!.sha!,
-            //Use target.value.name here otherwise tests will die due to null checkRun.name.
+            //Use target.name here otherwise tests will die due to null checkRun.name.
             checkName: target.name,
             pullRequestNumber: pullRequest.number!,
             cipdVersion: cipdVersion,
             userData: userData,
             properties: properties,
-            // In merge queue use check run id otherwise guard check run id.
             tags: BuildTags([
               if (pullRequest.user?.login != null)
                 AuthorBuildTag(value: pullRequest.user!.login!),
-              if (dashboardChecks != null)
-                GuardCheckRunIdBuildTag(guardCheckRunId: dashboardChecks.id!),
-              if (dashboardChecks == null && userData.checkRunId != null)
-                GitHubCheckRunIdBuildTag(checkRunId: userData.checkRunId!),
               if (attemptNumber > 1)
                 CurrentAttemptBuildTag(attemptNumber: attemptNumber),
               if (isOrderedPresubmit)
@@ -469,7 +463,7 @@ class LuciBuildService {
               Config.kPresubmitCheckName,
               output: const CheckRunOutput(
                 title: Config.kPresubmitCheckName,
-                summary: Scheduler.kPresubmitCheckDescription,
+                summary: GithubChecksService.kPresubmitCheckDescription,
               ),
               status: CheckRunStatus.inProgress,
               detailsUrl: checkRun.detailsUrl,
@@ -529,7 +523,7 @@ class LuciBuildService {
     }
   }
 
-  /// Cancels all the current builds against the give [sha] with [reason].
+  /// Cancels all the current builds against the given [sha] with [reason].
   Future<void> cancelBuildsBySha({
     required String sha,
     required String reason,
@@ -569,14 +563,13 @@ class LuciBuildService {
     }
   }
 
-  /// Sends [ScheduleBuildRequest] using information from a given build's
-  /// [BuildPushMessage].
+  /// Sends [ScheduleBuildRequest] using information from a given [build].
   ///
   /// The buildset, user_agent, and github_link tags are applied to match the
-  /// original build. The build properties and user data from the original build
-  /// are also preserved.
+  /// original build. The build properties from the original build are also
+  /// preserved, while the user data is taken from [userData].
   ///
-  /// The [currentAttempt] is used to track the number of current build attempt.
+  /// The [nextAttempt] is recorded as the attempt number of the new build.
   Future<bbv2.Build> reschedulePresubmitBuild({
     required String builderName,
     required bbv2.Build build,
@@ -615,31 +608,23 @@ class LuciBuildService {
         .toList();
   }
 
-  /// Sends postsubmit [ScheduleBuildRequest] for a commit using [checkRunEvent], [Commit], [Task], and [Target].
+  /// Reschedules the postsubmit build of [task] on [commit] after a re-run of
+  /// its GitHub check run was requested by [checkRunEvent].
+  ///
+  /// The build is created from [commit] and [target] alone, the way
+  /// [rerunBuilder] creates one. Nothing is copied from an earlier build.
   Future<void> reschedulePostsubmitBuildUsingCheckRunEvent(
     cocoon_checks.CheckRunEvent checkRunEvent, {
     required CommitRef commit,
     required Target target,
     required fs.Task task,
   }) async {
-    final checkName = checkRunEvent.checkRun!.name!;
+    log.info(
+      'Rescheduling ${task.taskName} for commit ${commit.sha}: re-run '
+      'requested on check run ${checkRunEvent.checkRun?.id}',
+    );
 
-    final builds = await getProdBuilds(builderName: checkName);
-    if (builds.isEmpty) {
-      throw NoBuildFoundException('Unable to find prod build.');
-    }
-
-    final build = builds.first;
-
-    // get it as a struct first and convert it.
-    final propertiesStruct = build.input.properties;
-    final properties = propertiesStruct.toProto3Json() as Map<String, Object?>;
-    final tags = BuildTags.fromStringPairs(build.tags);
-
-    log.info('input ${build.input} properties $properties');
-    log.info('input ${build.input} tags $tags');
-
-    tags.addOrReplace(TriggerTypeBuildTag.checkRunManualRetry);
+    final tags = BuildTags([TriggerTypeBuildTag.checkRunManualRetry]);
 
     final int newAttempt;
     try {
@@ -653,7 +638,6 @@ class LuciBuildService {
       );
       return;
     }
-    log.info('Updated input ${build.input} tags $tags');
     final request = bbv2.BatchRequest(
       requests: <bbv2.BatchRequest_Request>[
         bbv2.BatchRequest_Request(
@@ -661,7 +645,7 @@ class LuciBuildService {
             commit: commit,
             target: target,
             taskName: task.taskName,
-            properties: properties,
+            properties: Config.defaultProperties,
             priority: kRerunPriority,
             tags: tags,
             currentAttempt: newAttempt,
@@ -716,7 +700,7 @@ class LuciBuildService {
     return Set.from(String.fromCharCodes(cacheValue!).split(','));
   }
 
-  /// Returns cache if existing, otherwise makes the RPC call to fetch list.
+  /// Makes the RPC call to fetch list; used when there is no cached value.
   ///
   /// Use [token] to make sure obtain all the list by calling RPC multiple times.
   Future<Uint8List> _getAvailableBuilderSet({
@@ -751,7 +735,8 @@ class LuciBuildService {
     return Uint8List.fromList(joinedBuilderSet.codeUnits);
   }
 
-  /// Schedules list of post-submit builds deferring work to [schedulePostsubmitBuild].
+  /// Schedules list of post-submit builds deferring work to
+  /// [_createPostsubmitScheduleBuild].
   ///
   /// Returns empty list if all targets are successfully published to pub/sub. Otherwise,
   /// returns the original list.
@@ -890,7 +875,8 @@ class LuciBuildService {
   }
 
   /// Create a Presubmit ScheduleBuildRequest using the [slug], [sha], and
-  /// [checkName] for the provided [build] with the provided [checkRunId].
+  /// [checkName] for the provided [pullRequestNumber] with the provided
+  /// [userData].
   bbv2.ScheduleBuildRequest _createPresubmitScheduleBuild({
     required RepositorySlug slug,
     required String sha,
@@ -959,9 +945,10 @@ class LuciBuildService {
     return scheduleBuildRequest;
   }
 
-  /// Creates a [ScheduleBuildRequest] for [target] and [task] against [commit].
+  /// Creates a [ScheduleBuildRequest] for [target] and [taskName] against
+  /// [commit].
   ///
-  /// By default, build [priority] is increased for release branches.
+  /// By default, build [priority] is [kDefaultPriority].
   Future<bbv2.ScheduleBuildRequest> _createPostsubmitScheduleBuild({
     required CommitRef commit,
     required Target target,
@@ -1147,7 +1134,8 @@ class LuciBuildService {
   ) async {
     // We are not tracking this check run in the PrCheckRuns firestore doc because
     // there is no PR to look up later. The check run is important because it
-    // informs the staging document setup for Merge Groups in triggerMergeGroupTargets.
+    // informs the staging document setup for Merge Groups in
+    // Scheduler.triggerTargetsForMergeGroup.
     return _githubChecksUtil.createCheckRun(
       _config,
       target.slug,
@@ -1182,7 +1170,7 @@ class LuciBuildService {
       return false;
     }
 
-    log.info('Tags from rerun after update: $tags');
+    log.info('Tags from rerun after update: ${buildTags.buildTags}');
 
     final request = bbv2.BatchRequest(
       requests: <bbv2.BatchRequest_Request>[
@@ -1301,7 +1289,7 @@ class LuciBuildService {
         gitilesCommit: build.input.gitilesCommit,
         tags: build.tags,
         // Explicitly omitted. We don't want a custom callback, and instead will
-        // rely on the (automatic) callback that happens as part of the dart-interrnal
+        // rely on the (automatic) callback that happens as part of the dart-internal
         // LUCI configuration:
         // https://dart-internal.googlesource.com/dart-internal/+/ab97fef445a9e415b504b9398cd2406c9c42ea27/main.star#31
         notify: null,

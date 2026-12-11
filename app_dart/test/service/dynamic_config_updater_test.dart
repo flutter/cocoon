@@ -185,6 +185,92 @@ void main() {
       ),
     );
   });
+
+  test(
+    'detects added and removed map keys and list updates without noise',
+    () async {
+      mockHttpFile = '''
+ciEnabledRepos:
+  - flutter/flutter
+githubAppInstallations:
+  flutter/flutter: 10381585
+''';
+      updater.startUpdateLoop(config);
+
+      await pollUntil(
+        () =>
+            config.flags.githubAppInstallations.containsKey('flutter/flutter'),
+        interval: const Duration(milliseconds: 10),
+      );
+
+      final requestsAfterFirstUpdate = requestUris.length;
+      await pollUntil(
+        () => requestUris.length >= requestsAfterFirstUpdate + 2,
+        interval: const Duration(milliseconds: 10),
+      );
+
+      // Add a new installation key and a CI repo.
+      mockHttpFile = '''
+ciEnabledRepos:
+  - flutter/flutter
+  - flutter/packages
+githubAppInstallations:
+  flutter/flutter: 10381585
+  flutter/rfc: 10381585
+''';
+      await pollUntil(
+        () => config.flags.githubAppInstallations['flutter/rfc'] == 10381585,
+        interval: const Duration(milliseconds: 10),
+      );
+      expect(config.flags.ciEnabledRepos, [
+        'flutter/flutter',
+        'flutter/packages',
+      ]);
+
+      // Remove the installation key.
+      mockHttpFile = '''
+ciEnabledRepos:
+  - flutter/flutter
+  - flutter/packages
+githubAppInstallations:
+  flutter/flutter: 10381585
+''';
+      await pollUntil(
+        () => !config.flags.githubAppInstallations.containsKey('flutter/rfc'),
+        interval: const Duration(milliseconds: 10),
+      );
+
+      updater.stopUpdateLoop();
+
+      expect(
+        log,
+        bufferedLoggerOf(
+          containsOnce(
+            logThat(
+              message: equals(
+                'ConfigUpdater: flags.ciEnabledRepos [flutter/flutter] -> [flutter/flutter, flutter/packages],'
+                'flags.githubAppInstallations.flutter/rfc null -> 10381585',
+              ),
+              severity: atMostInfo,
+            ),
+          ),
+        ),
+      );
+      expect(
+        log,
+        bufferedLoggerOf(
+          containsOnce(
+            logThat(
+              message: equals(
+                'ConfigUpdater: flags.githubAppInstallations.flutter/rfc 10381585 -> null',
+              ),
+              severity: atMostInfo,
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 final class _FakeRandom extends Fake implements Random {
@@ -199,7 +285,7 @@ const goodConfigYaml = '''
 # Defines the config options for Flutter CI (Cocoon)
 #
 # The schema for this file is defined in DynamicConfig of
-# app_dart/lib/src/service/config.dart
+# app_dart/lib/src/service/flags/dynamic_config.dart
 
 backfillerCommitLimit: 100
 ''';
@@ -208,7 +294,7 @@ const updatedConfigYaml = '''
 # Defines the config options for Flutter CI (Cocoon)
 #
 # The schema for this file is defined in DynamicConfig of
-# app_dart/lib/src/service/config.dart
+# app_dart/lib/src/service/flags/dynamic_config.dart
 
 backfillerCommitLimit: 200
 ''';

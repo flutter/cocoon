@@ -46,9 +46,10 @@ const String kCodesignTeamIDOption = 'codesign-team-id-file-path';
 /// sensitive passwords include `<CODESIGN_APPSTORE_ID>`, `<CODESIGN_TEAM_ID>`, and `<APP_SPECIFIC_PASSWORD>`.
 /// For example, if a user supplies --app-specific-password-file-path=/tmp/passwords.txt,
 /// then we would be expecting a password file located at /tmp/passwords.txt.
-/// The password file should contain the password name APP-SPECIFIC-PASSWORD and its value, deliminated by a single colon.
+/// The password file should contain only the password itself; the whole file
+/// content is used verbatim as the password.
 /// The content of a password file would look similar to:
-/// APP-SPECIFIC-PASSWORD:789
+/// 789
 ///
 /// [kCodesignCertNameOption] is public information. For codesigning flutter artifacts,
 /// a user can provide values for this variable as shown in the example below.
@@ -88,7 +89,7 @@ Future<void> main(List<String> args) async {
     ..addOption(
       kCodesignCertNameOption,
       help:
-          'The name of the codesign certificate to be used when codesigning.'
+          'The name of the codesign certificate to be used when codesigning. '
           'the name of the certificate for flutter, for example, is: FLUTTER.IO LLC',
     )
     ..addOption(

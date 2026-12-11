@@ -215,6 +215,42 @@ void main() {
       expect(call.note, 'Flaky test');
     });
 
+    testWidgets('Unblock Tree dialog rejects an unparsable issue link', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TestDetailsPopover(
+              qualifiedTask: task,
+              buildState: buildState,
+              showSnackBarCallback: (_) {},
+              closeCallback: () {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Unblock Tree'));
+      await tester.pumpAndSettle();
+
+      // Uri.tryParse returns null for this input.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Issue Link (Required)'),
+        '::Not valid URI::',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(ElevatedButton, 'Unblock Tree'),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Please enter a valid URL'), findsOneWidget);
+      expect(buildState.updateTestSuppressionCalls, isEmpty);
+    });
+
     testWidgets('disables toggle suppression while pending', (
       WidgetTester tester,
     ) async {
@@ -245,7 +281,7 @@ void main() {
 
       await tester.tap(findButton);
       await tester.pump(); // Start async call
-      await tester.pump(); // Resolve async call and show snackbar
+      await tester.pump(); // Async call is still pending
       expect(
         find.byWidgetPredicate(
           (w) => w is ElevatedButton && w.onPressed == null,

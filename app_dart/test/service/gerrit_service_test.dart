@@ -21,7 +21,7 @@ void main() {
   late MockClient mockHttpClient;
   late GerritService gerritService;
 
-  group('getBranches', () {
+  group('branches', () {
     test('Too many retries raise an exception', () async {
       mockHttpClient = MockClient(
         (_) async => http.Response(')]}\'\n[]', HttpStatus.forbidden),
@@ -201,6 +201,26 @@ void main() {
         'flutter-2.13-candidate.0',
         '00439ab49a991db42595f14078adb9811a6f60c6',
       );
+    });
+
+    test('created response is accepted without retrying', () async {
+      var attempts = 0;
+      mockHttpClient = MockClient((_) async {
+        attempts = attempts + 1;
+        return http.Response(createBranchJson, HttpStatus.created);
+      });
+      gerritService = GerritService(
+        config: FakeConfig(),
+        authClient: FakeAuthClient(mockHttpClient),
+        retryDelay: Duration.zero,
+      );
+
+      await gerritService.createBranch(
+        Config.recipesSlug,
+        'flutter-2.13-candidate.0',
+        '00439ab49a991db42595f14078adb9811a6f60c6',
+      );
+      expect(attempts, 1);
     });
 
     test('unexpected response', () async {
