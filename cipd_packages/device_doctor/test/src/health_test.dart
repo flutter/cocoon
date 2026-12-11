@@ -32,6 +32,35 @@ void main() {
       expect(res.succeeded, isTrue);
     });
 
+    test('runs xcodebuild quietly against the given device', () async {
+      final Process proc = FakeProcess(0);
+      when(
+        pm.start(any, workingDirectory: anyNamed('workingDirectory')),
+      ).thenAnswer((_) => Future.value(proc));
+      // No code signing variables, so that nothing is added to the command.
+      final platform.Platform pl = TestPlatform.native(
+        environment: <String, String>{},
+      );
+
+      final res = await closeIosDialog(pm: pm, deviceId: 'device-1', pl: pl);
+
+      expect(res.succeeded, isTrue);
+      verify(
+        pm.start(<Object>[
+          'xcrun',
+          'xcodebuild',
+          '-project',
+          'infra-dialog.xcodeproj',
+          '-scheme',
+          'infra-dialog',
+          '-quiet',
+          '-destination',
+          'id=device-1',
+          'test',
+        ], workingDirectory: anyNamed('workingDirectory')),
+      ).called(1);
+    });
+
     test('succeeded with code signing overwrite', () async {
       final Process proc = FakeProcess(0);
       when(

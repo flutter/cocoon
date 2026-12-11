@@ -680,6 +680,31 @@ void main() {
       expect(healthCheckResult.name, kBatteryLevelCheckKey);
       expect(healthCheckResult.details, 'Battery level (10) is below 15');
     });
+
+    test('returns failure when adb returns non 0 code', () async {
+      process = FakeProcess(1);
+      when(
+        processManager.start(<Object>[
+          'adb',
+          'shell',
+          'dumpsys',
+          'battery',
+          '|',
+          'grep',
+          'level',
+        ], workingDirectory: anyNamed('workingDirectory')),
+      ).thenAnswer((_) => Future.value(process));
+
+      final healthCheckResult = await deviceDiscovery.batteryLevelCheck(
+        processManager: processManager,
+      );
+      expect(healthCheckResult.succeeded, false);
+      expect(healthCheckResult.name, kBatteryLevelCheckKey);
+      expect(
+        healthCheckResult.details,
+        'Executable adb failed with exit code 1.',
+      );
+    });
   });
 
   group('BatteryTemperatureCheck', () {
