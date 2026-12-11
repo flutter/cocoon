@@ -436,47 +436,42 @@ class LuciBuildService {
 
     // Set the presubmit check run status to `CheckRunStatus.inProgress` if
     // Re-run all Failed Jobs.
-    if (pullRequest.user?.login != null &&
-        _config.flags.isResetFailedCheckRunEnabledForUser(
-          pullRequest.user!.login!,
-        )) {
-      final isRerun = targets.values.first > 1;
-      if (isRerun && stage != null && dashboardChecks != null) {
-        try {
-          final presubmitGuardDoc = await _firestore.getDocument(
-            PresubmitGuard.documentNameFor(
-              slug: slug,
-              prNum: pullRequest.number!,
-              checkRunId: dashboardChecks.id!,
-              stage: stage,
-            ),
-          );
-          final guard = PresubmitGuard.fromDocument(presubmitGuardDoc);
-          final checkRun = guard.checkRun;
+    final isRerun = targets.values.first > 1;
+    if (isRerun && stage != null && dashboardChecks != null) {
+      try {
+        final presubmitGuardDoc = await _firestore.getDocument(
+          PresubmitGuard.documentNameFor(
+            slug: slug,
+            prNum: pullRequest.number!,
+            checkRunId: dashboardChecks.id!,
+            stage: stage,
+          ),
+        );
+        final guard = PresubmitGuard.fromDocument(presubmitGuardDoc);
+        final checkRun = guard.checkRun;
 
-          if (guard.status == GuardStatus.inProgress) {
-            log.info('Re-creating Presubmit check run for Guard $guard');
-            await _githubChecksUtil.createCheckRun(
-              _config,
-              slug,
-              guard.commitSha,
-              Config.kPresubmitCheckName,
-              output: const CheckRunOutput(
-                title: Config.kPresubmitCheckName,
-                summary: GithubChecksService.kPresubmitCheckDescription,
-              ),
-              status: CheckRunStatus.inProgress,
-              detailsUrl: checkRun.detailsUrl,
-            );
-          }
-        } catch (e, s) {
-          // We are not going to block on this error.
-          log.warn(
-            'Failed to re-create Presubmit check run for PR# ${pullRequest.number}',
-            e,
-            s,
+        if (guard.status == GuardStatus.inProgress) {
+          log.info('Re-creating Presubmit check run for Guard $guard');
+          await _githubChecksUtil.createCheckRun(
+            _config,
+            slug,
+            guard.commitSha,
+            Config.kPresubmitCheckName,
+            output: const CheckRunOutput(
+              title: Config.kPresubmitCheckName,
+              summary: GithubChecksService.kPresubmitCheckDescription,
+            ),
+            status: CheckRunStatus.inProgress,
+            detailsUrl: checkRun.detailsUrl,
           );
         }
+      } catch (e, s) {
+        // We are not going to block on this error.
+        log.warn(
+          'Failed to re-create Presubmit check run for PR# ${pullRequest.number}',
+          e,
+          s,
+        );
       }
     }
     return targets.keys.toList();

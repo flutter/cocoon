@@ -124,12 +124,9 @@ class PresubmitBuildCompletionService {
       //
       // * If this is a merge group: kick the pull request out of the queue, and
       //   let the author sort it out.
-      // * If this is a pull request and resetFailedCheckRun flag is enabled:
-      //   keep the `Merge Queue Guard` and `Dashboard Checks` open and require
-      //   action on the `Presubmit` check run.
-      // * If this is a pull request and resetFailedCheckRun flag is disabled:
-      //   keep the `Merge Queue Guard` open and require action on the
-      //   `Dashboard Checks` check run.
+      // * If this is a pull request: keep the `Merge Queue Guard` and
+      //   `Dashboard Checks` open and require action on the `Presubmit` check
+      //   run.
       if (check.isMergeGroup) {
         await _contentAwareHash.completeArtifacts(
           commitSha: check.sha,
@@ -145,40 +142,30 @@ class PresubmitBuildCompletionService {
           summary: stagingConclusion.summary,
           details: stagingConclusion.details,
         );
-      } else {
+      } else if (stagingConclusion.failedCountChanged) {
         final guard = GithubChecksService.checkRunFromString(
           stagingConclusion.dashboardChecks!,
         );
-        final detailsUrl =
-            'https://flutter-dashboard.appspot.com/#/presubmit?repo=${check.slug.name}&sha=${check.sha}';
-        final summary = _githubChecksService.getSummaryWithHeader('''
-**[Failed Presubmit Jobs Details]($detailsUrl)**
-''', GithubChecksService.kDashboardChecksDescription);
-        final details =
-            'Failed presubmit jobs:\n${stagingConclusion.failedJobNames.map((name) => "- `$name`").join("\n")}';
-        // Require action for Dashboard Checks check run or Presubmit check run
-        // based on if the resetFailedCheckRun flag is enabled.
-        if (check.author != null &&
-            _config.flags.isResetFailedCheckRunEnabledForUser(check.author!)) {
-          if (stagingConclusion.failedCountChanged) {
-            await _githubChecksService.requireActionForPresubmit(
-              slug: check.slug,
-              checkSuiteId: guard.checkSuiteId!,
-              headSha: check.sha,
-              summary: summary,
-              details: details,
-              detailsUrl: detailsUrl,
-            );
-          }
+        final checkSuiteId = check.checkSuiteId ?? guard.checkSuiteId;
+        if (checkSuiteId == null) {
+          log.warn(
+            '$logCrumb: Missing checkSuiteId for ${Config.kPresubmitCheckName} check run',
+          );
         } else {
-          await _githubChecksService.requireActionForGuard(
+          final detailsUrl =
+              'https://flutter-dashboard.appspot.com/#/presubmit?repo=${check.slug.name}&sha=${check.sha}';
+          final summary = _githubChecksService.getSummaryWithHeader('''
+**[Failed Presubmit Jobs Details]($detailsUrl)**
+''', GithubChecksService.kPresubmitCheckDescription);
+          final details =
+              'Failed presubmit jobs:\n${stagingConclusion.failedJobNames.map((name) => "- `$name`").join("\n")}';
+          await _githubChecksService.requireActionForPresubmit(
             slug: check.slug,
-            lock: guard,
+            checkSuiteId: checkSuiteId,
             headSha: check.sha,
             summary: summary,
             details: details,
             detailsUrl: detailsUrl,
-            title: Config.kDashboardCheckName,
           );
         }
       }
@@ -288,21 +275,18 @@ class PresubmitBuildCompletionService {
           check.sha,
           dashboardCheckRun,
         );
-        if (check.author != null &&
-            _config.flags.isResetFailedCheckRunEnabledForUser(check.author!)) {
-          final checkSuiteId =
-              check.checkSuiteId ?? dashboardCheckRun.checkSuiteId;
-          if (checkSuiteId != null) {
-            final checks = await _githubChecksService.githubChecksUtil
-                .allCheckRuns(_config, check.slug, checkSuiteId);
-            final presubmitCheck = checks[Config.kPresubmitCheckName];
-            if (presubmitCheck != null) {
-              await _githubChecksService.unlockCheckRun(
-                check.slug,
-                check.sha,
-                presubmitCheck,
-              );
-            }
+        final checkSuiteId =
+            check.checkSuiteId ?? dashboardCheckRun.checkSuiteId;
+        if (checkSuiteId != null) {
+          final checks = await _githubChecksService.githubChecksUtil
+              .allCheckRuns(_config, check.slug, checkSuiteId);
+          final presubmitCheck = checks[Config.kPresubmitCheckName];
+          if (presubmitCheck != null) {
+            await _githubChecksService.unlockCheckRun(
+              check.slug,
+              check.sha,
+              presubmitCheck,
+            );
           }
         }
       }

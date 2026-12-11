@@ -325,11 +325,6 @@ class Scheduler {
       detailsUrl:
           'https://flutter-dashboard.appspot.com/#/presubmit?repo=${slug.name}&sha=$sha',
       isMergeQueue: false,
-      isResetFailedCheckRunEnabled:
-          pullRequest.user?.login != null &&
-          _config.flags.isResetFailedCheckRunEnabledForUser(
-            pullRequest.user!.login!,
-          ),
     );
     final dashboardChecks = lockResult.dashboardChecks;
     final mergeQueueGuard = lockResult.mergeQueueGuard;
@@ -604,7 +599,6 @@ class Scheduler {
       slug,
       headSha,
       isMergeQueue: true,
-      isResetFailedCheckRunEnabled: false,
     );
     final dashboardChecks = lockResult.dashboardChecks;
     final mergeQueueGuard = lockResult.mergeQueueGuard!;
@@ -846,7 +840,6 @@ $s
     String headSha, {
     String? detailsUrl,
     required bool isMergeQueue,
-    required bool isResetFailedCheckRunEnabled,
   }) async {
     final mergeQueueGuard = await _githubChecksService.githubChecksUtil
         .createCheckRun(
@@ -883,7 +876,7 @@ $s
         status: CheckRunStatus.completed,
         conclusion: CheckRunConclusion.success,
       );
-    } else if (isResetFailedCheckRunEnabled) {
+    } else {
       presubmit = await _githubChecksService.githubChecksUtil.createCheckRun(
         _config,
         slug,

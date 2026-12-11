@@ -93,6 +93,7 @@ void main() {
           any,
           output: anyNamed('output'),
           conclusion: anyNamed('conclusion'),
+          status: anyNamed('status'),
           detailsUrl: anyNamed('detailsUrl'),
         ),
       ).thenAnswer((Invocation invocation) async {
@@ -727,6 +728,7 @@ void main() {
             any,
             any,
             output: anyNamed('output'),
+            status: anyNamed('status'),
             detailsUrl: anyNamed('detailsUrl'),
           ),
         ).thenAnswer((_) async {
@@ -1855,6 +1857,7 @@ targets:
               any,
               captureAny,
               output: captureAnyNamed('output'),
+              status: anyNamed('status'),
               detailsUrl: anyNamed('detailsUrl'),
             ),
           ).captured,
@@ -1868,6 +1871,11 @@ targets:
             const CheckRunOutput(
               title: Config.kDashboardCheckName,
               summary: GithubChecksService.kDashboardChecksDescription,
+            ),
+            Config.kPresubmitCheckName,
+            const CheckRunOutput(
+              title: Config.kPresubmitCheckName,
+              summary: GithubChecksService.kPresubmitCheckDescription,
             ),
             Config.kCiYamlCheckName,
             const CheckRunOutput(
@@ -1893,6 +1901,7 @@ targets:
               any,
               output: anyNamed('output'),
               conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
               detailsUrl: anyNamed('detailsUrl'),
             ),
           ).thenAnswer((Invocation invocation) async {
@@ -1952,6 +1961,7 @@ targets:
               any,
               output: anyNamed('output'),
               conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
               detailsUrl: anyNamed('detailsUrl'),
             ),
           ).thenAnswer((Invocation invocation) async {
@@ -1986,50 +1996,47 @@ targets:
         },
       );
 
-      test(
-        'create Presubmit check-run when not in merge queue and resetFailedCheckRun is enabled',
-        () async {
-          when(
-            mockGithubChecksUtil.createCheckRun(
-              any,
-              any,
-              any,
-              any,
-              output: anyNamed('output'),
-              conclusion: anyNamed('conclusion'),
-              status: anyNamed('status'),
-              detailsUrl: anyNamed('detailsUrl'),
-            ),
-          ).thenAnswer((Invocation invocation) async {
-            return generateCheckRun(
-              invocation.positionalArguments[2].hashCode,
-              name: invocation.positionalArguments[3] as String,
-            );
-          });
-
-          final lockResult = await scheduler.lockMergeGroupChecks(
-            Config.flutterSlug,
-            'sha123',
-            isMergeQueue: false,
-            isResetFailedCheckRunEnabled: true,
+      test('create Presubmit check-run when not in merge queue', () async {
+        when(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            any,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: anyNamed('status'),
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        ).thenAnswer((Invocation invocation) async {
+          return generateCheckRun(
+            invocation.positionalArguments[2].hashCode,
+            name: invocation.positionalArguments[3] as String,
           );
+        });
 
-          expect(lockResult.dashboardChecks.name, Config.kDashboardCheckName);
+        final lockResult = await scheduler.lockMergeGroupChecks(
+          Config.flutterSlug,
+          'sha123',
+          isMergeQueue: false,
+        );
 
-          verify(
-            mockGithubChecksUtil.createCheckRun(
-              any,
-              any,
-              any,
-              Config.kPresubmitCheckName,
-              output: anyNamed('output'),
-              conclusion: anyNamed('conclusion'),
-              status: CheckRunStatus.inProgress,
-              detailsUrl: anyNamed('detailsUrl'),
-            ),
-          );
-        },
-      );
+        expect(lockResult.dashboardChecks.name, Config.kDashboardCheckName);
+        expect(lockResult.presubmit?.name, Config.kPresubmitCheckName);
+
+        verify(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            Config.kPresubmitCheckName,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: CheckRunStatus.inProgress,
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        ).called(1);
+      });
 
       test(
         'includes presubmit targets enabled only on release candidate branches',
@@ -2139,6 +2146,7 @@ targets:
                 any,
                 captureAny,
                 output: captureAnyNamed('output'),
+                status: anyNamed('status'),
                 detailsUrl: anyNamed('detailsUrl'),
               ),
             ).captured,
@@ -2152,6 +2160,11 @@ targets:
               const CheckRunOutput(
                 title: Config.kDashboardCheckName,
                 summary: GithubChecksService.kDashboardChecksDescription,
+              ),
+              Config.kPresubmitCheckName,
+              const CheckRunOutput(
+                title: Config.kPresubmitCheckName,
+                summary: GithubChecksService.kPresubmitCheckDescription,
               ),
               Config.kCiYamlCheckName,
               const CheckRunOutput(
@@ -2195,6 +2208,7 @@ targets:
                 any,
                 captureAny,
                 output: captureAnyNamed('output'),
+                status: anyNamed('status'),
                 detailsUrl: anyNamed('detailsUrl'),
               ),
             ).captured,
@@ -2208,6 +2222,11 @@ targets:
               const CheckRunOutput(
                 title: Config.kDashboardCheckName,
                 summary: GithubChecksService.kDashboardChecksDescription,
+              ),
+              Config.kPresubmitCheckName,
+              const CheckRunOutput(
+                title: Config.kPresubmitCheckName,
+                summary: GithubChecksService.kPresubmitCheckDescription,
               ),
               Config.kCiYamlCheckName,
               const CheckRunOutput(
@@ -2390,6 +2409,7 @@ targets:
             any,
             any,
             output: anyNamed('output'),
+            status: anyNamed('status'),
             detailsUrl: anyNamed('detailsUrl'),
           ),
         ).thenAnswer((inv) async {
@@ -2439,6 +2459,7 @@ targets:
             any,
             captureAny,
             output: captureAnyNamed('output'),
+            status: anyNamed('status'),
             detailsUrl: anyNamed('detailsUrl'),
           ),
         ).captured;
@@ -2460,12 +2481,12 @@ targets:
         // see the blend of fusionCiYaml and singleCiYaml
         expect(captured[0][0].name, 'Linux engine_build');
 
-        expect(checkRuns, hasLength(3));
+        expect(checkRuns, hasLength(4));
         verify(
           mockGithubChecksUtil.updateCheckRun(
             any,
             Config.flutterSlug,
-            checkRuns[2],
+            checkRuns[3],
             status: argThat(equals(CheckRunStatus.completed), named: 'status'),
             conclusion: argThat(
               equals(CheckRunConclusion.success),
@@ -2490,6 +2511,16 @@ targets:
             any,
             Config.flutterSlug,
             checkRuns[1],
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            output: anyNamed('output'),
+          ),
+        );
+        verifyNever(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            Config.flutterSlug,
+            checkRuns[2],
             status: anyNamed('status'),
             conclusion: anyNamed('conclusion'),
             output: anyNamed('output'),
@@ -2521,7 +2552,6 @@ targets:
           Config.flutterSlug,
           'sha123',
           isMergeQueue: true,
-          isResetFailedCheckRunEnabled: true,
         );
 
         expect(lockResult.dashboardChecks.name, Config.kDashboardCheckName);

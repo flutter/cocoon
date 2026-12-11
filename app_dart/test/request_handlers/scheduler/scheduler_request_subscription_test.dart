@@ -18,7 +18,6 @@ import 'package:cocoon_service/src/model/firestore/ci_staging.dart';
 import 'package:cocoon_service/src/model/firestore/task.dart' as fs;
 import 'package:cocoon_service/src/model/luci/pubsub_message.dart';
 import 'package:cocoon_service/src/request_handling/exceptions.dart';
-import 'package:cocoon_service/src/service/flags/reset_failed_check_run.dart';
 import 'package:cocoon_service/src/service/luci_build_service/build_tags.dart';
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
 import 'package:fixnum/fixnum.dart';
@@ -1192,9 +1191,7 @@ error: {
       firestore = FakeFirestoreService();
       integrationConfig = FakeConfig(
         githubService: FakeGithubService(),
-        dynamicConfig: DynamicConfig(
-          resetFailedCheckRun: ResetFailedCheckRun(useForAll: false),
-        ),
+        dynamicConfig: DynamicConfig(),
       );
       final completionService = PresubmitBuildCompletionService(
         config: integrationConfig,
@@ -1224,7 +1221,7 @@ error: {
     });
 
     test(
-      'unscheduled unified presubmit build updates PresubmitGuard, PresubmitJob, and Dashboard Checks',
+      'unscheduled unified presubmit build updates PresubmitGuard, PresubmitJob, and Presubmit',
       () async {
         when(buildBucketClient.batch(any)).thenAnswer((_) async {
           final response = bbv2.BatchResponse().createEmptyInstance();
@@ -1238,6 +1235,19 @@ error: {
           98765,
           name: Config.kDashboardCheckName,
           checkSuite: 55,
+        );
+        final presubmitCheck = generateCheckRun(
+          54321,
+          name: Config.kPresubmitCheckName,
+          checkSuite: 55,
+        );
+        when(
+          mockGithubChecksUtil.allCheckRuns(any, Config.flutterSlug, 55),
+        ).thenAnswer(
+          (_) async => {
+            Config.kDashboardCheckName: dashboardCheck,
+            Config.kPresubmitCheckName: presubmitCheck,
+          },
         );
         firestore.putDocument(
           PresubmitGuard(
@@ -1316,8 +1326,8 @@ error: {
             Config.flutterSlug,
             argThat(
               isA<CheckRun>()
-                  .having((c) => c.id, 'id', 98765)
-                  .having((c) => c.name, 'name', Config.kDashboardCheckName),
+                  .having((c) => c.id, 'id', 54321)
+                  .having((c) => c.name, 'name', Config.kPresubmitCheckName),
             ),
             status: CheckRunStatus.completed,
             conclusion: CheckRunConclusion.actionRequired,

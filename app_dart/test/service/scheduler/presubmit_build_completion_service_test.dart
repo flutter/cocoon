@@ -13,7 +13,6 @@ import 'package:cocoon_service/src/model/commit_ref.dart';
 import 'package:cocoon_service/src/model/common/presubmit_completed_check.dart';
 import 'package:cocoon_service/src/model/firestore/ci_staging.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
-import 'package:cocoon_service/src/service/flags/reset_failed_check_run.dart';
 import 'package:cocoon_service/src/service/luci_build_service/engine_artifacts.dart';
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
 import 'package:fixnum/fixnum.dart';
@@ -332,13 +331,26 @@ void main() {
     );
 
     test(
-      'requires action with failed checks list when check fails for unified check run (pull request)',
+      'requires action on Presubmit with failed checks list when check fails for unified check run (pull request)',
       () async {
         final pullRequest = generatePullRequest();
         final checkRunGuard = generateCheckRun(
           1234,
           name: Config.kDashboardCheckName,
           startedAt: DateTime.now(),
+        );
+        final presubmitCheckRun = generateCheckRun(
+          5678,
+          name: Config.kPresubmitCheckName,
+          checkSuite: 2,
+          startedAt: DateTime.now(),
+        );
+
+        when(mockGithubChecksUtil.allCheckRuns(any, any, 2)).thenAnswer(
+          (_) async => {
+            Config.kDashboardCheckName: checkRunGuard,
+            Config.kPresubmitCheckName: presubmitCheckRun,
+          },
         );
 
         await PrCheckRuns.initializeDocument(
@@ -396,7 +408,11 @@ void main() {
           mockGithubChecksUtil.updateCheckRun(
             any,
             any,
-            any,
+            argThat(
+              isA<CheckRun>()
+                  .having((c) => c.id, 'id', presubmitCheckRun.id)
+                  .having((c) => c.name, 'name', Config.kPresubmitCheckName),
+            ),
             status: CheckRunStatus.completed,
             conclusion: CheckRunConclusion.actionRequired,
             detailsUrl: anyNamed('detailsUrl'),
@@ -406,6 +422,7 @@ void main() {
         );
         verification.called(1);
         final output = verification.captured.single as CheckRunOutput;
+        expect(output.title, Config.kPresubmitCheckName);
         expect(output.text, 'Failed presubmit jobs:\n- `Linux test`');
       },
     );
@@ -540,13 +557,26 @@ void main() {
     });
 
     test(
-      'closes Dashboard Checks on pull request success for non-fusion repos',
+      'closes Dashboard Checks and Presubmit on pull request success for non-fusion repos',
       () async {
         final pullRequest = generatePullRequest(repo: 'packages');
         final checkRunGuard = generateCheckRun(
           1234,
           name: Config.kDashboardCheckName,
           startedAt: DateTime.now(),
+        );
+        final presubmitCheckRun = generateCheckRun(
+          5678,
+          name: Config.kPresubmitCheckName,
+          checkSuite: 2,
+          startedAt: DateTime.now(),
+        );
+
+        when(mockGithubChecksUtil.allCheckRuns(any, any, 2)).thenAnswer(
+          (_) async => {
+            Config.kDashboardCheckName: checkRunGuard,
+            Config.kPresubmitCheckName: presubmitCheckRun,
+          },
         );
 
         await PrCheckRuns.initializeDocument(
@@ -611,11 +641,28 @@ void main() {
         verify(
           mockGithubChecksUtil.updateCheckRun(
             any,
-            any,
-            any,
-            status: anyNamed('status'),
+            pullRequest.base!.repo!.slug(),
+            argThat(
+              isA<CheckRun>()
+                  .having((c) => c.id, 'id', checkRunGuard.id)
+                  .having((c) => c.name, 'name', Config.kDashboardCheckName),
+            ),
+            status: CheckRunStatus.completed,
             conclusion: CheckRunConclusion.success,
-            output: anyNamed('output'),
+          ),
+        ).called(1);
+
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            pullRequest.base!.repo!.slug(),
+            argThat(
+              isA<CheckRun>()
+                  .having((c) => c.id, 'id', presubmitCheckRun.id)
+                  .having((c) => c.name, 'name', Config.kPresubmitCheckName),
+            ),
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.success,
           ),
         ).called(1);
 
@@ -626,15 +673,8 @@ void main() {
     );
 
     test(
-      'when resetFailedCheckRun is enabled, fails Presubmit immediately on first build failure and keeps Dashboard Checks in progress',
+      'fails Presubmit immediately on first build failure and keeps Dashboard Checks in progress',
       () async {
-        config = FakeConfig(
-          dynamicConfig: DynamicConfig(
-            resetFailedCheckRun: ResetFailedCheckRun(useForAll: true),
-          ),
-        );
-        service = createService(configOverride: config);
-
         final pullRequest = generatePullRequest(repo: 'packages');
         final dashboardCheckRun = generateCheckRun(
           1234,
@@ -872,15 +912,8 @@ void main() {
     );
 
     test(
-      'when resetFailedCheckRun is enabled, completes both Presubmit and Dashboard Checks when all tests pass',
+      'completes both Presubmit and Dashboard Checks when all tests pass',
       () async {
-        config = FakeConfig(
-          dynamicConfig: DynamicConfig(
-            resetFailedCheckRun: ResetFailedCheckRun(useForAll: true),
-          ),
-        );
-        service = createService(configOverride: config);
-
         final pullRequest = generatePullRequest(repo: 'packages');
         final dashboardCheckRun = generateCheckRun(
           1234,

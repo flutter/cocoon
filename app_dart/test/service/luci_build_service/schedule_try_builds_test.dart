@@ -18,7 +18,6 @@ import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:cocoon_service/src/service/flags/ordered_presubmit_flags.dart';
-import 'package:cocoon_service/src/service/flags/reset_failed_check_run.dart';
 import 'package:cocoon_service/src/service/github_checks_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service/build_tags.dart';
@@ -626,7 +625,7 @@ void main() {
     );
 
     test(
-      're-creates Presubmit check run on reScheduleTryBuilds when resetFailedCheckRun is enabled and failedJobs == 0',
+      're-creates Presubmit check run on reScheduleTryBuilds when failedJobs == 0',
       () async {
         final pullRequest = generatePullRequest(
           id: 1,
@@ -642,11 +641,7 @@ void main() {
         );
 
         luci = LuciBuildService(
-          config: FakeConfig(
-            dynamicConfig: DynamicConfig(
-              resetFailedCheckRun: ResetFailedCheckRun(useForAll: true),
-            ),
-          ),
+          config: FakeConfig(dynamicConfig: DynamicConfig()),
           cache: CacheService.inMemory(),
           buildBucketClient: mockBuildBucketClient,
           githubChecksUtil: mockGithubChecksUtil,
@@ -720,7 +715,7 @@ void main() {
     );
 
     test(
-      'does not re-create Presubmit check run on reScheduleTryBuilds when resetFailedCheckRun is enabled and failedJobs > 0',
+      'does not re-create Presubmit check run on reScheduleTryBuilds when failedJobs > 0',
       () async {
         final pullRequest = generatePullRequest(
           id: 1,
@@ -736,11 +731,7 @@ void main() {
         );
 
         luci = LuciBuildService(
-          config: FakeConfig(
-            dynamicConfig: DynamicConfig(
-              resetFailedCheckRun: ResetFailedCheckRun(useForAll: true),
-            ),
-          ),
+          config: FakeConfig(dynamicConfig: DynamicConfig()),
           cache: CacheService.inMemory(),
           buildBucketClient: mockBuildBucketClient,
           githubChecksUtil: mockGithubChecksUtil,

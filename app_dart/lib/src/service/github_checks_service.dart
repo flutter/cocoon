@@ -306,46 +306,6 @@ class GithubChecksService {
     );
   }
 
-  /// Marks a guard check run as requiring action with a "Re-run Failed" button.
-  Future<void> requireActionForGuard({
-    required github.RepositorySlug slug,
-    required github.CheckRun lock,
-    required String headSha,
-    required String summary,
-    required String details,
-    required String title,
-    String? detailsUrl,
-  }) async {
-    log.info('''
-Require action for $title (${lock.id}) for:
-head sha: $headSha
-slug: $slug
-summary: $summary
-details: $details
-detailsUrl: $detailsUrl
-''');
-    await githubChecksUtil.updateCheckRun(
-      config,
-      slug,
-      lock,
-      status: github.CheckRunStatus.completed,
-      conclusion: github.CheckRunConclusion.actionRequired,
-      output: github.CheckRunOutput(
-        title: title,
-        summary: summary,
-        text: details,
-      ),
-      detailsUrl: detailsUrl,
-      actions: [
-        const github.CheckRunAction(
-          label: 'Re-run Failed',
-          description: 'Re-run failed tests',
-          identifier: 're_run_failed',
-        ),
-      ],
-    );
-  }
-
   /// Marks the "Presubmit" check run in [checkSuiteId] as requiring action
   /// with a "Re-run Failed" button.
   Future<void> requireActionForPresubmit({
