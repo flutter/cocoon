@@ -85,14 +85,6 @@ To update the Protocol Buffer generated code:
    (you can remove the `*.pbenum.dart` files too, except for protobuffers that actually define enums,
    like `scheduler.proto`)
 
-### Generating cloud datastore indexes
-
-To update the indexes in the App Engine project, run:
-
-```sh
-$ gcloud datastore indexes create index.yaml
-```
-
 ### Local development
 
 #### Using physical machine
