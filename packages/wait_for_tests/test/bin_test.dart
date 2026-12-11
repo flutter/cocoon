@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
 import 'dart:io';
+
 import 'package:test/test.dart';
 
 void main() {
@@ -115,4 +117,58 @@ void main() {
       expect(result.stderr, contains('Error: Malformed "repo" parameter'));
     },
   );
+
+  group('inputs from the environment', () {
+    const validInputs = {
+      'INPUT_SHA': 'd100ca3882520e04129ff2a5c09372ecec3b3860',
+      'INPUT_REPO': 'flutter/flutter',
+    };
+
+    /// Runs the tool without arguments, as the GitHub Action does.
+    ///
+    /// The inputs used below make it exit before it contacts Cocoon. If it
+    /// does not exit, it is stopped rather than left polling.
+    Future<ProcessResult> runWithEnvironment(
+      Map<String, String> environment,
+    ) async {
+      final process = await Process.start(
+        'dart',
+        [binPath],
+        environment: {...validInputs, ...environment},
+      );
+      final out = process.stdout.transform(utf8.decoder).join();
+      final err = process.stderr.transform(utf8.decoder).join();
+      final exitCode = await process.exitCode.timeout(
+        const Duration(seconds: 25),
+        onTimeout: () {
+          process.kill();
+          return -1;
+        },
+      );
+      return ProcessResult(process.pid, exitCode, await out, await err);
+    }
+
+    test('wait-interval is read from INPUT_WAIT_INTERVAL', () async {
+      final result = await runWithEnvironment({'INPUT_WAIT_INTERVAL': 'abc'});
+      expect(result.exitCode, equals(1));
+      expect(
+        result.stderr,
+        contains('Error: "wait-interval" must be a valid integer. Got: abc'),
+      );
+    });
+
+    test('an empty INPUT_WAIT_INTERVAL counts as not set', () async {
+      // The next source is then used. It is invalid here so that the tool
+      // reports its value and exits.
+      final result = await runWithEnvironment({
+        'INPUT_WAIT_INTERVAL': '',
+        'INPUT_WAIT-INTERVAL': 'abc',
+      });
+      expect(result.exitCode, equals(1));
+      expect(
+        result.stderr,
+        contains('Error: "wait-interval" must be a valid integer. Got: abc'),
+      );
+    });
+  });
 }

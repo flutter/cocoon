@@ -71,10 +71,17 @@ void main(List<String> arguments) async {
       Platform.environment['INPUT_REQUIRED_TESTS'] ??
       Platform.environment['INPUT_REQUIRED-TESTS'];
 
+  // GitHub Actions sets the variable of an input that was left empty to an
+  // empty string, which counts as not set.
+  String? nonEmptyEnvironment(String name) {
+    final value = Platform.environment[name];
+    return value == null || value.isEmpty ? null : value;
+  }
+
   final waitIntervalStr =
       argResults['wait-interval'] as String? ??
-      Platform.environment['INPUT_WAIT_INTERVAL'] ??
-      Platform.environment['INPUT_WAIT-INTERVAL'] ??
+      nonEmptyEnvironment('INPUT_WAIT_INTERVAL') ??
+      nonEmptyEnvironment('INPUT_WAIT-INTERVAL') ??
       '60';
 
   if (sha == null || sha.isEmpty) {
