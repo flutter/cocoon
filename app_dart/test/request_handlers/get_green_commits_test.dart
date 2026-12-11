@@ -94,7 +94,7 @@ void main() {
     );
 
     final result = (await decodeHandlerBody<String>())!;
-    expect(result, <String>[commit2.sha, commit1.sha]);
+    expect(result, <String>[commit1.sha, commit2.sha]);
   });
 
   test(
@@ -148,7 +148,7 @@ void main() {
     );
 
     final result = (await decodeHandlerBody<String>())!;
-    expect(result, <String>[commit2.sha, commit1.sha]);
+    expect(result, <String>[commit1.sha, commit2.sha]);
   });
 
   test('should return branched commits', () async {

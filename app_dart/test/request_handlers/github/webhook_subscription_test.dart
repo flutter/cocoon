@@ -3749,10 +3749,6 @@ void foo() {
   });
 
   group('github webhook merge_group event', () {
-    setUpAll(() {
-      Scheduler.debugCheckPretendDelay = Duration.zero;
-    });
-
     setUp(() {
       gerritService.commitsValue = [
         generateGerritCommit('c9affbbb12aa40cb3afbe94b9ea6b119a256bebf', 1),
@@ -3796,6 +3792,11 @@ void foo() {
             logThat(
               message: equals(
                 'flutter/packages/c9affbbb12aa40cb3afbe94b9ea6b119a256bebf was found on GoB mirror. Scheduling merge group tasks',
+              ),
+            ),
+            logThat(
+              message: equals(
+                'handleMergeGroupEvent(flutter/packages, c9affbbb12aa40cb3afbe94b9ea6b119a256bebf, simulated): scheduling merge group checks',
               ),
             ),
             logThat(

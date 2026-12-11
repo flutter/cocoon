@@ -64,7 +64,7 @@ class PresubmitBuildCompletionService {
     }
     final requestor = check.isMergeGroup ? 'merge group' : 'pull request';
     final logCrumb =
-        'checkCompleted(${check.name}, $requestor, ${check.slug}, ${check.sha}, ${check.status})';
+        'processBuildCompleted(${check.name}, $requestor, ${check.slug}, ${check.sha}, ${check.status})';
 
     final isFusion = check.slug == Config.flutterSlug;
     if (!isFusion && check.isMergeGroup) {

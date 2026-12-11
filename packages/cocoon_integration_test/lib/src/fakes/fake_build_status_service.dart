@@ -5,7 +5,6 @@
 import 'package:cocoon_common/core_extensions.dart';
 import 'package:cocoon_service/src/service/build_status_provider/commit_tasks_status.dart';
 import 'package:cocoon_service/src/service/build_status_service.dart';
-import 'package:collection/collection.dart';
 import 'package:github/github.dart';
 
 // TODO(matanlurey): Remove this shim over Firestore and use FakeFirestore instead.
@@ -33,7 +32,10 @@ class FakeBuildStatusService implements BuildStatusService {
     String? branch,
     required RepositorySlug slug,
   }) async {
-    commitTasksStatuses!.sortBy((c) => c.commit.createTimestamp);
+    // Most recent commit first, the same order as [BuildStatusService].
+    commitTasksStatuses!.sort(
+      (a, b) => b.commit.createTimestamp.compareTo(a.commit.createTimestamp),
+    );
     return commitTasksStatuses!.where((status) {
       if (status.commit.branch != branch) {
         return false;
