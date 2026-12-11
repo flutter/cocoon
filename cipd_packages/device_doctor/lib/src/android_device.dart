@@ -128,18 +128,22 @@ class AndroidDeviceDiscovery implements DeviceDiscovery {
     defaultChecks.add(await killAdbServerCheck(processManager: processManager));
     final results = <String, List<HealthCheckResult>>{};
     for (var device in await discoverDevices(processManager: processManager)) {
-      final checks = defaultChecks;
-      checks.add(HealthCheckResult.success(kDeviceAccessCheckKey));
-      checks.add(await adbPowerServiceCheck(processManager: processManager));
-      checks.add(await developerModeCheck(processManager: processManager));
-      checks.add(await screenOnCheck(processManager: processManager));
-      checks.add(await screenSaverCheck(processManager: processManager));
-      checks.add(await screenRotationCheck(processManager: processManager));
-      checks.add(await batteryLevelCheck(processManager: processManager));
-      checks.add(await batteryTemperatureCheck(processManager: processManager));
-      if (Platform.isMacOS) {
-        checks.add(await userAutoLoginCheck(processManager: processManager));
-      }
+      // Each device gets its own list. [defaultChecks] holds the results that
+      // do not depend on the device; adding to it directly would give every
+      // device the results of all the others.
+      final checks = <HealthCheckResult>[
+        ...defaultChecks,
+        HealthCheckResult.success(kDeviceAccessCheckKey),
+        await adbPowerServiceCheck(processManager: processManager),
+        await developerModeCheck(processManager: processManager),
+        await screenOnCheck(processManager: processManager),
+        await screenSaverCheck(processManager: processManager),
+        await screenRotationCheck(processManager: processManager),
+        await batteryLevelCheck(processManager: processManager),
+        await batteryTemperatureCheck(processManager: processManager),
+        if (Platform.isMacOS)
+          await userAutoLoginCheck(processManager: processManager),
+      ];
       results['android-device-${device.deviceId}'] = checks;
     }
     final healthCheckMap = await healthcheck(results);
