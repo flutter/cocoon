@@ -127,7 +127,7 @@ final class DynamicConfig {
          ciEnabledRepos.map(RepositorySlug.full),
        );
 
-  /// Creates [DynamicConfig] flags from a [json] object.
+  /// Creates [DynamicConfig] flags from the provided fields.
   ///
   /// Any omitted fields default to the values in [defaultInstance].
   factory DynamicConfig({

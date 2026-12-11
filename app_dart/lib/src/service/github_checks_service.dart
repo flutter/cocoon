@@ -82,7 +82,7 @@ class GithubChecksService {
         github.CheckRunConclusion.failure,
       };
 
-  /// Updates the Github build status using a [BuildPushMessage] sent by LUCI in
+  /// Updates the Github build status using a [bbv2.Build] sent by LUCI in
   /// a pub/sub notification.
   /// Relevant APIs:
   ///   https://docs.github.com/en/rest/reference/checks#update-a-check-run
@@ -165,7 +165,7 @@ class GithubChecksService {
     return true;
   }
 
-  /// Appends triage wiki page to `summaryMarkdown` from LUCI build so that people can easily
+  /// Prepends triage wiki page to `summaryMarkdown` from LUCI build so that people can easily
   /// reference from github check run page.
   String getSummary(String? summary) {
     return getSummaryWithHeader(kCheckRunHeader, summary);
@@ -204,7 +204,7 @@ class GithubChecksService {
     }
   }
 
-  /// Transforms a [push_message.Status] to a [github.CheckRunStatus].
+  /// Transforms a [bbv2.Status] to a [github.CheckRunStatus].
   /// Relevant APIs:
   ///   https://developer.github.com/v3/checks/runs/#check-runs
   // TODO temporary as this needs to be adjusted as a COMPLETED state is no longer

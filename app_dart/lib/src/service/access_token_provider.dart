@@ -7,10 +7,10 @@ import 'package:http/http.dart' as http;
 
 import 'config.dart';
 
-/// Function signature for a [TaskService] provider.
+/// Function signature for an [AccessTokenService] provider.
 typedef AccessTokenServiceProvider = AccessTokenService Function(Config config);
 
-/// A provider for Oauth2 tokens from Service Account JSON.
+/// A provider for Oauth2 tokens from the metadata server.
 class AccessTokenService {
   /// Creates a new Access Token provider.
   const AccessTokenService(this.config);
@@ -23,7 +23,7 @@ class AccessTokenService {
     return AccessTokenService(config);
   }
 
-  /// Returns an OAuth 2.0 access token for the device lab service account.
+  /// Returns an OAuth 2.0 access token obtained from the metadata server.
   Future<AccessToken> createAccessToken() async {
     final httpClient = http.Client();
     try {

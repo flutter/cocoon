@@ -416,7 +416,7 @@ class PullRequestManager {
     if (!pr.draft! && _isPrivileged) {
       final gitHubClient = await config.createGitHubClient(pullRequest: pr);
       await gitHubClient.issues.addLabelsToIssue(slug, pr.number!, ['CICD']);
-      log.debug('Added CICD label to PR $pr.number');
+      log.debug('Added CICD label to PR ${pr.number}');
       await _scheduleIfMergeable(event);
     } else {
       await scheduler.createAwaitingCicdLabelCheckRun(slug, sha);
@@ -837,7 +837,7 @@ class PullRequestManager {
       return;
     }
 
-    // For repos migrated to main, close PRs opened against master.
+    // For repos migrated to main, retarget PRs opened against master.
     final isMaster = pr.base?.ref == 'master';
     final isMigrated = defaultBranchName == 'main';
     // PRs should never be open to "beta" or "stable."
@@ -1107,7 +1107,7 @@ The "Merge" button is also unlocked. To bypass presubmits as well as the tree st
         pullRequest.labels?.any((label) => label.name == kEmergencyLabel) ??
         false;
     if (hasEmergencyLabel) {
-      // The merge queue guard and dashboard checks can be unlocked without approval checks because:
+      // The merge queue guard can be unlocked without approval checks because:
       //
       // * For manual merges the GitHub repo settings already require minimum
       //   approvals before the PR can be submitted.
