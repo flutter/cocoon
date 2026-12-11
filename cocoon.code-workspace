@@ -28,9 +28,6 @@
 			"path": "test_utilities"
 		},
 		{
-			"path": "tooling"
-		},
-		{
 			"path": "conductor"
 		}
 	],
