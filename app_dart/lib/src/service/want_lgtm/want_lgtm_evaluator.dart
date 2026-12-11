@@ -130,22 +130,41 @@ String _formatWaitingClause(List<String> waiting, List<String> blockers) {
   return '$waitingText (${blockers.join('||')} requested changes)';
 }
 
-/// Tracks the most recent approval timestamp across satisfied reviewers to
-/// populate [WantLgtmSatisfied.latestApprovalAt] for `approval_to_green_ms`
-/// telemetry.
-DateTime? _maxApprovalTime(
+/// Returns the earliest time all currently satisfied clauses became fulfilled.
+///
+/// This populates [WantLgtmSatisfied.latestApprovalAt] for
+/// `approval_to_green_ms` telemetry. Within an OR-group, the earliest standing
+/// approval satisfied the clause, so later redundant approvals do not push the
+/// time forward. Across AND clauses, the directive is fulfilled only after the
+/// slowest clause finishes, so this function keeps the maximum timestamp across
+/// clauses.
+///
+/// Edge cases:
+/// - [approvers] includes only reviewers whose current status is approved;
+///   stale approvals from dismissed, re-requested, or change-requesting
+///   reviewers are excluded before calling this helper.
+/// - Each reviewer's timestamp comes from their latest `APPROVED` review, so a
+///   dismissed and re-approved reviewer uses the re-approval time.
+/// - Null `submittedAt` timestamps are ignored; if every approver in a clause
+///   has a null timestamp, [currentLatest] stays unchanged.
+DateTime? _latestClauseApprovalTime(
   List<String> approvers,
   List<WantLgtmReviewRecord> reviews,
   DateTime? currentLatest,
 ) {
-  var latest = currentLatest;
+  DateTime? groupEarliest;
   for (final user in approvers) {
     final approvalAt = _findLatestApprovalTime(user, reviews);
-    if (approvalAt != null && (latest == null || approvalAt.isAfter(latest))) {
-      latest = approvalAt;
+    if (approvalAt != null &&
+        (groupEarliest == null || approvalAt.isBefore(groupEarliest))) {
+      groupEarliest = approvalAt;
     }
   }
-  return latest;
+  if (groupEarliest != null &&
+      (currentLatest == null || groupEarliest.isAfter(currentLatest))) {
+    return groupEarliest;
+  }
+  return currentLatest;
 }
 
 /// Evaluates review status across all required clauses using pure-OR semantics
@@ -184,7 +203,7 @@ _EvaluatedClauses _evaluateClauses(
 
     if (groupApproved.isNotEmpty) {
       approvedBy.addAll(groupApproved);
-      latestApprovalAt = _maxApprovalTime(
+      latestApprovalAt = _latestClauseApprovalTime(
         groupApproved,
         snapshot.reviews,
         latestApprovalAt,

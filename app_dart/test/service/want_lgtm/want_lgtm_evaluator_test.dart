@@ -937,5 +937,302 @@ void main() {
         expect(pending.title, 'Waiting on alice||bob');
       },
     );
+
+    test(
+      'latestApprovalAt records the earliest time the full directive was fulfilled',
+      () {
+        // Clause 1 (`alice||bob`) is fulfilled at 10:00 when alice approves.
+        // Clause 2 (`carol`) is fulfilled at 11:00 when carol approves, which
+        // makes 11:00 the earliest time the whole directive is fulfilled.
+        // Bob's redundant approval at 12:00 must not push latestApprovalAt past
+        // 11:00.
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob,carol',
+          authorLogin: 'author',
+        );
+        final tAlice = DateTime.utc(2026, 1, 1, 10, 0);
+        final tCarol = DateTime.utc(2026, 1, 1, 11, 0);
+        final tBob = DateTime.utc(2026, 1, 1, 12, 0);
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: tAlice,
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'carol',
+              state: WantLgtmReviewState.approved,
+              submittedAt: tCarol,
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'bob',
+              state: WantLgtmReviewState.approved,
+              submittedAt: tBob,
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmSatisfied>());
+        final satisfied = verdict as WantLgtmSatisfied;
+        expect(satisfied.approvedBy, ['alice', 'bob', 'carol']);
+        expect(satisfied.latestApprovalAt, tCarol);
+      },
+    );
+
+    test(
+      'latestApprovalAt ignores stale approvals from superseded OR-group members',
+      () {
+        // Alice approved at 10:00, then requested changes at 10:30, so alice is
+        // not currently approved. Bob's standing approval at 11:00 satisfies
+        // `alice||bob`, and alice's superseded 10:00 approval must be ignored.
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob',
+          authorLogin: 'author',
+        );
+        final tAliceApproved = DateTime.utc(2026, 1, 1, 10, 0);
+        final tAliceChanges = DateTime.utc(2026, 1, 1, 10, 30);
+        final tBobApproved = DateTime.utc(2026, 1, 1, 11, 0);
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: tAliceApproved,
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: tAliceChanges,
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'bob',
+              state: WantLgtmReviewState.approved,
+              submittedAt: tBobApproved,
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmSatisfied>());
+        final satisfied = verdict as WantLgtmSatisfied;
+        expect(satisfied.approvedBy, ['bob']);
+        expect(satisfied.latestApprovalAt, tBobApproved);
+      },
+    );
+
+    test(
+      'latestApprovalAt uses re-approval time after dismissal inside an OR-group',
+      () {
+        // Alice's 10:00 approval was dismissed at 10:30 and replaced by a
+        // re-approval at 12:00. Bob's standing approval at 11:00 is earlier
+        // than alice's standing 12:00 re-approval, so 11:00 wins.
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob',
+          authorLogin: 'author',
+        );
+        final tAliceInitial = DateTime.utc(2026, 1, 1, 10, 0);
+        final tAliceDismissed = DateTime.utc(2026, 1, 1, 10, 30);
+        final tBobApproved = DateTime.utc(2026, 1, 1, 11, 0);
+        final tAliceReapproved = DateTime.utc(2026, 1, 1, 12, 0);
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: tAliceInitial,
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.dismissed,
+              submittedAt: tAliceDismissed,
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'bob',
+              state: WantLgtmReviewState.approved,
+              submittedAt: tBobApproved,
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: tAliceReapproved,
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmSatisfied>());
+        final satisfied = verdict as WantLgtmSatisfied;
+        expect(satisfied.approvedBy, ['alice', 'bob']);
+        expect(satisfied.latestApprovalAt, tBobApproved);
+      },
+    );
+
+    test(
+      'latestApprovalAt ignores null submittedAt timestamps in OR-groups',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob,carol',
+          authorLogin: 'author',
+        );
+        final tBob = DateTime.utc(2026, 1, 1, 11, 0);
+
+        // Null on alice is skipped in favor of bob's 11:00 timestamp; null on
+        // carol preserves currentLatest (11:00) instead of clearing it.
+        final mixedNullSnapshot = makeSnapshot(
+          reviews: [
+            const WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: null,
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'bob',
+              state: WantLgtmReviewState.approved,
+              submittedAt: tBob,
+            ),
+            const WantLgtmReviewRecord(
+              authorLogin: 'carol',
+              state: WantLgtmReviewState.approved,
+              submittedAt: null,
+            ),
+          ],
+        );
+        final mixedVerdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: mixedNullSnapshot,
+          rollerAccounts: rollerAccounts,
+        );
+        expect(mixedVerdict, isA<WantLgtmSatisfied>());
+        expect((mixedVerdict as WantLgtmSatisfied).latestApprovalAt, tBob);
+
+        // When every approving review has a null timestamp, latestApprovalAt
+        // stays null.
+        final allNullSnapshot = makeSnapshot(
+          reviews: const [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: null,
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'carol',
+              state: WantLgtmReviewState.approved,
+              submittedAt: null,
+            ),
+          ],
+        );
+        final allNullVerdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: allNullSnapshot,
+          rollerAccounts: rollerAccounts,
+        );
+        expect(allNullVerdict, isA<WantLgtmSatisfied>());
+        expect((allNullVerdict as WantLgtmSatisfied).latestApprovalAt, isNull);
+      },
+    );
+
+    test(
+      'deduplicates pending reviewer present in both all and explicitGroups',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=all, alice',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(openReviewRequestLogins: {'alice'});
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, ['alice']);
+        expect(pending.title, 'Waiting on alice');
+      },
+    );
+
+    test(
+      'normalizes and deduplicates mixed-case direct ValidWantLgtmDirective groups',
+      () {
+        const directive = ValidWantLgtmDirective(
+          requiresAll: false,
+          explicitGroups: [
+            ['Bob', 'alice'],
+            ['ALICE', 'bob'],
+          ],
+        );
+        final snapshot = makeSnapshot();
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, ['alice', 'bob']);
+        expect(pending.title, 'Waiting on alice||bob');
+      },
+    );
+
+    test(
+      'renders blocking, waiting, and approved bullets in pending summary',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob, carol, dave',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'carol',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'dave',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 5),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(
+          pending.summary,
+          '### WANT_LGTM Pending\n\n'
+          '- **Changes requested by**: carol\n'
+          '- **Waiting on**: alice||bob\n'
+          '- **Approved by**: dave',
+        );
+      },
+    );
   });
 }
