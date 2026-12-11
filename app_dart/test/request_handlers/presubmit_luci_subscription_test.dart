@@ -307,7 +307,7 @@ void main() {
       tester.message = createPushMessage(
         Int64(1),
         status: bbv2.Status.FAILURE,
-        builder: 'Linux C',
+        builder: 'Linux A',
         extraTags: [InMergeQueueBuildTag().toStringPair()],
         userData: userData,
       );
