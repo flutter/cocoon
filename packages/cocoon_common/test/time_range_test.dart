@@ -156,6 +156,12 @@ void main() {
         TimeRange.between(start, end, exclusive: true).hashCode,
         TimeRange.between(start, end, exclusive: true).hashCode,
       );
+
+      expect(TimeRange.indefinite, const IndefiniteTimeRange());
+      expect(
+        TimeRange.indefinite.hashCode,
+        const IndefiniteTimeRange().hashCode,
+      );
     });
 
     test('ranges with a different start or end are not equal', () {
@@ -179,6 +185,36 @@ void main() {
       expect(
         TimeRange.after(start, exclusive: true),
         isNot(TimeRange.after(start)),
+      );
+    });
+  });
+
+  group('toString', () {
+    final start = DateTime(2020, 1, 1);
+    final end = DateTime(2020, 1, 2);
+
+    test('names the kind of range and its ends', () {
+      expect('${TimeRange.indefinite}', 'TimeRange.indefinite');
+      expect('${TimeRange.before(end)}', 'TimeRange.before($end)');
+      expect('${TimeRange.after(start)}', 'TimeRange.after($start)');
+      expect(
+        '${TimeRange.between(start, end)}',
+        'TimeRange.between($start, $end)',
+      );
+    });
+
+    test('says when the range is exclusive', () {
+      expect(
+        '${TimeRange.before(end, exclusive: true)}',
+        'TimeRange.before($end, exclusive: true)',
+      );
+      expect(
+        '${TimeRange.after(start, exclusive: true)}',
+        'TimeRange.after($start, exclusive: true)',
+      );
+      expect(
+        '${TimeRange.between(start, end, exclusive: true)}',
+        'TimeRange.between($start, $end, exclusive: true)',
       );
     });
   });

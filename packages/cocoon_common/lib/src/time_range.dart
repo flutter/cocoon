@@ -78,13 +78,15 @@ sealed class TimeRange {
     if (start == null && end == null) {
       return 'TimeRange.indefinite';
     }
+    // Ranges that differ only in exclusivity are not equal, so say which it is.
+    final suffix = _exclusive ? ', exclusive: true' : '';
     if (start == null) {
-      return 'TimeRange.before($end)';
+      return 'TimeRange.before($end$suffix)';
     }
     if (end == null) {
-      return 'TimeRange.after($start)';
+      return 'TimeRange.after($start$suffix)';
     }
-    return 'TimeRange.between($start, $end)';
+    return 'TimeRange.between($start, $end$suffix)';
   }
 }
 
