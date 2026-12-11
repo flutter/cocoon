@@ -28,6 +28,11 @@ DynamicConfig _$DynamicConfigFromJson(Map<String, dynamic> json) =>
           (json['githubAppInstallations'] as Map<String, dynamic>?)?.map(
             (k, e) => MapEntry(k, (e as num).toInt()),
           ),
+      omitDashboardChecks: json['omitDashboardChecks'] == null
+          ? null
+          : OmitDashboardChecks.fromJson(
+              json['omitDashboardChecks'] as Map<String, dynamic>?,
+            ),
       orderedPresubmit: json['orderedPresubmit'] == null
           ? null
           : OrderedPresubmit.fromJson(
@@ -50,6 +55,7 @@ Map<String, dynamic> _$DynamicConfigToJson(DynamicConfig instance) =>
       'ciYaml': instance.ciYaml.toJson(),
       'closeMqGuardAfterPresubmit': instance.closeMqGuardAfterPresubmit,
       'enableGeminiLogAnalysis': instance.enableGeminiLogAnalysis,
+      'omitDashboardChecks': instance.omitDashboardChecks.toJson(),
       'orderedPresubmit': instance.orderedPresubmit.toJson(),
       'dynamicTestSuppression': instance.dynamicTestSuppression,
       'geminiModel': instance.geminiModel,

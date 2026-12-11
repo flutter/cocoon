@@ -87,7 +87,7 @@ class Config {
   static const String kPresubmitCheckName = 'Presubmit';
 
   /// Legacy GitHub check run that summarizes presubmit status for pull
-  /// requests.
+  /// requests when `omitDashboardChecks` is disabled.
   static const String kDashboardCheckName = 'Dashboard Checks';
 
   /// GitHub check stale threshold.

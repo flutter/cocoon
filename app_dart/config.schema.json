@@ -88,6 +88,26 @@
       "minLength": 1,
       "description": "Gemini model name used for log analysis."
     },
+    "omitDashboardChecks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controls whether the legacy Dashboard Checks check run is omitted.",
+      "properties": {
+        "useForAll": {
+          "type": "boolean",
+          "description": "Whether the legacy Dashboard Checks check run is omitted for all users."
+        },
+        "useForUsers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "GitHub logins for which the legacy Dashboard Checks check run is omitted when useForAll is false."
+        }
+      }
+    },
     "orderedPresubmit": {
       "type": "object",
       "additionalProperties": false,

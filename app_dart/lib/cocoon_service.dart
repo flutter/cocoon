@@ -63,6 +63,7 @@ export 'src/service/cloud_kms_service.dart';
 export 'src/service/config.dart';
 export 'src/service/firestore.dart';
 export 'src/service/flags/dynamic_config.dart';
+export 'src/service/flags/omit_dashboard_checks.dart';
 export 'src/service/flags/ordered_presubmit_flags.dart';
 export 'src/service/flags/want_lgtm_flags.dart';
 export 'src/service/gerrit_service.dart';

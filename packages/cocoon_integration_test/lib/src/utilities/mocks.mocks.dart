@@ -5808,12 +5808,17 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
     String? headSha, {
     String? detailsUrl,
     required bool? isMergeQueue,
+    required bool? omitDashboardChecks,
   }) =>
       (super.noSuchMethod(
             Invocation.method(
               #lockMergeGroupChecks,
               [slug, headSha],
-              {#detailsUrl: detailsUrl, #isMergeQueue: isMergeQueue},
+              {
+                #detailsUrl: detailsUrl,
+                #isMergeQueue: isMergeQueue,
+                #omitDashboardChecks: omitDashboardChecks,
+              },
             ),
             returnValue: _i13.Future<_i2.CheckRunLockResult>.value(
               _FakeCheckRunLockResult_58(
@@ -5821,7 +5826,11 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
                 Invocation.method(
                   #lockMergeGroupChecks,
                   [slug, headSha],
-                  {#detailsUrl: detailsUrl, #isMergeQueue: isMergeQueue},
+                  {
+                    #detailsUrl: detailsUrl,
+                    #isMergeQueue: isMergeQueue,
+                    #omitDashboardChecks: omitDashboardChecks,
+                  },
                 ),
               ),
             ),
