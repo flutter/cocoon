@@ -23,7 +23,7 @@ class BuildState extends ChangeNotifier {
   /// Cocoon backend service that retrieves the data needed for this state.
   final CocoonService cocoonService;
 
-  /// Authentication service for managing Google Sign In.
+  /// Authentication service for managing Google and GitHub sign in.
   FirebaseAuthService authService;
 
   /// Recent branches for flutter related to releases.
@@ -79,16 +79,12 @@ class BuildState extends ChangeNotifier {
       'An error occurred rerunning tasks from Cocoon';
 
   @visibleForTesting
-  static const String errorMessageFetchingFailingTasks =
-      'An error occurred fetching the list of failing tasks from Cocoon';
-
-  @visibleForTesting
   static const String errorMessageFetchingBranches =
-      'An error occurred fetching branches from flutter/flutter on Cocoon.';
+      'An error occurred fetching branches from flutter/flutter on Cocoon';
 
   @visibleForTesting
   static const String errorMessageFetchingRepos =
-      'An error occurred fetching repos from flutter/flutter on Cocoon.';
+      'An error occurred fetching repos from Cocoon';
 
   @visibleForTesting
   static const String errorMessageRefreshGitHubCommits =
@@ -335,7 +331,7 @@ class BuildState extends ChangeNotifier {
     CommitStatus statusToFind,
   ) {
     for (var index = 0; index < statuses.length; index += 1) {
-      final current = _statuses[index];
+      final current = statuses[index];
       if (current.commit.sha == statusToFind.commit.sha) {
         return index;
       }

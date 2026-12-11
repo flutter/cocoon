@@ -31,7 +31,9 @@ class CommitBox extends StatefulWidget {
   /// The commit being shown
   final Commit commit;
 
-  /// Whether to provide a 'schedule build' button'.
+  /// Schedules a post-submit build for [commit].
+  ///
+  /// If null, the 'Run all tasks' button in the overlay is disabled.
   final Future<void> Function()? schedulePostsubmitBuild;
 
   @override

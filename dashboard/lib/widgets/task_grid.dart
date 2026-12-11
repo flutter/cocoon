@@ -23,7 +23,8 @@ import 'test_details_popover.dart';
 
 /// Container that manages the layout and data handling for [TaskGrid].
 ///
-/// If there's no data for [TaskGrid], it shows [CircularProgressIndicator].
+/// If there's no data for [TaskGrid], it shows [CircularProgressIndicator]
+/// while [BuildState.moreStatusesExist], and 'No commits found.' otherwise.
 class TaskGridContainer extends StatelessWidget {
   const TaskGridContainer({
     super.key,
@@ -32,25 +33,15 @@ class TaskGridContainer extends StatelessWidget {
     this.schedulePostsubmitBuildForReleaseBranch,
   });
 
-  /// A notifier to hold a [TaskGridFilter] object to control the visibility of various
-  /// rows and columns of the task grid. This filter may be updated dynamically through
-  /// this notifier from elsewhere if the user starts editing the filter parameters in
-  /// the settings dialog.
+  /// A [TaskGridFilter] object to control the visibility of various rows and columns of
+  /// the task grid. This filter may be updated dynamically from elsewhere if the user
+  /// starts editing the filter parameters in the settings dialog.
   final TaskGridFilter? filter;
 
   final Future<void> Function(Commit commit)?
   schedulePostsubmitBuildForReleaseBranch;
 
   final bool useAnimatedLoading;
-
-  @visibleForTesting
-  static const String errorFetchCommitStatus =
-      'An error occurred fetching commit statuses';
-  @visibleForTesting
-  static const String errorFetchTreeStatus =
-      'An error occurred fetching tree build status';
-  @visibleForTesting
-  static const Duration errorSnackbarDuration = Duration(seconds: 8);
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +72,7 @@ class TaskGridContainer extends StatelessWidget {
   }
 }
 
-/// Display results from flutter/flutter repository's continuous integration.
+/// Display results from a repository's continuous integration.
 ///
 /// Results are displayed in a matrix format. Rows are commits and columns
 /// are the results from tasks.
@@ -100,7 +91,7 @@ class TaskGrid extends StatefulWidget {
   /// The build status data to display in the grid.
   final List<CommitStatus> commitStatuses;
 
-  /// Reference to the build state to perform actions on [TaskMatrix], like rerunning tasks.
+  /// Reference to the build state to perform actions on tasks, like rerunning them.
   final BuildState buildState;
 
   final Future<void> Function(Commit commit)?
@@ -198,7 +189,7 @@ class _TaskGridState extends State<TaskGrid> {
   ///
   ///    For the first 25 rows, we compute a score for each task, one commit at a time, so
   ///    that we'll be able to sort the tasks later. The score is based on [_statusScores]
-  ///    (the map defined above). Each row is weighted in the score proportional to how
+  ///    (the map defined above). Each row is weighted in the score inversely proportional to how
   ///    far from the first row it is, so the first row has a weight of 1.0, the second a
   ///    weight of 1/2, the third a weight of 1/3, etc.
   ///
@@ -207,7 +198,8 @@ class _TaskGridState extends State<TaskGrid> {
   ///    any, is derived from [_builderFor], and the tap handler from [_tapHandlerFor].
   ///
   /// 3. We create a list that represents all the tasks we've seen so far, sorted by
-  ///    their score (tie-breaking on task names).
+  ///    their score (tie-breaking on task names), with tasks for suppressed tests
+  ///    placed first.
   ///
   /// 4. Finally, we generate the output, by putting together all the data collected in
   ///    the second step, walking the tasks in the order determined in the third step.
@@ -235,7 +227,6 @@ class _TaskGridState extends State<TaskGrid> {
         .toList();
     // 2: WALK ALL TASKS
     final scores = <QualifiedTask, double>{};
-    final taskLookupMap = <QualifiedTask, Task>{};
 
     var commitCount = 0;
     for (final status in filteredStatuses) {
@@ -245,7 +236,6 @@ class _TaskGridState extends State<TaskGrid> {
         if (!filter.matchesTask(qualifiedTask)) {
           continue;
         }
-        taskLookupMap[qualifiedTask] = task;
         if (commitCount <= 25) {
           var weightStatus = task.status.value;
           if (isTaskFromDartInternalBuilder(builderName: task.builderName)) {
@@ -253,7 +243,7 @@ class _TaskGridState extends State<TaskGrid> {
           } else if (task.lastAttemptFailed) {
             weightStatus += ' - Broke Tree';
           } else if (task.isBringup) {
-            // Flaky tasks should be shown after failures and reruns as they take up infra capacity.
+            // Bringup tasks should be shown after failures and reruns as they take up infra capacity.
             weightStatus += ' - Flaky';
           } else if (task.isFlaky) {
             // Reruns take up extra infra capacity and should be prioritized.
@@ -316,7 +306,6 @@ class _TaskGridState extends State<TaskGrid> {
                     _showTestDetails(context, task),
               );
               if (suppressedTest != null) {
-                // Format audit log
                 return Stack(
                   alignment: Alignment.bottomRight,
                   children: [
@@ -496,7 +485,6 @@ class _TaskGridState extends State<TaskGrid> {
     final renderBox = context.findRenderObject() as RenderBox;
     final position = renderBox.localToGlobal(Offset.zero);
 
-    print('_showTestDetails: $position');
     _taskOverlay = OverlayEntry(
       builder: (BuildContext context) => Stack(
         children: <Widget>[

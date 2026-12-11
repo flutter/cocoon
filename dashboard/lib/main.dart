@@ -116,11 +116,8 @@ class MyApp extends StatelessWidget {
           BuildDashboardPage.routeName: (_) => const BuildDashboardPage(),
         },
 
-        // dashboard.com/x/flutter/flutter/presubmit
-        // jonahwilliams@ [1234] > .../1234
-        // matanlurey@    [4568] > .../4567
-        //
-        // dashboard.com/x/flutter/flutter/presubmit/1234
+        // Routes are matched on their first path segment (build, status or
+        // presubmit); each page is given the URI's query parameters.
         onGenerateRoute: (RouteSettings settings) {
           final uriData = Uri.parse(settings.name!);
           if (uriData.pathSegments.isEmpty) {

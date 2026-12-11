@@ -7,7 +7,10 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import 'firebase_auth.dart' show FirebaseAuthService;
 
-/// A FirebaseAuthService, used only in integration testing.
+/// A fake [FirebaseAuthService] for running the dashboard locally.
+///
+/// `main.dart` uses it in place of the real service when the app is started
+/// with `--dart-define=FAKE_AUTH=true`.
 class FakeFirebaseAuthService extends ChangeNotifier
     implements FirebaseAuthService {
   User? _user;

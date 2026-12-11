@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 
 /// Text header.
 ///
-/// Displays the given text using font headline4.
+/// Displays the given text using [TextTheme.headlineMedium].
 class HeaderText extends StatelessWidget {
   const HeaderText(this.text, {super.key});
 

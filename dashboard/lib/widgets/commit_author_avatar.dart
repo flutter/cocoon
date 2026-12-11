@@ -9,9 +9,10 @@ import 'optional_image.dart';
 
 /// Shows the appropriate avatar for a [Commit]'s author.
 ///
-/// Tries to use the author's image from GitHub, but failing that, uses a [CircleAvatar]
-/// with the author's first name and a color arbitrarily but deterministically generated
-/// from the avatar's name.
+/// Uses the author's image from GitHub, unless [OptionalImage] has network
+/// images disabled (as it does by default in tests), in which case it uses a
+/// [CircleAvatar] with the first letter of the author's login and a color
+/// arbitrarily but deterministically generated from that login.
 class CommitAuthorAvatar extends StatelessWidget {
   const CommitAuthorAvatar({super.key, this.commit});
 
@@ -34,8 +35,8 @@ class CommitAuthorAvatar extends StatelessWidget {
       ).withLightness(.65).toColor();
     }
 
-    /// Fallback widget that shows the initial of the commit author. In cases
-    /// where GitHub is down or slow internet this will be seen.
+    /// Fallback widget that shows the initial of the commit author. This is
+    /// only seen when network images are disabled, such as in tests.
     final Widget avatar = CircleAvatar(
       backgroundColor: authorColor,
       child: Text(

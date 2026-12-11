@@ -259,7 +259,10 @@ class PresubmitState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Ensure that the selected filters are valid.
+  /// Ensure that [selectedJob] is still visible with the current filters.
+  ///
+  /// If it is not, the selection is cleared (on mobile, or when no job is
+  /// visible) or moved to the first visible job.
   void _ensureValidSelection() {
     final filtered = filteredGuardResponse;
     if (filtered == null ||
@@ -639,24 +642,28 @@ class PresubmitState extends ChangeNotifier {
     _isJobsLoading = true;
     notifyListeners();
 
-    final response = await cocoonService.rerunFailedJob(
-      idToken: await authService.idToken,
-      repo: repo,
-      pr: int.parse(pr!),
-      jobName: jobName,
-    );
+    try {
+      final response = await cocoonService.rerunFailedJob(
+        idToken: await authService.idToken,
+        repo: repo,
+        pr: int.parse(pr!),
+        jobName: jobName,
+      );
 
-    if (response.statusCode == 401 && authService.isAuthenticated) {
-      return insufficientPermissionMessage;
-    }
+      if (response.statusCode == 401 && authService.isAuthenticated) {
+        return insufficientPermissionMessage;
+      }
 
-    _isJobsLoading = false;
-    if (response.error == null) {
-      // Trigger a refresh after a small delay to allow the backend to update
-      Timer(const Duration(seconds: 2), () => unawaited(fetchGuardStatus()));
+      if (response.error == null) {
+        // Trigger a refresh after a small delay to allow the backend to update
+        Timer(const Duration(seconds: 2), () => unawaited(fetchGuardStatus()));
+      }
+      return response.error;
+    } finally {
+      // Always leave the loading state, including when the request throws.
+      _isJobsLoading = false;
+      notifyListeners();
     }
-    notifyListeners();
-    return response.error;
   }
 
   /// Schedules a re-run for all failed jobs in the current PR.
@@ -665,23 +672,27 @@ class PresubmitState extends ChangeNotifier {
     _isRerunningAll = true;
     notifyListeners();
 
-    final response = await cocoonService.rerunAllFailedJobs(
-      idToken: await authService.idToken,
-      repo: repo,
-      pr: int.parse(pr!),
-    );
+    try {
+      final response = await cocoonService.rerunAllFailedJobs(
+        idToken: await authService.idToken,
+        repo: repo,
+        pr: int.parse(pr!),
+      );
 
-    if (response.statusCode == 401 && authService.isAuthenticated) {
-      return insufficientPermissionMessage;
-    }
+      if (response.statusCode == 401 && authService.isAuthenticated) {
+        return insufficientPermissionMessage;
+      }
 
-    _isRerunningAll = false;
-    if (response.error == null) {
-      // Trigger a refresh after a small delay
-      Timer(const Duration(seconds: 2), () => unawaited(fetchGuardStatus()));
+      if (response.error == null) {
+        // Trigger a refresh after a small delay
+        Timer(const Duration(seconds: 2), () => unawaited(fetchGuardStatus()));
+      }
+      return response.error;
+    } finally {
+      // Always leave the loading state, including when the request throws.
+      _isRerunningAll = false;
+      notifyListeners();
     }
-    notifyListeners();
-    return response.error;
   }
 
   /// Whether the user can trigger a re-run for a specific job.
