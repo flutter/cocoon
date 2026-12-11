@@ -166,7 +166,9 @@ final class DynamicConfig {
     return DynamicConfig._(
       backfillerCommitLimit:
           backfillerCommitLimit ?? defaultInstance.backfillerCommitLimit,
-      ciEnabledRepos: ciEnabledRepos ?? defaultInstance.ciEnabledRepos,
+      ciEnabledRepos: ciEnabledRepos != null
+          ? List<String>.unmodifiable(ciEnabledRepos)
+          : defaultInstance.ciEnabledRepos,
       ciYaml: ciYaml ?? defaultInstance.ciYaml,
       contentAwareHashing:
           contentAwareHashing ?? defaultInstance.contentAwareHashing,
@@ -175,8 +177,9 @@ final class DynamicConfig {
           defaultInstance.closeMqGuardAfterPresubmit,
       enableGeminiLogAnalysis:
           enableGeminiLogAnalysis ?? defaultInstance.enableGeminiLogAnalysis,
-      githubAppInstallations:
-          githubAppInstallations ?? defaultInstance.githubAppInstallations,
+      githubAppInstallations: githubAppInstallations != null
+          ? Map<String, int>.unmodifiable(githubAppInstallations)
+          : defaultInstance.githubAppInstallations,
       resetFailedCheckRun:
           resetFailedCheckRun ?? defaultInstance.resetFailedCheckRun,
       orderedPresubmit: orderedPresubmit ?? defaultInstance.orderedPresubmit,

@@ -80,6 +80,14 @@ interface class DynamicConfigUpdater {
       }
       try {
         final dynamicConfig = await fetchDynamicConfig();
+        if (config._dynamicConfig.githubAppInstallations.isNotEmpty &&
+            dynamicConfig.githubAppInstallations.isEmpty) {
+          log.error(
+            'ConfigUpdater: Refusing to apply DynamicConfig with empty '
+            'githubAppInstallations; keeping previous config.',
+          );
+          continue;
+        }
         final diffs = _diffConfigChanges(
           config._dynamicConfig.toJson(),
           dynamicConfig.toJson(),
