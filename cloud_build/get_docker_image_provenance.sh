@@ -20,7 +20,7 @@ for attempt in $(seq 1 $MAX_ATTEMPTS)
 do
     echo "(Attempt $attempt) Obtaining provenance for $1"
     gcloud artifacts docker images describe \
-	    $DOCKER_IMAGE_URL --show-provenance --format json > $PROVENANCE_PATH
+	    "$DOCKER_IMAGE_URL" --show-provenance --format json > "$PROVENANCE_PATH"
     COMMAND_RESULT=$?
     if [[ $COMMAND_RESULT -eq 0 ]]
     then
