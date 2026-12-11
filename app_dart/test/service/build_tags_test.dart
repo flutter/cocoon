@@ -93,7 +93,7 @@ void main() {
       expect(
         set.addOrReplace(TriggerTypeBuildTag.manualRetry),
         isTrue,
-        reason: 'Returns the existing tag that was just removed',
+        reason: 'Returns true when an existing tag was replaced',
       );
       expect(set.buildTags, [TriggerTypeBuildTag.manualRetry]);
     });
@@ -138,6 +138,18 @@ void main() {
         reason: 'Was not added',
       );
       expect(set.buildTags, unorderedEquals([TriggerTypeBuildTag.autoRetry]));
+    });
+
+    test('toString lists the tags', () {
+      final set = BuildTags([
+        TriggerTypeBuildTag.autoRetry,
+        GitHubCheckRunIdBuildTag(checkRunId: 1234),
+      ]);
+      expect(
+        set.toString(),
+        'BuildTags <TriggerTypeBuildTag.autoRetry, '
+        'GitHubCheckRunIdBuildTag {github_checkrun -> 1234}>',
+      );
     });
   });
 
@@ -242,6 +254,12 @@ void main() {
             value:
                 'commit/gitiles/flutter.googlesource.com/mirrors/flutter/+/abc123',
           ),
+        );
+        expect(
+          tag,
+          isA<ByCommitMirroredBuildSetBuildTag>()
+              .having((t) => t.commitSha, 'commitSha', 'abc123')
+              .having((t) => t.slugName, 'slugName', 'flutter'),
         );
         expect(
           tag,
