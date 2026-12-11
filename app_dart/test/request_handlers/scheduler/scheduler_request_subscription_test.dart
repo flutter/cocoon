@@ -1189,10 +1189,7 @@ error: {
 
     setUp(() {
       firestore = FakeFirestoreService();
-      integrationConfig = FakeConfig(
-        githubService: FakeGithubService(),
-        dynamicConfig: DynamicConfig(),
-      );
+      integrationConfig = FakeConfig(githubService: FakeGithubService());
       final completionService = PresubmitBuildCompletionService(
         config: integrationConfig,
         firestore: firestore,

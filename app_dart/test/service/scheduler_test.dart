@@ -1993,6 +1993,26 @@ targets:
               detailsUrl: anyNamed('detailsUrl'),
             ),
           ).called(1);
+
+          // Verify that the "Presubmit" check run is also immediately succeeded.
+          verify(
+            mockGithubChecksUtil.updateCheckRun(
+              any,
+              any,
+              argThat(
+                isA<CheckRun>().having(
+                  (c) => c.name,
+                  'name',
+                  Config.kPresubmitCheckName,
+                ),
+              ),
+              status: CheckRunStatus.completed,
+              conclusion: CheckRunConclusion.success,
+              output: anyNamed('output'),
+              actions: anyNamed('actions'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).called(1);
         },
       );
 
@@ -2555,6 +2575,7 @@ targets:
         );
 
         expect(lockResult.dashboardChecks.name, Config.kDashboardCheckName);
+        expect(lockResult.presubmit, isNull);
         expect(lockResult.mergeQueueGuard?.name, Config.kMergeQueueLockName);
 
         verify(

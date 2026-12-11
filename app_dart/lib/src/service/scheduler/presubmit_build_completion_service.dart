@@ -142,15 +142,11 @@ class PresubmitBuildCompletionService {
           summary: stagingConclusion.summary,
           details: stagingConclusion.details,
         );
-      } else if (stagingConclusion.failedCountChanged) {
-        final dashboardChecks = stagingConclusion.dashboardChecks;
+      } else if (stagingConclusion.failedCountChanged ||
+          check.status.isFailure) {
         final checkSuiteId =
             check.checkSuiteId ??
-            (dashboardChecks != null
-                ? GithubChecksService.checkRunFromString(
-                    dashboardChecks,
-                  ).checkSuiteId
-                : null);
+            _checkSuiteIdFromJson(stagingConclusion.dashboardChecks);
         if (checkSuiteId == null) {
           log.warn(
             '$logCrumb: Missing checkSuiteId for ${Config.kPresubmitCheckName} check run',
@@ -161,8 +157,10 @@ class PresubmitBuildCompletionService {
           final summary = _githubChecksService.getSummaryWithHeader('''
 **[Failed Presubmit Jobs Details]($detailsUrl)**
 ''', GithubChecksService.kPresubmitCheckDescription);
-          final details =
-              'Failed presubmit jobs:\n${stagingConclusion.failedJobNames.map((name) => "- `$name`").join("\n")}';
+          final details = [
+            'Failed presubmit jobs:',
+            for (final name in stagingConclusion.failedJobNames) '- `$name`',
+          ].join('\n');
           await _githubChecksService.requireActionForPresubmit(
             slug: check.slug,
             checkSuiteId: checkSuiteId,
@@ -281,18 +279,11 @@ class PresubmitBuildCompletionService {
         );
         final checkSuiteId =
             check.checkSuiteId ?? dashboardCheckRun.checkSuiteId;
-        if (checkSuiteId != null) {
-          final checks = await _githubChecksService.githubChecksUtil
-              .allCheckRuns(_config, check.slug, checkSuiteId);
-          final presubmitCheck = checks[Config.kPresubmitCheckName];
-          if (presubmitCheck != null) {
-            await _githubChecksService.unlockCheckRun(
-              check.slug,
-              check.sha,
-              presubmitCheck,
-            );
-          }
-        }
+        await _unlockPresubmitCheckRun(
+          check: check,
+          checkSuiteId: checkSuiteId,
+          logCrumb: logCrumb,
+        );
       }
       if (mergeQueueGuard != null) {
         await _githubChecksService.unlockCheckRun(
@@ -302,6 +293,40 @@ class PresubmitBuildCompletionService {
         );
       }
     }
+  }
+
+  int? _checkSuiteIdFromJson(String? raw) => raw != null
+      ? GithubChecksService.checkRunFromString(raw).checkSuiteId
+      : null;
+
+  Future<void> _unlockPresubmitCheckRun({
+    required PresubmitCompletedJob check,
+    required int? checkSuiteId,
+    required String logCrumb,
+  }) async {
+    if (checkSuiteId == null) {
+      log.warn(
+        '$logCrumb: Missing checkSuiteId for ${Config.kPresubmitCheckName} check run',
+      );
+      return;
+    }
+    final checks = await _githubChecksService.githubChecksUtil.allCheckRuns(
+      _config,
+      check.slug,
+      checkSuiteId,
+    );
+    final presubmitCheck = checks[Config.kPresubmitCheckName];
+    if (presubmitCheck == null) {
+      log.warn(
+        '$logCrumb: ${Config.kPresubmitCheckName} check run not found in check suite $checkSuiteId',
+      );
+      return;
+    }
+    await _githubChecksService.unlockCheckRun(
+      check.slug,
+      check.sha,
+      presubmitCheck,
+    );
   }
 
   Future<void> _closeMergeQueue({

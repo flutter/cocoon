@@ -640,16 +640,6 @@ void main() {
           name: 'Linux foo',
         );
 
-        luci = LuciBuildService(
-          config: FakeConfig(dynamicConfig: DynamicConfig()),
-          cache: CacheService.inMemory(),
-          buildBucketClient: mockBuildBucketClient,
-          githubChecksUtil: mockGithubChecksUtil,
-          pubsub: pubSub,
-          gerritService: gerritService,
-          firestore: firestore,
-        );
-
         final checkRunGuard = generateCheckRun(
           1234,
           name: Config.kDashboardCheckName,
@@ -728,16 +718,6 @@ void main() {
           properties: {'os': 'abc'},
           slug: RepositorySlug.full('flutter/flutter'),
           name: 'Linux foo',
-        );
-
-        luci = LuciBuildService(
-          config: FakeConfig(dynamicConfig: DynamicConfig()),
-          cache: CacheService.inMemory(),
-          buildBucketClient: mockBuildBucketClient,
-          githubChecksUtil: mockGithubChecksUtil,
-          pubsub: pubSub,
-          gerritService: gerritService,
-          firestore: firestore,
         );
 
         final checkRunGuard = generateCheckRun(
