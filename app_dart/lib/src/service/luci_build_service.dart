@@ -23,7 +23,6 @@ import '../model/commit_ref.dart';
 import '../model/firestore/pr_check_runs.dart' as fs;
 import '../model/firestore/task.dart' as fs;
 import '../model/github/checks.dart' as cocoon_checks;
-import 'exceptions.dart';
 import 'luci_build_service/build_tags.dart';
 import 'luci_build_service/cipd_version.dart';
 import 'luci_build_service/engine_artifacts.dart';
@@ -609,31 +608,23 @@ class LuciBuildService {
         .toList();
   }
 
-  /// Sends postsubmit [ScheduleBuildRequest] for a commit using [checkRunEvent], [Commit], [Task], and [Target].
+  /// Reschedules the postsubmit build of [task] on [commit] after a re-run of
+  /// its GitHub check run was requested by [checkRunEvent].
+  ///
+  /// The build is created from [commit] and [target] alone, the way
+  /// [rerunBuilder] creates one. Nothing is copied from an earlier build.
   Future<void> reschedulePostsubmitBuildUsingCheckRunEvent(
     cocoon_checks.CheckRunEvent checkRunEvent, {
     required CommitRef commit,
     required Target target,
     required fs.Task task,
   }) async {
-    final checkName = checkRunEvent.checkRun!.name!;
+    log.info(
+      'Rescheduling ${task.taskName} for commit ${commit.sha}: re-run '
+      'requested on check run ${checkRunEvent.checkRun?.id}',
+    );
 
-    final builds = await getProdBuilds(builderName: checkName);
-    if (builds.isEmpty) {
-      throw NoBuildFoundException('Unable to find prod build.');
-    }
-
-    final build = builds.first;
-
-    // get it as a struct first and convert it.
-    final propertiesStruct = build.input.properties;
-    final properties = propertiesStruct.toProto3Json() as Map<String, Object?>;
-    final tags = BuildTags.fromStringPairs(build.tags);
-
-    log.info('input ${build.input} properties $properties');
-    log.info('input ${build.input} tags $tags');
-
-    tags.addOrReplace(TriggerTypeBuildTag.checkRunManualRetry);
+    final tags = BuildTags([TriggerTypeBuildTag.checkRunManualRetry]);
 
     final int newAttempt;
     try {
@@ -647,7 +638,6 @@ class LuciBuildService {
       );
       return;
     }
-    log.info('Updated input ${build.input} tags $tags');
     final request = bbv2.BatchRequest(
       requests: <bbv2.BatchRequest_Request>[
         bbv2.BatchRequest_Request(
@@ -655,7 +645,7 @@ class LuciBuildService {
             commit: commit,
             target: target,
             taskName: task.taskName,
-            properties: properties,
+            properties: Config.defaultProperties,
             priority: kRerunPriority,
             tags: tags,
             currentAttempt: newAttempt,

@@ -12,11 +12,9 @@ import 'package:cocoon_service/src/model/github/checks.dart';
 import 'package:cocoon_service/src/service/build_bucket_client.dart';
 import 'package:cocoon_service/src/service/cache_service.dart';
 import 'package:cocoon_service/src/service/config.dart';
-import 'package:cocoon_service/src/service/exceptions.dart';
 import 'package:cocoon_service/src/service/luci_build_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service/pending_task.dart';
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
-import 'package:fixnum/fixnum.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
@@ -789,45 +787,24 @@ void main() {
   });
 
   group('reschedulePostsubmitBuildUsingCheckRunEvent', () {
-    test('reschedules', () async {
+    late CheckRunEvent checkRunEvent;
+
+    setUp(() {
       when(
         mockGithubChecksUtil.createCheckRun(any, any, any, any),
       ).thenAnswer((_) async => generateCheckRun(1, name: 'Linux 1'));
 
-      when(mockBuildBucketClient.batch(any)).thenAnswer((_) async {
-        return bbv2.BatchResponse(
-          responses: [
-            bbv2.BatchResponse_Response(
-              searchBuilds: bbv2.SearchBuildsResponse(
-                builds: [
-                  generateBbv2Build(
-                    Int64(999),
-                    name: 'Linux 1',
-                    status: bbv2.Status.ENDED_MASK,
-                    input: bbv2.Build_Input(
-                      properties: bbv2.Struct(fields: {}),
-                    ),
-                    tags: <bbv2.StringPair>[],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      });
+      final pushMessage = generateCheckRunEvent(
+        action: 'created',
+        numberOfPullRequests: 1,
+      );
+      final jsonMap = json.decode(pushMessage.data!) as Map<String, Object?>;
+      checkRunEvent = CheckRunEvent.fromJson(
+        json.decode(jsonMap['2'] as String) as Map<String, Object?>,
+      );
+    });
 
-      final CheckRunEvent checkRunEvent;
-      {
-        final pushMessage = generateCheckRunEvent(
-          action: 'created',
-          numberOfPullRequests: 1,
-        );
-        final jsonMap = json.decode(pushMessage.data!) as Map<String, Object?>;
-        checkRunEvent = CheckRunEvent.fromJson(
-          json.decode(jsonMap['2'] as String) as Map<String, Object?>,
-        );
-      }
-
+    test('reschedules', () async {
       final fsCommit = generateFirestoreCommit(0);
 
       final fsTask = generateFirestoreTask(0, commitSha: fsCommit.sha);
@@ -851,32 +828,60 @@ void main() {
       expect(pubSub.messages, hasLength(1));
     });
 
-    test('throws NoBuildFoundException when no prod build is found', () async {
-      when(mockBuildBucketClient.batch(any)).thenAnswer((_) async {
-        return bbv2.BatchResponse();
-      });
+    test(
+      'builds the request from the commit, not from an earlier build',
+      () async {
+        final fsCommit = generateFirestoreCommit(0, sha: 'rerun');
 
-      final CheckRunEvent checkRunEvent;
-      {
-        final pushMessage = generateCheckRunEvent(
-          action: 'created',
-          numberOfPullRequests: 1,
-        );
-        final jsonMap = json.decode(pushMessage.data!) as Map<String, Object?>;
-        checkRunEvent = CheckRunEvent.fromJson(
-          json.decode(jsonMap['2'] as String) as Map<String, Object?>,
-        );
-      }
+        final fsTask = generateFirestoreTask(0, commitSha: fsCommit.sha);
+        firestore.putDocument(fsTask);
 
-      await expectLater(
-        luci.reschedulePostsubmitBuildUsingCheckRunEvent(
+        await luci.reschedulePostsubmitBuildUsingCheckRunEvent(
           checkRunEvent,
-          commit: generateFirestoreCommit(0).toRef(),
+          commit: fsCommit.toRef(),
           target: generateTarget(0),
-          task: generateFirestoreTask(0),
-        ),
-        throwsA(isA<NoBuildFoundException>()),
-      );
-    });
+          task: fsTask,
+        );
+
+        // Nothing is looked up in BuildBucket, so the tags and properties of
+        // another build, such as its buildset or content_hash, cannot be copied.
+        verifyNever(mockBuildBucketClient.batch(any));
+
+        final bbv2.ScheduleBuildRequest scheduleBuild;
+        {
+          final batchRequest = bbv2.BatchRequest().createEmptyInstance();
+          batchRequest.mergeFromProto3Json(pubSub.messages.single);
+
+          expect(batchRequest.requests, hasLength(1));
+          scheduleBuild = batchRequest.requests.single.scheduleBuild;
+        }
+
+        expect(scheduleBuild.gitilesCommit.id, 'rerun');
+        expect(scheduleBuild.priority, LuciBuildService.kRerunPriority);
+        expect(
+          scheduleBuild.tags,
+          allOf(
+            contains(bbv2.StringPair(key: 'current_attempt', value: '2')),
+            contains(
+              bbv2.StringPair(
+                key: 'trigger_type',
+                value: 'check_run_manual_retry',
+              ),
+            ),
+          ),
+        );
+        expect(
+          scheduleBuild.tags.where((tag) => tag.key == 'buildset'),
+          isEmpty,
+        );
+        expect(
+          scheduleBuild.properties.fields.keys,
+          allOf(
+            containsAll(Config.defaultProperties.keys),
+            isNot(contains('content_hash')),
+          ),
+        );
+      },
+    );
   });
 }
