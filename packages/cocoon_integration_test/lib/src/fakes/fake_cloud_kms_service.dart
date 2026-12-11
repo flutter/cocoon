@@ -12,16 +12,15 @@ final class FakeCloudKmsService implements CloudKmsService {
   FakeCloudKmsService({
     Map<String, FakeKmsKeyVersion>? versions,
     this.signHandler,
-  }) : _versions = <String, FakeKmsKeyVersion>{} {
+  }) : _versions = <String, ({BigInt version, FakeKmsKeyVersion entry})>{} {
     if (versions != null) {
       for (final MapEntry(:key, :value) in versions.entries) {
-        _validateVersionName(key);
-        _versions[key] = value;
+        _versions[key] = (version: _parseVersionId(key), entry: value);
       }
     }
   }
 
-  final Map<String, FakeKmsKeyVersion> _versions;
+  final Map<String, ({BigInt version, FakeKmsKeyVersion entry})> _versions;
 
   /// Optional custom signing callback for [asymmetricSign].
   Future<Uint8List> Function(String keyVersionName, Uint8List data)?
@@ -33,12 +32,15 @@ final class FakeCloudKmsService implements CloudKmsService {
   /// Optional exception thrown by [getPublicKeyPem].
   Object? getPublicKeyError;
 
-  static void _validateVersionName(String versionName) {
+  static BigInt _parseVersionId(String versionName) {
     if (!CloudKmsService.isValidCryptoKeyVersionName(versionName)) {
       throw FormatException(
         'Invalid Cloud KMS CryptoKeyVersion resource name: "$versionName".',
       );
     }
+    return BigInt.parse(
+      versionName.substring(versionName.lastIndexOf('/') + 1),
+    );
   }
 
   /// Registers or updates a KMS key version [versionName] with [pem].
@@ -48,11 +50,9 @@ final class FakeCloudKmsService implements CloudKmsService {
     String state = CloudKmsService.enabledState,
     String algorithm = CloudKmsService.ed25519Algorithm,
   }) {
-    _validateVersionName(versionName);
-    _versions[versionName] = FakeKmsKeyVersion(
-      pem: pem,
-      state: state,
-      algorithm: algorithm,
+    _versions[versionName] = (
+      version: _parseVersionId(versionName),
+      entry: FakeKmsKeyVersion(pem: pem, state: state, algorithm: algorithm),
     );
   }
 
@@ -77,25 +77,32 @@ final class FakeCloudKmsService implements CloudKmsService {
       throw listError!;
     }
     final prefix = '$cryptoKeyName/cryptoKeyVersions/';
-    return <String>[
-      for (final entry in _versions.entries)
-        if (entry.key.startsWith(prefix) &&
-            CloudKmsService.isValidCryptoKeyVersionName(entry.key) &&
-            entry.value.state == CloudKmsService.enabledState &&
-            entry.value.algorithm == CloudKmsService.ed25519Algorithm)
-          entry.key,
-    ]..sort(CloudKmsService.compareCryptoKeyVersionNames);
+    final matching = <({BigInt version, String name})>[
+      for (final MapEntry(:key, :value) in _versions.entries)
+        if (key.startsWith(prefix) &&
+            value.entry.state == CloudKmsService.enabledState &&
+            value.entry.algorithm == CloudKmsService.ed25519Algorithm)
+          (version: value.version, name: key),
+    ]..sort((a, b) => a.version.compareTo(b.version));
+    return [for (final item in matching) item.name];
   }
 
   @override
   Future<String> getPublicKeyPem(String keyVersionName) async {
-    _validateVersionName(keyVersionName);
+    _parseVersionId(keyVersionName);
     if (getPublicKeyError != null) {
       throw getPublicKeyError!;
     }
-    final version = _versions[keyVersionName];
+    final version = _versions[keyVersionName]?.entry;
     if (version == null) {
       throw StateError('KMS key version not found: "$keyVersionName".');
+    }
+    if (version.state != CloudKmsService.enabledState &&
+        version.state != 'DISABLED') {
+      throw StateError(
+        'KMS key version "$keyVersionName" public key is unavailable '
+        '(state: "${version.state}").',
+      );
     }
     if (version.algorithm != CloudKmsService.ed25519Algorithm) {
       throw FormatException(
@@ -116,7 +123,7 @@ final class FakeCloudKmsService implements CloudKmsService {
     String keyVersionName,
     Uint8List data,
   ) async {
-    _validateVersionName(keyVersionName);
+    _parseVersionId(keyVersionName);
     if (data.isEmpty || data.length > CloudKmsService.maxPureEdDsaDataLength) {
       throw RangeError.range(
         data.length,
@@ -127,7 +134,7 @@ final class FakeCloudKmsService implements CloudKmsService {
             '${CloudKmsService.maxPureEdDsaDataLength} bytes',
       );
     }
-    final version = _versions[keyVersionName];
+    final version = _versions[keyVersionName]?.entry;
     if (version == null) {
       throw StateError('KMS key version not found: "$keyVersionName".');
     }

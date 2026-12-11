@@ -24,6 +24,19 @@ void main() {
       '-----END PUBLIC KEY-----';
 
   group('FakeCloudKmsService', () {
+    test('constructor seeds valid initial versions', () async {
+      final fake = FakeCloudKmsService(
+        versions: const <String, FakeKmsKeyVersion>{
+          version1: FakeKmsKeyVersion(pem: rfcPublicPem),
+        },
+      );
+      expect(
+        await fake.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+        <String>[version1],
+      );
+      expect(await fake.getPublicKeyPem(version1), rfcPublicPem);
+    });
+
     test('rejects invalid version names in constructor and putKeyVersion', () {
       expect(
         () => FakeCloudKmsService(
@@ -106,8 +119,11 @@ void main() {
     );
 
     test(
-      'getPublicKeyPem validates version name, existence, algorithm, and non-blank PEM',
+      'getPublicKeyPem validates version name, existence, state, algorithm, and non-blank PEM',
       () async {
+        const disabledVersion = '$cryptoKeyName/cryptoKeyVersions/3';
+        const destroyedVersion = '$cryptoKeyName/cryptoKeyVersions/4';
+        const pendingVersion = '$cryptoKeyName/cryptoKeyVersions/5';
         final fake = FakeCloudKmsService()
           ..putKeyVersion(version1, pem: rfcPublicPem)
           ..putKeyVersion(
@@ -115,9 +131,21 @@ void main() {
             pem: rfcPublicPem,
             algorithm: 'EC_SIGN_P256_SHA256',
           )
+          ..putKeyVersion(disabledVersion, pem: rfcPublicPem, state: 'DISABLED')
+          ..putKeyVersion(
+            destroyedVersion,
+            pem: rfcPublicPem,
+            state: 'DESTROYED',
+          )
+          ..putKeyVersion(
+            pendingVersion,
+            pem: rfcPublicPem,
+            state: 'PENDING_GENERATION',
+          )
           ..putKeyVersion(version10, pem: '   ');
 
         expect(await fake.getPublicKeyPem(version1), rfcPublicPem);
+        expect(await fake.getPublicKeyPem(disabledVersion), rfcPublicPem);
 
         await expectLater(
           fake.getPublicKeyPem('invalid/version'),
@@ -125,6 +153,14 @@ void main() {
         );
         await expectLater(
           fake.getPublicKeyPem('$cryptoKeyName/cryptoKeyVersions/99'),
+          throwsStateError,
+        );
+        await expectLater(
+          fake.getPublicKeyPem(destroyedVersion),
+          throwsStateError,
+        );
+        await expectLater(
+          fake.getPublicKeyPem(pendingVersion),
           throwsStateError,
         );
         await expectLater(

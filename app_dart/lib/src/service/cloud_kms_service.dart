@@ -42,22 +42,6 @@ abstract interface class CloudKmsService {
   static bool isValidCryptoKeyVersionName(String name) =>
       _cryptoKeyVersionNamePattern.hasMatch(name);
 
-  /// Compares two valid Cloud KMS CryptoKeyVersion resource names numerically
-  /// by their version ID segment.
-  static int compareCryptoKeyVersionNames(String a, String b) {
-    final aSlash = a.lastIndexOf('/');
-    final bSlash = b.lastIndexOf('/');
-    final prefixCompare = a
-        .substring(0, aSlash)
-        .compareTo(b.substring(0, bSlash));
-    if (prefixCompare != 0) {
-      return prefixCompare;
-    }
-    final aVersion = BigInt.parse(a.substring(aSlash + 1));
-    final bVersion = BigInt.parse(b.substring(bSlash + 1));
-    return aVersion.compareTo(bVersion);
-  }
-
   /// Creates a [CloudKmsService] authenticated via [authProvider].
   static Future<CloudKmsService> from(
     GoogleAuthProvider authProvider, {
@@ -91,8 +75,52 @@ final class _GoogleCloudKmsService implements CloudKmsService {
   const _GoogleCloudKmsService(this._api);
 
   static const int _maxListPages = 100;
+  static final RegExp _versionIdPattern = RegExp(r'^[1-9][0-9]*$');
 
   final kms.CloudKMSApi _api;
+
+  static ({BigInt id, String name})? _parseEnabledEd25519Version(
+    kms.CryptoKeyVersion version,
+    String versionPrefix,
+  ) {
+    if (version.state != CloudKmsService.enabledState ||
+        version.algorithm != CloudKmsService.ed25519Algorithm) {
+      return null;
+    }
+    final name = version.name;
+    if (name == null || !name.startsWith(versionPrefix)) {
+      return null;
+    }
+    final suffix = name.substring(versionPrefix.length);
+    if (!_versionIdPattern.hasMatch(suffix)) {
+      return null;
+    }
+    return (id: BigInt.parse(suffix), name: name);
+  }
+
+  static String? _nextPageToken(
+    String? nextPageToken, {
+    required Set<String> seenPageTokens,
+    required int pageCount,
+    required String cryptoKeyName,
+  }) {
+    if (nextPageToken == null || nextPageToken.isEmpty) {
+      return null;
+    }
+    if (!seenPageTokens.add(nextPageToken)) {
+      throw FormatException(
+        'Cloud KMS returned repeated pagination token "$nextPageToken" '
+        'for "$cryptoKeyName".',
+      );
+    }
+    if (pageCount >= _maxListPages) {
+      throw FormatException(
+        'Cloud KMS pagination exceeded $_maxListPages pages for '
+        '"$cryptoKeyName".',
+      );
+    }
+    return nextPageToken;
+  }
 
   @override
   Future<List<String>> listEnabledEd25519KeyVersionNames(
@@ -105,11 +133,11 @@ final class _GoogleCloudKmsService implements CloudKmsService {
     }
 
     final versionPrefix = '$cryptoKeyName/cryptoKeyVersions/';
-    final versions = <String>{};
+    final versionsById = <BigInt, String>{};
     final seenPageTokens = <String>{};
     var pageCount = 0;
     String? pageToken;
-    do {
+    while (true) {
       pageCount++;
       final response = await _api
           .projects
@@ -126,37 +154,24 @@ final class _GoogleCloudKmsService implements CloudKmsService {
           );
       for (final version
           in response.cryptoKeyVersions ?? const <kms.CryptoKeyVersion>[]) {
-        if (version
-            case kms.CryptoKeyVersion(
-              :final name?,
-              state: CloudKmsService.enabledState,
-              algorithm: CloudKmsService.ed25519Algorithm,
-            )
-            when name.startsWith(versionPrefix) &&
-                CloudKmsService.isValidCryptoKeyVersionName(name)) {
-          versions.add(name);
+        if (_parseEnabledEd25519Version(version, versionPrefix)
+            case final parsed?) {
+          versionsById[parsed.id] = parsed.name;
         }
       }
-      final nextPageToken = response.nextPageToken;
-      if (nextPageToken != null && nextPageToken.isNotEmpty) {
-        if (!seenPageTokens.add(nextPageToken)) {
-          throw FormatException(
-            'Cloud KMS returned repeated pagination token "$nextPageToken" '
-            'for "$cryptoKeyName".',
-          );
-        }
-        if (pageCount >= _maxListPages) {
-          throw FormatException(
-            'Cloud KMS pagination exceeded $_maxListPages pages for '
-            '"$cryptoKeyName".',
-          );
-        }
+      pageToken = _nextPageToken(
+        response.nextPageToken,
+        seenPageTokens: seenPageTokens,
+        pageCount: pageCount,
+        cryptoKeyName: cryptoKeyName,
+      );
+      if (pageToken == null) {
+        break;
       }
-      pageToken = nextPageToken;
-    } while (pageToken != null && pageToken.isNotEmpty);
+    }
 
-    return versions.toList()
-      ..sort(CloudKmsService.compareCryptoKeyVersionNames);
+    final sortedIds = [...versionsById.keys]..sort();
+    return [for (final id in sortedIds) versionsById[id]!];
   }
 
   @override
@@ -227,7 +242,7 @@ final class _GoogleCloudKmsService implements CloudKmsService {
           kms.AsymmetricSignRequest(data: base64Encode(data)),
           keyVersionName,
         );
-    if (response.name != null && response.name != keyVersionName) {
+    if (response.name != keyVersionName) {
       throw FormatException(
         'Cloud KMS signed with "${response.name}", '
         'expected "$keyVersionName".',
