@@ -6,6 +6,7 @@ import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
 import 'package:cocoon_service/server.dart';
+import 'package:cocoon_service/src/request_handling/http_io.dart';
 import 'package:cocoon_service/src/service/commit_service.dart';
 import 'package:cocoon_service/src/service/log_analyzer.dart';
 import 'package:test/test.dart';
@@ -13,10 +14,10 @@ import 'package:test/test.dart';
 void main() {
   useTestLoggerPerTest();
 
-  test('verify server can be created', () {
+  Server createTestServer() {
     final firestore = FakeFirestoreService();
     final bigQuery = MockBigQueryService();
-    createServer(
+    return createServer(
       config: FakeConfig(webhookKeyValue: 'fake-secret'),
       cache: CacheService.inMemory(),
       dashboardAuthProvider: FakeDashboardAuthentication(),
@@ -49,5 +50,17 @@ void main() {
       ),
       logAnalyzer: FakeLogAnalyzer(),
     );
+  }
+
+  test('verify server can be created', createTestServer);
+
+  test('permanently redirects /build.html to /#/build', () async {
+    final server = createTestServer();
+    final request = FakeHttpRequest(path: '/build.html');
+
+    await server(request.toRequest());
+
+    expect(request.response.statusCode, HttpStatus.permanentRedirect);
+    expect(request.response.headers.value('location'), '/#/build');
   });
 }

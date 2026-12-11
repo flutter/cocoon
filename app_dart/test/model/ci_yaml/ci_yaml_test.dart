@@ -425,6 +425,33 @@ void main() {
       expect(flaky1?.flakinessThreshold, isNull);
     });
   });
+
+  group('getFirstPostsubmitTarget', () {
+    test('returns the first of two targets with the same name', () {
+      final ciYaml = CiYamlSet(
+        slug: Config.flutterSlug,
+        branch: Config.defaultBranch(Config.flutterSlug),
+        yamls: {
+          CiType.any: pb.SchedulerConfig(
+            enabledBranches: [Config.defaultBranch(Config.flutterSlug)],
+            targets: [
+              pb.Target(
+                name: 'Linux A',
+                properties: {'flakiness_threshold': '0.04'},
+              ),
+              pb.Target(
+                name: 'Linux A',
+                properties: {'flakiness_threshold': '0.08'},
+              ),
+            ],
+          ),
+        },
+      );
+      final target = ciYaml.getFirstPostsubmitTarget('Linux A');
+      expect(target, isNotNull);
+      expect(target?.flakinessThreshold, 0.04);
+    });
+  });
 }
 
 /// Wrapper class for table driven design of [CiYaml.enabledBranchesMatchesCurrentBranch].

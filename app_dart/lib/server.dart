@@ -479,8 +479,10 @@ Server createServer({
 
       const redirects = <String, String>{'/build.html': '/#/build'};
       if (redirects.containsKey(filePath)) {
-        request.response.statusCode = HttpStatus.permanentRedirect;
-        return request.response.redirect(Uri.parse(redirects[filePath]!));
+        return request.response.redirect(
+          Uri.parse(redirects[filePath]!),
+          status: HttpStatus.permanentRedirect,
+        );
       }
       await StaticFileHandler(filePath, config: config).service(request);
     }

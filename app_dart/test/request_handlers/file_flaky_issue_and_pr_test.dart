@@ -243,7 +243,7 @@ void main() {
                 {
                   'user': 'fluttergithubbot',
                   'action': 'SUPPRESS',
-                  'note': 'flaky test rate: 0.02',
+                  'note': 'flaky test rate: 0.5',
                   'updateTimestamp': fakeNow,
                 },
               ]),
