@@ -5,6 +5,7 @@
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/service/want_lgtm/want_lgtm_evaluator.dart';
 import 'package:cocoon_service/src/service/want_lgtm/want_lgtm_models.dart';
+import 'package:cocoon_service/src/service/want_lgtm/want_lgtm_parser.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -34,7 +35,10 @@ void main() {
     test('Row 1: alice,bob | alice APPROVED -> pending (Waiting on bob)', () {
       const directive = ValidWantLgtmDirective(
         requiresAll: false,
-        explicitLogins: ['alice', 'bob'],
+        explicitGroups: [
+          ['alice'],
+          ['bob'],
+        ],
       );
       final snapshot = makeSnapshot(
         reviews: [
@@ -64,7 +68,9 @@ void main() {
       () {
         const directive = ValidWantLgtmDirective(
           requiresAll: false,
-          explicitLogins: ['alice'],
+          explicitGroups: [
+            ['alice'],
+          ],
         );
         final snapshot = makeSnapshot(
           reviews: [
@@ -97,7 +103,9 @@ void main() {
     test('Row 3: alice | alice APPROVED, then COMMENTED -> satisfied', () {
       const directive = ValidWantLgtmDirective(
         requiresAll: false,
-        explicitLogins: ['alice'],
+        explicitGroups: [
+          ['alice'],
+        ],
       );
       // Non-comment reviews are stored in snapshot; comments are not in reviews list.
       final snapshot = makeSnapshot(
@@ -128,7 +136,9 @@ void main() {
       () {
         const directive = ValidWantLgtmDirective(
           requiresAll: false,
-          explicitLogins: ['alice'],
+          explicitGroups: [
+            ['alice'],
+          ],
         );
         final snapshot = makeSnapshot(
           reviews: [
@@ -165,7 +175,9 @@ void main() {
       () {
         const directive = ValidWantLgtmDirective(
           requiresAll: false,
-          explicitLogins: ['alice'],
+          explicitGroups: [
+            ['alice'],
+          ],
         );
         final snapshot = makeSnapshot(
           reviews: [
@@ -195,7 +207,7 @@ void main() {
       () {
         const directive = ValidWantLgtmDirective(
           requiresAll: true,
-          explicitLogins: [],
+          explicitGroups: [],
         );
         // When bob commented, GitHub dropped him from open requests, but timeline records his request.
         final snapshot = makeSnapshot(
@@ -239,7 +251,7 @@ void main() {
       () {
         const directive = ValidWantLgtmDirective(
           requiresAll: true,
-          explicitLogins: [],
+          explicitGroups: [],
         );
         final snapshot = makeSnapshot(
           openReviewRequestLogins: {},
@@ -287,7 +299,7 @@ void main() {
       () {
         const directive = ValidWantLgtmDirective(
           requiresAll: true,
-          explicitLogins: [],
+          explicitGroups: [],
         );
         final snapshot = makeSnapshot(
           openReviewRequestLogins: {},
@@ -314,7 +326,9 @@ void main() {
       () {
         const directive = ValidWantLgtmDirective(
           requiresAll: true,
-          explicitLogins: ['carol'],
+          explicitGroups: [
+            ['carol'],
+          ],
         );
         final snapshot = makeSnapshot(
           openReviewRequestLogins: {},
@@ -364,7 +378,7 @@ void main() {
     test('excludes PR author and roller accounts from all cohort', () {
       const directive = ValidWantLgtmDirective(
         requiresAll: true,
-        explicitLogins: [],
+        explicitGroups: [],
       );
       final snapshot = makeSnapshot(
         authorLogin: 'pr-author',
@@ -410,7 +424,9 @@ void main() {
       () {
         const directive = ValidWantLgtmDirective(
           requiresAll: false,
-          explicitLogins: ['alice'],
+          explicitGroups: [
+            ['alice'],
+          ],
         );
         final tApproval = DateTime.utc(2026, 1, 1, 12, 0, 0);
 
@@ -470,10 +486,10 @@ void main() {
     test(
       'caps titles at <= 255 characters when many reviewers are pending',
       () {
-        final manyLogins = List.generate(40, (i) => 'reviewer$i');
+        final manyGroups = List.generate(40, (i) => ['reviewer$i']);
         final directive = ValidWantLgtmDirective(
           requiresAll: false,
-          explicitLogins: manyLogins,
+          explicitGroups: manyGroups,
         );
         final snapshot = makeSnapshot();
 
@@ -502,5 +518,424 @@ void main() {
       expect(verdict, isA<WantLgtmSatisfied>());
       expect((verdict as WantLgtmSatisfied).approvedBy, isEmpty);
     });
+  });
+
+  group('evaluateWantLgtm - OR-groups (RFC 610.0001 Addendum 1 Sections 3.3 & 3.4)', () {
+    test(
+      'alice||bob,carol | alice APPROVED, carol APPROVED, bob no review -> satisfied',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob,carol',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'carol',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 11, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmSatisfied>());
+        final satisfied = verdict as WantLgtmSatisfied;
+        expect(satisfied.approvedBy, ['alice', 'carol']);
+        expect(satisfied.latestApprovalAt, DateTime.utc(2026, 1, 1, 11, 0));
+        expect(satisfied.title, 'Approved by alice, carol');
+      },
+    );
+
+    test(
+      'alice||bob,carol | carol APPROVED, alice & bob no review -> pending (Waiting on alice||bob)',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob,carol',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'carol',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, ['alice', 'bob']);
+        expect(pending.changesRequestedBy, isEmpty);
+        expect(pending.title, 'Waiting on alice||bob');
+      },
+    );
+
+    test(
+      'alice||bob | alice CHANGES_REQUESTED, bob no review -> pending with blocker annotation',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, ['bob']);
+        expect(pending.changesRequestedBy, ['alice']);
+        expect(pending.title, 'Waiting on bob (alice requested changes)');
+      },
+    );
+
+    test(
+      'alice||bob | alice APPROVED, bob CHANGES_REQUESTED -> pure-OR satisfied',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'bob',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 11, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmSatisfied>());
+        final satisfied = verdict as WantLgtmSatisfied;
+        expect(satisfied.approvedBy, ['alice']);
+        expect(satisfied.title, 'Approved by alice');
+      },
+    );
+
+    test(
+      'alice||bob (author: alice) | bob no review -> pending (Waiting on bob)',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob',
+          authorLogin: 'alice',
+        );
+        final snapshot = makeSnapshot(authorLogin: 'alice');
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, ['bob']);
+        expect(pending.changesRequestedBy, isEmpty);
+        expect(pending.title, 'Waiting on bob');
+      },
+    );
+
+    test(
+      'alice||bob | both CHANGES_REQUESTED -> all-blocking clause title',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'bob',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 11, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, isEmpty);
+        expect(pending.changesRequestedBy, ['alice', 'bob']);
+        expect(pending.title, 'alice||bob requested changes');
+      },
+    );
+
+    test(
+      'alice,dave | alice CHANGES_REQUESTED, dave waiting -> semicolon-separated title',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice,dave',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, ['dave']);
+        expect(pending.changesRequestedBy, ['alice']);
+        expect(pending.title, 'Waiting on dave; alice requested changes');
+      },
+    );
+
+    test(
+      'mixed waiting-with-blocker and all-blocking OR-groups format cleanly',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob, carol||dave, erin',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'carol',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 1),
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'dave',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 2),
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'erin',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 3),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, ['bob']);
+        expect(pending.changesRequestedBy, ['alice', 'carol', 'dave', 'erin']);
+        expect(
+          pending.title,
+          'Waiting on bob (alice requested changes); carol||dave requested changes; erin requested changes',
+        );
+      },
+    );
+
+    test(
+      'all,alice||bob | dave requested & APPROVED, bob APPROVED -> satisfied',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=all,alice||bob',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'dave',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'bob',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 11, 0),
+            ),
+          ],
+          timelineEvents: [
+            WantLgtmTimelineEvent(
+              reviewerLogin: 'dave',
+              action: TimelineReviewAction.requested,
+              createdAt: DateTime.utc(2026, 1, 1, 9, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmSatisfied>());
+        final satisfied = verdict as WantLgtmSatisfied;
+        expect(satisfied.approvedBy, ['bob', 'dave']);
+        expect(satisfied.title, 'Approved by bob, dave');
+      },
+    );
+
+    test(
+      'satisfied OR-group ignores its other members who requested changes while another clause is pending',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob,dave',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+            WantLgtmReviewRecord(
+              authorLogin: 'bob',
+              state: WantLgtmReviewState.changesRequested,
+              submittedAt: DateTime.utc(2026, 1, 1, 11, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, ['dave']);
+        expect(pending.changesRequestedBy, isEmpty);
+        expect(pending.title, 'Waiting on dave');
+      },
+    );
+
+    test(
+      'deduplicates approving reviewer who satisfies multiple OR-groups',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob,alice||carol',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmSatisfied>());
+        final satisfied = verdict as WantLgtmSatisfied;
+        expect(satisfied.approvedBy, ['alice']);
+        expect(satisfied.title, 'Approved by alice');
+      },
+    );
+
+    test(
+      're-requesting review from the only approver in an OR-group returns pending',
+      () {
+        final directive = parseWantLgtmDirective(
+          'WANT_LGTM=alice||bob',
+          authorLogin: 'author',
+        );
+        final snapshot = makeSnapshot(
+          reviews: [
+            WantLgtmReviewRecord(
+              authorLogin: 'alice',
+              state: WantLgtmReviewState.approved,
+              submittedAt: DateTime.utc(2026, 1, 1, 10, 0),
+            ),
+          ],
+          timelineEvents: [
+            WantLgtmTimelineEvent(
+              reviewerLogin: 'alice',
+              action: TimelineReviewAction.requested,
+              createdAt: DateTime.utc(2026, 1, 1, 11, 0),
+            ),
+          ],
+        );
+
+        final verdict = evaluateWantLgtm(
+          directive: directive,
+          snapshot: snapshot,
+          rollerAccounts: rollerAccounts,
+        );
+
+        expect(verdict, isA<WantLgtmPending>());
+        final pending = verdict as WantLgtmPending;
+        expect(pending.waitingOn, ['alice', 'bob']);
+        expect(pending.title, 'Waiting on alice||bob');
+      },
+    );
   });
 }

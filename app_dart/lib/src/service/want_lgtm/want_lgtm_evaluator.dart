@@ -32,13 +32,15 @@ WantLgtmVerdict evaluateWantLgtm({
         'Invalid WANT_LGTM directive: ${invalidTokens.join(', ')}',
       ),
       summary:
-          'The following tokens in WANT_LGTM= are invalid GitHub logins: '
-          '${invalidTokens.join(', ')}. Note that GitHub teams (@org/team) are not supported.',
+          'The following clauses in WANT_LGTM= are invalid: '
+          '${invalidTokens.join(', ')}. Use GitHub user logins, "all", or '
+          '"login||login" OR-groups (GitHub teams like @org/team and "all" '
+          'inside OR-groups are not supported).',
     ),
-    ValidWantLgtmDirective(:final requiresAll, :final explicitLogins) =>
+    ValidWantLgtmDirective(:final requiresAll, :final explicitGroups) =>
       _evaluateValidDirective(
         requiresAll: requiresAll,
-        explicitLogins: explicitLogins,
+        explicitGroups: explicitGroups,
         snapshot: snapshot,
         rollerAccounts: rollerAccounts,
       ),
@@ -59,9 +61,9 @@ Set<String> _resolveAllCohort(
   for (final event in snapshot.timelineEvents) {
     final login = event.reviewerLogin.toLowerCase();
     switch (event.action) {
-      case TimelineReviewAction.requested:
+      case .requested:
         timelineRequested.add(login);
-      case TimelineReviewAction.removed:
+      case .removed:
         timelineRequested.remove(login);
     }
   }
@@ -74,67 +76,166 @@ Set<String> _resolveAllCohort(
   );
 }
 
-/// Evaluates review status across all required users.
-({
+typedef _EvaluatedClauses = ({
   List<String> approvedBy,
   List<String> waitingOn,
   List<String> changesRequestedBy,
+  List<String> waitingClauses,
+  List<String> blockingGroups,
   DateTime? latestApprovalAt,
-})
-_evaluateUsers(Set<String> requiredUsers, WantLgtmGraphQLSnapshot snapshot) {
-  final approvedBy = <String>[];
-  final waitingOn = <String>[];
-  final changesRequestedBy = <String>[];
+});
+
+/// Combines explicit OR-groups and `all` cohort members into deduplicated,
+/// canonically sorted clauses.
+List<List<String>> _resolveRequiredClauses({
+  required bool requiresAll,
+  required List<List<String>> explicitGroups,
+  required WantLgtmGraphQLSnapshot snapshot,
+  required Set<String> rollerAccounts,
+}) {
+  // Key by sorted `||`-joined logins to deduplicate set-equivalent clauses
+  // (e.g. `alice||bob` and `bob||alice`, or a reviewer in both `explicitGroups`
+  // and the `all` cohort) and guarantee deterministic clause ordering.
+  final clausesByKey = <String, List<String>>{};
+
+  void addClause(Iterable<String> logins) {
+    final normalized = <String>{
+      for (final login in logins) login.toLowerCase(),
+    };
+    if (normalized.isEmpty) {
+      return;
+    }
+    final sorted = [...normalized]..sort();
+    clausesByKey[sorted.join('||')] = sorted;
+  }
+
+  for (final group in explicitGroups) {
+    addClause(group);
+  }
+  if (requiresAll) {
+    for (final login in _resolveAllCohort(snapshot, rollerAccounts)) {
+      addClause([login]);
+    }
+  }
+
+  final sortedKeys = [...clausesByKey.keys]..sort();
+  return [for (final key in sortedKeys) clausesByKey[key]!];
+}
+
+String _formatWaitingClause(List<String> waiting, List<String> blockers) {
+  final waitingText = waiting.join('||');
+  if (blockers.isEmpty) {
+    return waitingText;
+  }
+  return '$waitingText (${blockers.join('||')} requested changes)';
+}
+
+/// Tracks the most recent approval timestamp across satisfied reviewers to
+/// populate [WantLgtmSatisfied.latestApprovalAt] for `approval_to_green_ms`
+/// telemetry.
+DateTime? _maxApprovalTime(
+  List<String> approvers,
+  List<WantLgtmReviewRecord> reviews,
+  DateTime? currentLatest,
+) {
+  var latest = currentLatest;
+  for (final user in approvers) {
+    final approvalAt = _findLatestApprovalTime(user, reviews);
+    if (approvalAt != null && (latest == null || approvalAt.isAfter(latest))) {
+      latest = approvalAt;
+    }
+  }
+  return latest;
+}
+
+/// Evaluates review status across all required clauses using pure-OR semantics
+/// within each group and AND semantics across clauses.
+_EvaluatedClauses _evaluateClauses(
+  List<List<String>> clauses,
+  WantLgtmGraphQLSnapshot snapshot,
+) {
+  final statusCache = <String, _UserReviewStatus>{};
+  final approvedBy = <String>{};
+  final waitingOn = <String>{};
+  final changesRequestedBy = <String>{};
+  final waitingClauses = <String>[];
+  final blockingGroups = <String>[];
   DateTime? latestApprovalAt;
 
-  final sortedUsers = requiredUsers.toList()..sort();
-  for (final user in sortedUsers) {
-    final status = _determineUserReviewStatus(user, snapshot);
-    switch (status) {
-      case _UserReviewStatus.approved:
-        approvedBy.add(user);
-        final userApprovalAt = _findLatestApprovalTime(user, snapshot.reviews);
-        if (userApprovalAt != null) {
-          if (latestApprovalAt == null ||
-              userApprovalAt.isAfter(latestApprovalAt)) {
-            latestApprovalAt = userApprovalAt;
-          }
-        }
-      case _UserReviewStatus.changesRequested:
-        changesRequestedBy.add(user);
-      case _UserReviewStatus.waiting:
-        waitingOn.add(user);
+  for (final group in clauses) {
+    final groupApproved = <String>[];
+    final groupWaiting = <String>[];
+    final groupBlockers = <String>[];
+
+    for (final user in group) {
+      final status = statusCache.putIfAbsent(
+        user,
+        () => _determineUserReviewStatus(user, snapshot),
+      );
+      switch (status) {
+        case .approved:
+          groupApproved.add(user);
+        case .changesRequested:
+          groupBlockers.add(user);
+        case .waiting:
+          groupWaiting.add(user);
+      }
+    }
+
+    if (groupApproved.isNotEmpty) {
+      approvedBy.addAll(groupApproved);
+      latestApprovalAt = _maxApprovalTime(
+        groupApproved,
+        snapshot.reviews,
+        latestApprovalAt,
+      );
+      continue;
+    }
+
+    waitingOn.addAll(groupWaiting);
+    changesRequestedBy.addAll(groupBlockers);
+    if (groupWaiting.isNotEmpty) {
+      waitingClauses.add(_formatWaitingClause(groupWaiting, groupBlockers));
+    } else {
+      blockingGroups.add(groupBlockers.join('||'));
     }
   }
 
   return (
-    approvedBy: approvedBy,
-    waitingOn: waitingOn,
-    changesRequestedBy: changesRequestedBy,
+    approvedBy: [...approvedBy]..sort(),
+    waitingOn: [...waitingOn]..sort(),
+    changesRequestedBy: [...changesRequestedBy]..sort(),
+    waitingClauses: waitingClauses,
+    blockingGroups: blockingGroups,
     latestApprovalAt: latestApprovalAt,
   );
 }
 
-/// Builds the final verdict from categorized reviewer groups.
-WantLgtmVerdict _buildVerdict({
-  required List<String> approvedBy,
-  required List<String> waitingOn,
-  required List<String> changesRequestedBy,
-  required DateTime? latestApprovalAt,
-}) {
-  if (changesRequestedBy.isNotEmpty || waitingOn.isNotEmpty) {
-    final title = changesRequestedBy.isNotEmpty
-        ? '${changesRequestedBy.join(', ')} requested changes'
-        : 'Waiting on ${waitingOn.join(', ')}';
+/// Builds the final verdict from evaluated clause results.
+WantLgtmVerdict _buildVerdict(_EvaluatedClauses evaluated) {
+  final (
+    :approvedBy,
+    :waitingOn,
+    :changesRequestedBy,
+    :waitingClauses,
+    :blockingGroups,
+    :latestApprovalAt,
+  ) = evaluated;
+
+  if (waitingClauses.isNotEmpty || blockingGroups.isNotEmpty) {
+    final titleParts = <String>[
+      if (waitingClauses.isNotEmpty) 'Waiting on ${waitingClauses.join(', ')}',
+      for (final group in blockingGroups) '$group requested changes',
+    ];
 
     final summaryBuffer = StringBuffer('### WANT_LGTM Pending\n\n');
-    if (changesRequestedBy.isNotEmpty) {
+    if (blockingGroups.isNotEmpty) {
       summaryBuffer.writeln(
-        '- **Changes requested by**: ${changesRequestedBy.join(', ')}',
+        '- **Changes requested by**: ${blockingGroups.join(', ')}',
       );
     }
-    if (waitingOn.isNotEmpty) {
-      summaryBuffer.writeln('- **Waiting on**: ${waitingOn.join(', ')}');
+    if (waitingClauses.isNotEmpty) {
+      summaryBuffer.writeln('- **Waiting on**: ${waitingClauses.join(', ')}');
     }
     if (approvedBy.isNotEmpty) {
       summaryBuffer.writeln('- **Approved by**: ${approvedBy.join(', ')}');
@@ -143,7 +244,7 @@ WantLgtmVerdict _buildVerdict({
     return WantLgtmPending(
       waitingOn: waitingOn,
       changesRequestedBy: changesRequestedBy,
-      title: _clampTitleLength(title),
+      title: _clampTitleLength(titleParts.join('; ')),
       summary: summaryBuffer.toString().trim(),
     );
   }
@@ -158,35 +259,27 @@ WantLgtmVerdict _buildVerdict({
 
 WantLgtmVerdict _evaluateValidDirective({
   required bool requiresAll,
-  required List<String> explicitLogins,
+  required List<List<String>> explicitGroups,
   required WantLgtmGraphQLSnapshot snapshot,
   required Set<String> rollerAccounts,
 }) {
-  final requiredUsers = <String>{
-    for (final s in explicitLogins) s.toLowerCase(),
-  };
+  final clauses = _resolveRequiredClauses(
+    requiresAll: requiresAll,
+    explicitGroups: explicitGroups,
+    snapshot: snapshot,
+    rollerAccounts: rollerAccounts,
+  );
 
-  if (requiresAll) {
-    requiredUsers.addAll(_resolveAllCohort(snapshot, rollerAccounts));
-    if (requiredUsers.isEmpty) {
-      return const WantLgtmPending(
-        waitingOn: [],
-        changesRequestedBy: [],
-        title: 'No reviewers requested',
-        summary: 'No reviewers have been requested on GitHub.',
-      );
-    }
+  if (requiresAll && clauses.isEmpty) {
+    return const WantLgtmPending(
+      waitingOn: [],
+      changesRequestedBy: [],
+      title: 'No reviewers requested',
+      summary: 'No reviewers have been requested on GitHub.',
+    );
   }
 
-  final (:approvedBy, :waitingOn, :changesRequestedBy, :latestApprovalAt) =
-      _evaluateUsers(requiredUsers, snapshot);
-
-  return _buildVerdict(
-    approvedBy: approvedBy,
-    waitingOn: waitingOn,
-    changesRequestedBy: changesRequestedBy,
-    latestApprovalAt: latestApprovalAt,
-  );
+  return _buildVerdict(_evaluateClauses(clauses, snapshot));
 }
 
 enum _UserReviewStatus { approved, changesRequested, waiting }

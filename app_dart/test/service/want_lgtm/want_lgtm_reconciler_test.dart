@@ -212,6 +212,126 @@ void main() {
     });
 
     test(
+      'reconciles OR-group directive with canonical Firestore storage and transitions to satisfied',
+      () async {
+        fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+          return createFakeQueryResult(
+            data: createSnapshotResponse(
+              body: 'WANT_LGTM=all, bob || alice, carol',
+              reviewRequests: [
+                {
+                  'requestedReviewer': {'login': 'dave'},
+                },
+              ],
+              reviews: [
+                {
+                  'author': {'login': 'carol'},
+                  'state': 'APPROVED',
+                  'submittedAt': '2026-11-06T10:00:00Z',
+                },
+                {
+                  'author': {'login': 'alice'},
+                  'state': 'CHANGES_REQUESTED',
+                  'submittedAt': '2026-11-06T10:05:00Z',
+                },
+              ],
+            ),
+          );
+        };
+
+        when(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            any,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: anyNamed('status'),
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        ).thenAnswer((_) async => WantLgtmCheckWriter.checkRunWithId(555020));
+
+        final pendingResult = await reconciler.reconcilePullRequest(
+          slug,
+          prNumber,
+        );
+        expect(pendingResult, isA<WantLgtmReconcileSuccess>());
+        final pendingSuccess = pendingResult as WantLgtmReconcileSuccess;
+        expect(pendingSuccess.verdict, isA<WantLgtmPending>());
+        expect(
+          pendingSuccess.verdict.title,
+          'Waiting on bob (alice requested changes), dave',
+        );
+        expect(pendingSuccess.state.checkRunStatus, 'in_progress');
+        expect(pendingSuccess.state.directive, 'all,alice||bob,carol');
+
+        // Once bob and dave approve, the OR-group and all clause are satisfied
+        // even though alice's change request remains on the PR.
+        fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+          return createFakeQueryResult(
+            data: createSnapshotResponse(
+              body: 'WANT_LGTM=all, bob || alice, carol',
+              reviews: [
+                {
+                  'author': {'login': 'carol'},
+                  'state': 'APPROVED',
+                  'submittedAt': '2026-11-06T10:00:00Z',
+                },
+                {
+                  'author': {'login': 'alice'},
+                  'state': 'CHANGES_REQUESTED',
+                  'submittedAt': '2026-11-06T10:05:00Z',
+                },
+                {
+                  'author': {'login': 'bob'},
+                  'state': 'APPROVED',
+                  'submittedAt': '2026-11-06T10:10:00Z',
+                },
+                {
+                  'author': {'login': 'dave'},
+                  'state': 'APPROVED',
+                  'submittedAt': '2026-11-06T10:15:00Z',
+                },
+              ],
+              timelineItems: [
+                {
+                  '__typename': 'ReviewRequestedEvent',
+                  'createdAt': '2026-11-06T09:00:00Z',
+                  'requestedReviewer': {'login': 'dave'},
+                },
+              ],
+            ),
+          );
+        };
+
+        when(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: anyNamed('detailsUrl'),
+            output: anyNamed('output'),
+          ),
+        ).thenAnswer((_) async {});
+
+        final satisfiedResult = await reconciler.reconcilePullRequest(
+          slug,
+          prNumber,
+        );
+        expect(satisfiedResult, isA<WantLgtmReconcileSuccess>());
+        final satisfiedSuccess = satisfiedResult as WantLgtmReconcileSuccess;
+        expect(satisfiedSuccess.verdict, isA<WantLgtmSatisfied>());
+        expect(satisfiedSuccess.verdict.title, 'Approved by bob, carol, dave');
+        expect(satisfiedSuccess.state.checkRunStatus, 'completed');
+        expect(satisfiedSuccess.state.checkRunConclusion, 'success');
+        expect(satisfiedSuccess.state.directive, 'all,alice||bob,carol');
+      },
+    );
+
+    test(
       'short-circuits when PR has no directive and no Firestore state',
       () async {
         fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
