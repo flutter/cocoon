@@ -17,7 +17,6 @@ import 'ci_yaml_flags.dart';
 import 'content_aware_hashing_flags.dart';
 import 'dynamic_config_updater.dart';
 import 'ordered_presubmit_flags.dart';
-import 'reset_failed_check_run.dart';
 import 'want_lgtm_flags.dart';
 
 part 'dynamic_config.g.dart';
@@ -48,7 +47,6 @@ final class DynamicConfig {
     closeMqGuardAfterPresubmit: false,
     enableGeminiLogAnalysis: false,
     githubAppInstallations: const <String, int>{},
-    resetFailedCheckRun: ResetFailedCheckRun.defaultInstance,
     orderedPresubmit: OrderedPresubmit.defaultInstance,
     dynamicTestSuppression: false,
     geminiModel: 'gemini-3-flash-preview',
@@ -92,10 +90,6 @@ final class DynamicConfig {
   @JsonKey()
   final bool enableGeminiLogAnalysis;
 
-  /// Flags related to checks suite flow.
-  @JsonKey()
-  final ResetFailedCheckRun resetFailedCheckRun;
-
   /// Flags related to ordered presubmit configuration.
   @JsonKey()
   final OrderedPresubmit orderedPresubmit;
@@ -126,7 +120,6 @@ final class DynamicConfig {
     required this.closeMqGuardAfterPresubmit,
     required this.enableGeminiLogAnalysis,
     required this.githubAppInstallations,
-    required this.resetFailedCheckRun,
     required this.orderedPresubmit,
     required this.dynamicTestSuppression,
     required this.geminiModel,
@@ -147,7 +140,6 @@ final class DynamicConfig {
     bool? closeMqGuardAfterPresubmit,
     bool? enableGeminiLogAnalysis,
     Map<String, int>? githubAppInstallations,
-    ResetFailedCheckRun? resetFailedCheckRun,
     OrderedPresubmit? orderedPresubmit,
     bool? dynamicTestSuppression,
     String? geminiModel,
@@ -180,8 +172,6 @@ final class DynamicConfig {
       githubAppInstallations: githubAppInstallations != null
           ? Map<String, int>.unmodifiable(githubAppInstallations)
           : defaultInstance.githubAppInstallations,
-      resetFailedCheckRun:
-          resetFailedCheckRun ?? defaultInstance.resetFailedCheckRun,
       orderedPresubmit: orderedPresubmit ?? defaultInstance.orderedPresubmit,
       dynamicTestSuppression:
           dynamicTestSuppression ?? defaultInstance.dynamicTestSuppression,
@@ -218,16 +208,6 @@ final class DynamicConfig {
 
   /// The inverse operation of [DynamicConfig.fromJson].
   Map<String, Object?> toJson() => _$DynamicConfigToJson(this);
-
-  bool isResetFailedCheckRunEnabledForUser(String githubUsername) {
-    if (resetFailedCheckRun.useForAll) {
-      return true;
-    }
-    final usernameLower = githubUsername.toLowerCase();
-    return resetFailedCheckRun.useForUsers.any(
-      (user) => user.toLowerCase() == usernameLower,
-    );
-  }
 
   bool isOrderedPresubmitEnabledForUser(String githubUsername) {
     if (orderedPresubmit.useForAll) {
