@@ -936,7 +936,7 @@ Additionally, if the change to the default padding is intended to be global acro
       );
       var weightedIndex = random.nextInt(maxProbability);
       var statusIndex = 0;
-      while (weightedIndex > statusesProbability[statusIndex]) {
+      while (weightedIndex >= statusesProbability[statusIndex]) {
         weightedIndex -= statusesProbability[statusIndex];
         statusIndex += 1;
       }

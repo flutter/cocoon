@@ -451,6 +451,98 @@ void main() {
       ),
     ).called(1);
   });
+
+  group('a rerun that fails leaves the loading state', () {
+    // What listeners saw, in order: [isLoading] and [isRerunningAll].
+    late List<bool> loading;
+    late List<bool> rerunningAll;
+
+    setUp(() {
+      loading = [];
+      rerunningAll = [];
+      presubmitState.pr = '123';
+      presubmitState.addListener(() {
+        loading.add(presubmitState.isLoading);
+        rerunningAll.add(presubmitState.isRerunningAll);
+      });
+    });
+
+    test('rerunFailedJob, on a 401 response', () async {
+      when(mockAuthService.isAuthenticated).thenReturn(true);
+      when(
+        mockCocoonService.rerunFailedJob(
+          idToken: anyNamed('idToken'),
+          repo: anyNamed('repo'),
+          pr: anyNamed('pr'),
+          jobName: anyNamed('jobName'),
+        ),
+      ).thenAnswer(
+        (_) async =>
+            const CocoonResponse<void>.error('Unauthorized', statusCode: 401),
+      );
+
+      final error = await presubmitState.rerunFailedJob('check1');
+
+      expect(error, presubmitState.insufficientPermissionMessage);
+      expect(presubmitState.isLoading, isFalse);
+      expect(loading, [true, false]);
+    });
+
+    test('rerunFailedJob, when the request throws', () async {
+      when(
+        mockCocoonService.rerunFailedJob(
+          idToken: anyNamed('idToken'),
+          repo: anyNamed('repo'),
+          pr: anyNamed('pr'),
+          jobName: anyNamed('jobName'),
+        ),
+      ).thenAnswer((_) async => throw StateError('offline'));
+
+      await expectLater(
+        presubmitState.rerunFailedJob('check1'),
+        throwsStateError,
+      );
+
+      expect(presubmitState.isLoading, isFalse);
+      expect(loading, [true, false]);
+    });
+
+    test('rerunAllFailedJobs, on a 401 response', () async {
+      when(mockAuthService.isAuthenticated).thenReturn(true);
+      when(
+        mockCocoonService.rerunAllFailedJobs(
+          idToken: anyNamed('idToken'),
+          repo: anyNamed('repo'),
+          pr: anyNamed('pr'),
+        ),
+      ).thenAnswer(
+        (_) async =>
+            const CocoonResponse<void>.error('Unauthorized', statusCode: 401),
+      );
+
+      final error = await presubmitState.rerunAllFailedJobs();
+
+      expect(error, presubmitState.insufficientPermissionMessage);
+      expect(presubmitState.isRerunningAll, isFalse);
+      expect(rerunningAll, [true, false]);
+    });
+
+    test('rerunAllFailedJobs, when the request throws', () async {
+      when(
+        mockCocoonService.rerunAllFailedJobs(
+          idToken: anyNamed('idToken'),
+          repo: anyNamed('repo'),
+          pr: anyNamed('pr'),
+        ),
+      ).thenAnswer((_) async => throw StateError('offline'));
+
+      await expectLater(presubmitState.rerunAllFailedJobs(), throwsStateError);
+
+      expect(presubmitState.isRerunningAll, isFalse);
+      expect(rerunningAll, [true, false]);
+    });
+  });
+
   test(
     'update with null sha resets _lastFetchedPr to force re-fetch when pr is the same',
     () async {
