@@ -154,14 +154,12 @@ final class UnifiedCheckRun {
         log.info(
           '$logCrumb: results = ${response.writeResults?.map((e) => e.toJson())}',
         );
-        final isMergeQueueGuardPrimary = latestGuard.isMergeQueueGuardPrimary;
+        final (:dashboardChecks, :mergeQueueGuard) = _resolveCheckRuns(
+          latestGuard,
+        );
         return FailedJobsForRerun(
-          dashboardChecks: isMergeQueueGuardPrimary
-              ? null
-              : latestGuard.checkRun,
-          mergeQueueGuard: isMergeQueueGuardPrimary
-              ? latestGuard.checkRun
-              : latestGuard.checkRunGuard,
+          dashboardChecks: dashboardChecks,
+          mergeQueueGuard: mergeQueueGuard,
           jobRetries: checkRetries,
           stage: latestGuard.stage,
         );
@@ -228,12 +226,10 @@ final class UnifiedCheckRun {
       log.info(
         '$logCrumb: results = ${response.writeResults?.map((e) => e.toJson())}',
       );
-      final isMergeQueueGuardPrimary = guard.isMergeQueueGuardPrimary;
+      final (:dashboardChecks, :mergeQueueGuard) = _resolveCheckRuns(guard);
       return FailedJobsForRerun(
-        dashboardChecks: isMergeQueueGuardPrimary ? null : guard.checkRun,
-        mergeQueueGuard: isMergeQueueGuardPrimary
-            ? guard.checkRun
-            : guard.checkRunGuard,
+        dashboardChecks: dashboardChecks,
+        mergeQueueGuard: mergeQueueGuard,
         jobRetries: {jobName: (latestCheck?.attemptNumber ?? 0) + 1},
         stage: guard.stage,
       );
@@ -584,17 +580,14 @@ final class UnifiedCheckRun {
           '$logCrumb: ${state.jobName} with attemptNumber ${state.attemptNumber} not present for $transaction / ${presubmitGuardDocument.fields}',
         );
         await firestoreService.rollback(transaction);
-        final isMergeQueueGuardPrimary =
-            presubmitGuard.isMergeQueueGuardPrimary;
+        final (:dashboardChecks, :mergeQueueGuard) = _resolveCheckRunJsons(
+          presubmitGuard,
+        );
         return PresubmitGuardConclusion(
           result: PresubmitGuardConclusionResult.missing,
           remaining: jobs.values.where((s) => !s.isComplete).length,
-          dashboardChecks: isMergeQueueGuardPrimary
-              ? null
-              : presubmitGuard.checkRunJson,
-          mergeQueueGuard: isMergeQueueGuardPrimary
-              ? presubmitGuard.checkRunJson
-              : presubmitGuard.checkRunGuardJson,
+          dashboardChecks: dashboardChecks,
+          mergeQueueGuard: mergeQueueGuard,
           failed: previousFailedCount,
           summary:
               'Check run "${state.jobName}" not present in ${guardId.stage} CI stage',
@@ -690,18 +683,16 @@ $stack
       log.info(
         '$logCrumb: results = ${response.writeResults?.map((e) => e.toJson())}',
       );
-      final isMergeQueueGuardPrimary = presubmitGuard.isMergeQueueGuardPrimary;
+      final (:dashboardChecks, :mergeQueueGuard) = _resolveCheckRunJsons(
+        presubmitGuard,
+      );
       return PresubmitGuardConclusion(
         result: valid
             ? PresubmitGuardConclusionResult.ok
             : PresubmitGuardConclusionResult.internalError,
         remaining: remaining,
-        dashboardChecks: isMergeQueueGuardPrimary
-            ? null
-            : presubmitGuard.checkRunJson,
-        mergeQueueGuard: isMergeQueueGuardPrimary
-            ? presubmitGuard.checkRunJson
-            : presubmitGuard.checkRunGuardJson,
+        dashboardChecks: dashboardChecks,
+        mergeQueueGuard: mergeQueueGuard,
         failed: failed,
         failedCountChanged: valid && failedCountChanged,
         failedJobNames: valid ? presubmitGuard.failedJobNames : const [],
@@ -721,5 +712,31 @@ For CI stage ${guardId.stage}:
       log.info('$logCrumb: failed to update presubmit job', e);
       rethrow;
     }
+  }
+
+  /// Resolves the legacy `Dashboard Checks` and `Merge Queue Guard` check runs
+  /// from [guard].
+  static ({CheckRun? dashboardChecks, CheckRun? mergeQueueGuard})
+  _resolveCheckRuns(PresubmitGuard guard) {
+    if (guard.isMergeQueueGuardPrimary) {
+      return (dashboardChecks: null, mergeQueueGuard: guard.checkRun);
+    }
+    return (
+      dashboardChecks: guard.checkRun,
+      mergeQueueGuard: guard.checkRunGuard,
+    );
+  }
+
+  /// Resolves the raw `Dashboard Checks` and `Merge Queue Guard` JSON strings
+  /// from [guard].
+  static ({String? dashboardChecks, String? mergeQueueGuard})
+  _resolveCheckRunJsons(PresubmitGuard guard) {
+    if (guard.isMergeQueueGuardPrimary) {
+      return (dashboardChecks: null, mergeQueueGuard: guard.checkRunJson);
+    }
+    return (
+      dashboardChecks: guard.checkRunJson,
+      mergeQueueGuard: guard.checkRunGuardJson,
+    );
   }
 }

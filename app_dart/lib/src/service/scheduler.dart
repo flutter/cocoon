@@ -1153,22 +1153,20 @@ $s
     String? mergeQueueGuard,
     required String logCrumb,
   }) async {
-    String? tryParseCheckRunName(String? raw) {
-      if (raw == null) {
-        return null;
-      }
-      try {
-        return GithubChecksService.checkRunFromString(raw).name;
-      } catch (_) {
-        return null;
-      }
-    }
+    final dashboardCheckRun = dashboardChecks != null
+        ? GithubChecksService.checkRunFromString(dashboardChecks)
+        : null;
+    final mergeQueueGuardCheckRun = mergeQueueGuard != null
+        ? GithubChecksService.checkRunFromString(mergeQueueGuard)
+        : null;
+    final checkRunName =
+        dashboardCheckRun?.name ??
+        mergeQueueGuardCheckRun?.name ??
+        checkRun.name!;
 
     final pullRequest = await findPullRequestCached(
       checkRun.id!,
-      tryParseCheckRunName(dashboardChecks) ??
-          tryParseCheckRunName(mergeQueueGuard) ??
-          checkRun.name!,
+      checkRunName,
       slug,
       sha,
       checkRun.checkSuite!.id!,
@@ -1176,18 +1174,14 @@ $s
 
     // We cannot make any forward progress. Abandon all hope, Check runs who enter here.
     if (pullRequest == null) {
-      throw 'No PR found matching this check_run(${checkRun.id}, ${checkRun.name})';
+      throw 'No PR found matching this check_run(${checkRun.id}, $checkRunName)';
     }
 
     try {
       await _runCiTestingStage(
         pullRequest: pullRequest,
-        dashboardChecks: dashboardChecks != null
-            ? GithubChecksService.checkRunFromString(dashboardChecks)
-            : null,
-        mergeQueueGuard: mergeQueueGuard != null
-            ? GithubChecksService.checkRunFromString(mergeQueueGuard)
-            : null,
+        dashboardChecks: dashboardCheckRun,
+        mergeQueueGuard: mergeQueueGuardCheckRun,
         logCrumb: logCrumb,
         testsToRun: _FlutterRepoTestsToRun.engineTestsAndFrameworkTests,
       );

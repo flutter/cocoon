@@ -13,6 +13,7 @@ import 'package:cocoon_service/src/model/common/presubmit_job_state.dart';
 import 'package:cocoon_service/src/model/firestore/base.dart';
 import 'package:cocoon_service/src/model/firestore/presubmit_guard.dart';
 import 'package:cocoon_service/src/model/firestore/presubmit_job.dart';
+import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:cocoon_service/src/service/firestore/unified_check_run.dart';
 import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
@@ -1041,6 +1042,47 @@ void main() {
         expect(conclusion.result, PresubmitGuardConclusionResult.ok);
         expect(conclusion.dashboardChecks, isNotNull);
         expect(conclusion.mergeQueueGuard, isNull);
+      },
+    );
+
+    test(
+      'markConclusion returns null dashboardChecks and mergeQueueGuard JSON on missing job for Merge Queue Guard-primary guard',
+      () async {
+        final mergeQueueGuard = generateCheckRun(
+          920,
+          name: Config.kMergeQueueLockName,
+        );
+        firestoreService.putDocument(
+          PresubmitGuard(
+            checkRun: mergeQueueGuard,
+            headSha: 'abc123',
+            slug: Config.flutterSlug,
+            prNum: 7,
+            stage: CiStage.genericTests,
+            creationTime: 1000,
+            author: 'dash',
+            jobs: {'linux': TaskStatus.waitingForBackfill},
+          ),
+        );
+
+        final result = await UnifiedCheckRun.markConclusion(
+          firestoreService: firestoreService,
+          guardId: PresubmitGuardId(
+            slug: Config.flutterSlug,
+            prNum: 7,
+            checkRunId: mergeQueueGuard.id!,
+            stage: CiStage.genericTests,
+          ),
+          state: const PresubmitJobState(
+            jobName: 'missing',
+            status: TaskStatus.succeeded,
+            attemptNumber: 1,
+          ),
+        );
+
+        expect(result.result, PresubmitGuardConclusionResult.missing);
+        expect(result.dashboardChecks, isNull);
+        expect(result.mergeQueueGuard, json.encode(mergeQueueGuard.toJson()));
       },
     );
   });

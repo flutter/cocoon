@@ -144,33 +144,11 @@ class PresubmitBuildCompletionService {
         );
       } else if (stagingConclusion.failedCountChanged ||
           check.status.isFailure) {
-        final checkSuiteId =
-            check.checkSuiteId ??
-            _checkSuiteIdFromJson(stagingConclusion.mergeQueueGuard) ??
-            _checkSuiteIdFromJson(stagingConclusion.dashboardChecks);
-        if (checkSuiteId == null) {
-          log.warn(
-            '$logCrumb: Missing checkSuiteId for ${Config.kPresubmitCheckName} check run',
-          );
-        } else {
-          final detailsUrl =
-              'https://flutter-dashboard.appspot.com/#/presubmit?repo=${check.slug.name}&sha=${check.sha}';
-          final summary = _githubChecksService.getSummaryWithHeader('''
-**[Failed Presubmit Jobs Details]($detailsUrl)**
-''', GithubChecksService.kPresubmitCheckDescription);
-          final details = [
-            'Failed presubmit jobs:',
-            for (final name in stagingConclusion.failedJobNames) '- `$name`',
-          ].join('\n');
-          await _githubChecksService.requireActionForPresubmit(
-            slug: check.slug,
-            checkSuiteId: checkSuiteId,
-            headSha: check.sha,
-            summary: summary,
-            details: details,
-            detailsUrl: detailsUrl,
-          );
-        }
+        await _requireActionForFailedPullRequest(
+          check: check,
+          stagingConclusion: stagingConclusion,
+          logCrumb: logCrumb,
+        );
       }
       return true;
     }
@@ -227,6 +205,44 @@ class PresubmitBuildCompletionService {
     return true;
   }
 
+  Future<void> _requireActionForFailedPullRequest({
+    required PresubmitCompletedJob check,
+    required PresubmitGuardConclusion stagingConclusion,
+    required String logCrumb,
+  }) async {
+    final checkSuiteId =
+        check.checkSuiteId ??
+        _checkSuiteIdFromJson(stagingConclusion.mergeQueueGuard) ??
+        _checkSuiteIdFromJson(stagingConclusion.dashboardChecks);
+    if (checkSuiteId == null) {
+      log.warn(
+        '$logCrumb: Missing checkSuiteId for ${Config.kPresubmitCheckName} check run',
+      );
+      return;
+    }
+    final detailsUrl =
+        'https://flutter-dashboard.appspot.com/#/presubmit?repo=${check.slug.name}&sha=${check.sha}';
+    final summary = _githubChecksService.getSummaryWithHeader('''
+**[Failed Presubmit Jobs Details]($detailsUrl)**
+''', GithubChecksService.kPresubmitCheckDescription);
+    final details = [
+      'Failed presubmit jobs:',
+      for (final name in stagingConclusion.failedJobNames) '- `$name`',
+    ].join('\n');
+    await _githubChecksService.requireActionForPresubmit(
+      slug: check.slug,
+      checkSuiteId: checkSuiteId,
+      headSha: check.sha,
+      summary: summary,
+      details: details,
+      detailsUrl: detailsUrl,
+    );
+  }
+
+  int? _checkSuiteIdFromJson(String? raw) => raw != null
+      ? GithubChecksService.checkRunFromString(raw).checkSuiteId
+      : null;
+
   Future<void> _closeSuccessfulEngineBuildStage({
     required cocoon_checks.CheckRun checkRun,
     String? dashboardChecks,
@@ -268,42 +284,39 @@ class PresubmitBuildCompletionService {
           GithubChecksService.checkRunFromString(mergeQueueGuard),
         );
       }
-    } else {
-      final legacyDashboardChecks = dashboardChecks != null
-          ? GithubChecksService.checkRunFromString(dashboardChecks)
-          : null;
-      final mergeQueueGuardCheckRun = mergeQueueGuard != null
-          ? GithubChecksService.checkRunFromString(mergeQueueGuard)
-          : null;
-      if (legacyDashboardChecks != null) {
-        await _githubChecksService.unlockCheckRun(
-          check.slug,
-          check.sha,
-          legacyDashboardChecks,
-        );
-      }
-      if (mergeQueueGuardCheckRun != null) {
-        await _githubChecksService.unlockCheckRun(
-          check.slug,
-          check.sha,
-          mergeQueueGuardCheckRun,
-        );
-      }
-      final checkSuiteId =
-          check.checkSuiteId ??
-          mergeQueueGuardCheckRun?.checkSuiteId ??
-          legacyDashboardChecks?.checkSuiteId;
-      await _unlockPresubmitCheckRun(
-        check: check,
-        checkSuiteId: checkSuiteId,
-        logCrumb: logCrumb,
+      return;
+    }
+
+    final legacyDashboardChecks = dashboardChecks != null
+        ? GithubChecksService.checkRunFromString(dashboardChecks)
+        : null;
+    final mergeQueueGuardCheckRun = mergeQueueGuard != null
+        ? GithubChecksService.checkRunFromString(mergeQueueGuard)
+        : null;
+    if (legacyDashboardChecks != null) {
+      await _githubChecksService.unlockCheckRun(
+        check.slug,
+        check.sha,
+        legacyDashboardChecks,
       );
     }
+    if (mergeQueueGuardCheckRun != null) {
+      await _githubChecksService.unlockCheckRun(
+        check.slug,
+        check.sha,
+        mergeQueueGuardCheckRun,
+      );
+    }
+    final checkSuiteId =
+        check.checkSuiteId ??
+        mergeQueueGuardCheckRun?.checkSuiteId ??
+        legacyDashboardChecks?.checkSuiteId;
+    await _unlockPresubmitCheckRun(
+      check: check,
+      checkSuiteId: checkSuiteId,
+      logCrumb: logCrumb,
+    );
   }
-
-  int? _checkSuiteIdFromJson(String? raw) => raw != null
-      ? GithubChecksService.checkRunFromString(raw).checkSuiteId
-      : null;
 
   Future<void> _unlockPresubmitCheckRun({
     required PresubmitCompletedJob check,
