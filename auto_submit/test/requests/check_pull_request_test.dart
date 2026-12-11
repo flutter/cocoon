@@ -246,7 +246,7 @@ void main() {
               logThat(
                 message: stringContainsInOrder([
                   'CheckPullRequest(flutter/cocoon/0): failed to process message.',
-                  'Pull request: https://github.com/flutter/cocoon/0',
+                  'Pull request: https://github.com/flutter/cocoon/pull/0',
                 ]),
                 severity: equals(Severity.error),
                 error: isA<Error>().having(
@@ -268,12 +268,12 @@ void main() {
       final pullRequest1 = generatePullRequest(
         prNumber: 0,
         repoName: cocoonRepo,
-        state: 'close',
+        state: 'closed',
       );
       githubService.pullRequestData = pullRequest1;
       when(
         pullRequests.get(any, any),
-      ).thenAnswer((_) async => PullRequest(number: 0, state: 'close'));
+      ).thenAnswer((_) async => PullRequest(number: 0, state: 'closed'));
       for (var i = 0; i < 2; i++) {
         unawaited(pubsub.publish('auto-submit-queue-sub', pullRequest1));
       }
@@ -329,10 +329,6 @@ void main() {
           message: 'Pull request merged successfully',
         ),
       );
-
-      final expectedMergeRequestMap = <int, RepositorySlug>{};
-      expectedMergeRequestMap[0] = RepositorySlug('flutter', 'flutter');
-      expectedMergeRequestMap[1] = RepositorySlug('flutter', cocoonRepo);
 
       // this is the test.
       await checkPullRequest.get();
@@ -408,7 +404,7 @@ void main() {
 
       githubService.verifyMergePullRequests(expectedMergeRequestMap);
 
-      assert(pubsub.messagesQueue.isEmpty);
+      expect(pubsub.messagesQueue, isEmpty);
     });
 
     test('Merges unapproved PR from autoroller', () async {
@@ -448,7 +444,7 @@ void main() {
 
       githubService.verifyMergePullRequests(expectedMergeRequestMap);
 
-      assert(pubsub.messagesQueue.isEmpty);
+      expect(pubsub.messagesQueue, isEmpty);
     });
 
     test('Merges a clean revert PR with in progress tests', () async {
@@ -489,7 +485,7 @@ void main() {
 
       githubService.verifyMergePullRequests(expectedMergeRequestMap);
 
-      assert(pubsub.messagesQueue.isEmpty);
+      expect(pubsub.messagesQueue, isEmpty);
     });
 
     test(
@@ -531,7 +527,7 @@ void main() {
 
         githubService.verifyMergePullRequests(expectedMergeRequestMap);
 
-        assert(pubsub.messagesQueue.isEmpty);
+        expect(pubsub.messagesQueue, isEmpty);
       },
     );
 
@@ -562,7 +558,7 @@ void main() {
       expectedOptions.add(flutterOption);
       expectedOptions.add(cocoonOption);
       verifyQueries(expectedOptions);
-      assert(pubsub.messagesQueue.isEmpty);
+      expect(pubsub.messagesQueue, isEmpty);
     });
 
     test('Removes the label for the PR with failed tests', () async {
@@ -592,7 +588,7 @@ void main() {
       expectedOptions.add(flutterOption);
       expectedOptions.add(cocoonOption);
       verifyQueries(expectedOptions);
-      assert(pubsub.messagesQueue.isEmpty);
+      expect(pubsub.messagesQueue, isEmpty);
     });
 
     test('Removes the label for the PR with failed status', () async {
@@ -620,7 +616,7 @@ void main() {
       await checkPullRequest.get();
       expectedOptions.add(flutterOption);
       verifyQueries(expectedOptions);
-      assert(pubsub.messagesQueue.isEmpty);
+      expect(pubsub.messagesQueue, isEmpty);
     });
 
     test(
@@ -649,7 +645,7 @@ void main() {
         await checkPullRequest.get();
         expectedOptions.add(flutterOption);
         verifyQueries(expectedOptions);
-        assert(pubsub.messagesQueue.isEmpty);
+        expect(pubsub.messagesQueue, isEmpty);
       },
     );
 
@@ -677,7 +673,7 @@ void main() {
         await checkPullRequest.get();
         expectedOptions.add(flutterOption);
         verifyQueries(expectedOptions);
-        assert(pubsub.messagesQueue.isEmpty);
+        expect(pubsub.messagesQueue, isEmpty);
       },
     );
 
@@ -734,7 +730,7 @@ void main() {
       flutterRequest = PullRequestHelper(prNumber: 0);
       cocoonRequest = PullRequestHelper(prNumber: 1);
       await checkPullRequest.get();
-      assert(pubsub.messagesQueue.isEmpty);
+      expect(pubsub.messagesQueue, isEmpty);
     });
 
     test('Self review is disallowed', () async {
@@ -743,7 +739,7 @@ void main() {
         author: 'some_rando',
       );
       githubService.pullRequestData = pullRequest;
-      // 'octocat' is the pr author from generatePullRequest calls.
+      // 'some_rando' is both the pr author and the only reviewer.
       githubService.isTeamMemberMockMap['some_rando'] = true;
       unawaited(pubsub.publish(testTopic, pullRequest));
       checkPullRequest = CheckPullRequest(
@@ -769,8 +765,8 @@ void main() {
       await checkPullRequest.get();
       expectedOptions.add(flutterOption);
       verifyQueries(expectedOptions);
-      // Re-add to queue to poll for reviews
-      assert(pubsub.messagesQueue.isNotEmpty);
+      // The message is not acked, so it stays in the queue to be retried.
+      expect(pubsub.messagesQueue, isNotEmpty);
     });
 
     test('All messages are pulled', () async {

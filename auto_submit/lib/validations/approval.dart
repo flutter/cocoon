@@ -125,7 +125,7 @@ class Approver {
 
   Set<String?> get changeRequestAuthors => _changeRequestAuthors;
 
-  /// Parses the restApi response reviews.
+  /// Parses the reviews returned by the GraphQL query.
   ///
   /// If author is a member of the defined approval group then it only requires
   /// a single review from another approval group member. If the author is not a

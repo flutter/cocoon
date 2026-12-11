@@ -21,7 +21,6 @@ class FakeConfig extends Config {
     this.githubClient,
     this.githubGraphQLClient,
     this.githubService,
-    this.rollerAccountsValue,
     this.webhookKey,
     this.kPubsubPullNumberValue,
     this.bigqueryService,
@@ -33,7 +32,6 @@ class FakeConfig extends Config {
   GitHub? githubClient;
   GraphQLClient? githubGraphQLClient;
   GithubService? githubService = FakeGithubService();
-  Set<String>? rollerAccountsValue;
   String? webhookKey;
   int? kPubsubPullNumberValue;
   BigqueryService? bigqueryService;
@@ -61,16 +59,6 @@ class FakeConfig extends Config {
   @override
   Future<GraphQLClient> createGitHubGraphQLClient(RepositorySlug slug) async =>
       githubGraphQLClient!;
-
-  @override
-  Set<String> get rollerAccounts =>
-      rollerAccountsValue ??
-      const <String>{
-        'engine-flutter-autoroll',
-        'dependabot[bot]',
-        'dependabot',
-        'flutter-pub-roller-bot',
-      };
 
   @override
   Future<String> getWebhookKey() async {

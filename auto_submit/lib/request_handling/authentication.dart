@@ -3,14 +3,13 @@
 // found in the LICENSE file.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:meta/meta.dart';
 import 'package:shelf/shelf.dart';
 
 import '../requests/exceptions.dart';
 
-/// Class capable of authenticating [HttpRequest]s.
+/// Class capable of authenticating [Request]s.
 ///
 ///  If the request has the `'X-Appengine-Cron'` HTTP header set to "true",
 ///  then the request will be authenticated as an App Engine cron job.
