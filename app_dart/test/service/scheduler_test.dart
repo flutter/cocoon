@@ -1578,6 +1578,127 @@ targets:
         expect(updatedGuard.jobs['Linux A'], TaskStatus.waitingForBackfill);
       });
 
+      test(
+        're_run_failed forwards mergeQueueGuard and null dashboardChecks for Merge Queue Guard-primary guard',
+        () async {
+          final mockGithubChecksService = MockGithubChecksService();
+          when(
+            mockGithubChecksService.githubChecksUtil,
+          ).thenReturn(mockGithubChecksUtil);
+
+          final pullRequest = generatePullRequest(id: 789, number: 1);
+          when(
+            mockGithubChecksService.findMatchingPullRequest(any, any, any),
+          ).thenAnswer((_) async => pullRequest);
+
+          final slug = RepositorySlug('flutter', 'flutter');
+          final mergeQueueGuard = generateCheckRun(
+            1,
+            name: Config.kMergeQueueLockName,
+          );
+          final guard = PresubmitGuard(
+            checkRun: mergeQueueGuard,
+            headSha: 'sha',
+            slug: slug,
+            prNum: 1,
+            stage: CiStage.fusionEngineBuild,
+            creationTime: 1000,
+            author: 'dash',
+            jobs: {'Linux A': TaskStatus.failed},
+          );
+          final job = PresubmitJob(
+            slug: slug,
+            jobName: 'Linux A',
+            checkRunId: 1,
+            creationTime: 1000,
+            status: TaskStatus.failed,
+            attemptNumber: 1,
+          );
+
+          await firestore.writeViaTransaction(
+            documentsToWrites([
+              Document(name: guard.name, fields: guard.fields),
+              Document(name: job.name, fields: job.fields),
+            ], exists: false),
+          );
+
+          final mockLuciBuildService = MockLuciBuildService();
+          ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionCiYaml);
+          getFilesChanged.cannedFiles = ['pubspec.yaml'];
+          config.maxFilesChangedForSkippingEnginePhaseValue = 12;
+
+          scheduler = Scheduler(
+            githubService: config.githubService ?? FakeGithubService(),
+            cache: cache,
+            config: config,
+            githubChecksService: mockGithubChecksService,
+            getFilesChanged: getFilesChanged,
+            ciYamlFetcher: ciYamlFetcher,
+            luciBuildService: mockLuciBuildService,
+            contentAwareHash: fakeContentAwareHash,
+            firestore: firestore,
+            bigQuery: bigQuery,
+          );
+
+          when(
+            mockLuciBuildService.reScheduleTryBuilds(
+              targets: anyNamed('targets'),
+              pullRequest: anyNamed('pullRequest'),
+              engineArtifacts: anyNamed('engineArtifacts'),
+              dashboardChecks: anyNamed('dashboardChecks'),
+              mergeQueueGuard: anyNamed('mergeQueueGuard'),
+              stage: anyNamed('stage'),
+            ),
+          ).thenAnswer((_) async => []);
+
+          final checkRunEvent = cocoon_checks.CheckRunEvent.fromJson({
+            'action': 'requested_action',
+            'requested_action': {'identifier': 're_run_failed'},
+            'check_run': {
+              'id': 1,
+              'name': Config.kMergeQueueLockName,
+              'head_sha': 'sha',
+              'check_suite': {'id': 2, 'pull_requests': <dynamic>[]},
+              'pull_requests': <dynamic>[],
+            },
+            'repository': {
+              'id': 12345,
+              'name': 'flutter',
+              'full_name': 'flutter/flutter',
+              'owner': {
+                'login': 'flutter',
+                'id': 67890,
+                'avatar_url': 'http://avatar',
+                'url': 'http://url',
+                'html_url': 'http://html_url',
+              },
+            },
+            'installation': {'id': 123},
+          });
+
+          expect(
+            await scheduler.processCheckRun(checkRunEvent),
+            const ProcessCheckRunResult.success(),
+          );
+
+          verify(
+            mockLuciBuildService.reScheduleTryBuilds(
+              targets: anyNamed('targets'),
+              pullRequest: pullRequest,
+              engineArtifacts: anyNamed('engineArtifacts'),
+              dashboardChecks: null,
+              mergeQueueGuard: argThat(
+                isA<CheckRun>()
+                    .having((c) => c.id, 'id', mergeQueueGuard.id)
+                    .having((c) => c.name, 'name', Config.kMergeQueueLockName),
+                named: 'mergeQueueGuard',
+              ),
+              stage: CiStage.fusionEngineBuild,
+            ),
+          ).called(1);
+        },
+      );
+
       group('completed action', () {
         test('works for non fusion cases', () async {
           final text = checkRunEventFor(repo: 'packages');
@@ -1763,6 +1884,97 @@ targets:
                   'Should be set to HEAD (i.e. the current SHA), since the engine was built from source.',
             );
           });
+
+          test(
+            'proceedToCiTestingStage uses resolved check run name on lookup failure and fails fast on malformed JSON',
+            () async {
+              final mockGithubService = MockGithubService();
+              config.githubService = mockGithubService;
+              final gitHubChecksService = MockGithubChecksService();
+              when(
+                gitHubChecksService.githubChecksUtil,
+              ).thenReturn(mockGithubChecksUtil);
+              when(
+                mockGithubService.createComment(
+                  any,
+                  issueNumber: anyNamed('issueNumber'),
+                  body: anyNamed('body'),
+                ),
+              ).thenAnswer((_) async => null);
+
+              scheduler = Scheduler(
+                githubService: mockGithubService,
+                cache: cache,
+                config: config,
+                getFilesChanged: getFilesChanged,
+                githubChecksService: gitHubChecksService,
+                ciYamlFetcher: ciYamlFetcher,
+                luciBuildService: MockLuciBuildService(),
+                contentAwareHash: fakeContentAwareHash,
+                firestore: firestore,
+                bigQuery: bigQuery,
+              );
+
+              final mergeQueueGuard = generateCheckRun(
+                1234,
+                name: Config.kMergeQueueLockName,
+              );
+              const checkRun = cocoon_checks.CheckRun(
+                id: 1234,
+                name: Config.kDashboardCheckName,
+                headSha: 'abc123',
+                checkSuite: CheckSuite(
+                  id: 2,
+                  headBranch: 'main',
+                  headSha: 'abc123',
+                  conclusion: CheckRunConclusion.empty,
+                  pullRequests: [],
+                ),
+              );
+
+              when(
+                gitHubChecksService.findMatchingPullRequest(any, any, any),
+              ).thenAnswer((_) async => null);
+
+              await expectLater(
+                scheduler.proceedToCiTestingStage(
+                  checkRun: checkRun,
+                  slug: Config.flutterSlug,
+                  sha: 'abc123',
+                  mergeQueueGuard: json.encode(mergeQueueGuard.toJson()),
+                  logCrumb: 'test',
+                ),
+                throwsA(
+                  equals(
+                    'No PR found matching this check_run(1234, ${Config.kMergeQueueLockName})',
+                  ),
+                ),
+              );
+
+              when(
+                gitHubChecksService.findMatchingPullRequest(any, any, any),
+              ).thenAnswer((_) async => pullRequest);
+
+              await expectLater(
+                scheduler.proceedToCiTestingStage(
+                  checkRun: checkRun,
+                  slug: Config.flutterSlug,
+                  sha: 'abc123',
+                  mergeQueueGuard: 'not-valid-json',
+                  logCrumb: 'test',
+                ),
+                throwsA(isA<FormatException>()),
+              );
+
+              verifyNever(
+                mockGithubService.createComment(
+                  any,
+                  issueNumber: anyNamed('issueNumber'),
+                  body: anyNamed('body'),
+                ),
+              );
+            },
+          );
 
           // end of group
         });
