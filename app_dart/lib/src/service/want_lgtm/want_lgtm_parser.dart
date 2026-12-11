@@ -30,8 +30,10 @@ final _kGitHubLoginRegExp = RegExp(
 /// splitting AND clauses.
 ///
 /// Requires at least two consecutive pipes so separated single pipes like
-/// `alice | | bob` cannot collapse into a valid `alice||bob` clause.
-final _kOrOperatorWhitespaceRegExp = RegExp(r'\s*(\|{2,})\s*');
+/// `alice | | bob` cannot collapse into a valid `alice||bob` clause, and
+/// guards leading whitespace with `(?<!\s)` to avoid quadratic backtracking on
+/// long whitespace runs.
+final _kOrOperatorWhitespaceRegExp = RegExp(r'(?:(?<!\s)\s+)?(\|{2,})\s*');
 
 /// Splits directive payloads into AND clauses on commas and whitespace.
 final _kClauseSplitRegExp = RegExp(r'[,\s]+');
