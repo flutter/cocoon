@@ -21,14 +21,16 @@ void main() {
   useTestLoggerPerTest();
 
   group('BatchResponse tests', () {
-    test('fromJson returns an empty list', () {
+    test('mergeFromProto3Json parses empty searchBuilds responses', () {
       const jsonString =
           '{"responses":[{"searchBuilds":{}},{"searchBuilds":{}}]}';
       final map = json.decode(jsonString) as Map<String, dynamic>;
       final batchResponse = bbv2.BatchResponse().createEmptyInstance();
       batchResponse.mergeFromProto3Json(map);
-      expect(batchResponse, isNotNull);
-      expect(batchResponse.responses, isNotNull);
+      expect(batchResponse.responses, hasLength(2));
+      for (final response in batchResponse.responses) {
+        expect(response.searchBuilds.builds, isEmpty);
+      }
     });
   });
 
