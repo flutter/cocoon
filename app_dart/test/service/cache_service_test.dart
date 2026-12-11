@@ -192,7 +192,7 @@ void main() {
         expect(result, isTrue);
       });
 
-      test('lock expires and allows new acquisition', () async {
+      test('lock expires; its old holder cannot release the new one', () async {
         final lockAcquiredCompleter = Completer<void>();
         final releaseLockCompleter = Completer<void>();
 
@@ -209,18 +209,44 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 100));
 
         // After TTL expired, another instance can acquire it immediately,
-        // with 0 retries, while the first block is still running
-        final result2 = await cache.tryLock(
+        // with 0 retries, while the first block is still running. It keeps
+        // holding the lock too.
+        final secondAcquiredCompleter = Completer<void>();
+        final releaseSecondCompleter = Completer<void>();
+        var secondExecuted = false;
+        final secondLockFuture = cache.tryLock(
+          'lockKey',
+          () async {
+            secondExecuted = true;
+            secondAcquiredCompleter.complete();
+            await releaseSecondCompleter.future;
+          },
+          const Duration(seconds: 5),
+          0,
+        );
+        // Do not wait forever if the second attempt fails to get the lock.
+        await Future.any<void>([
+          secondAcquiredCompleter.future,
+          secondLockFuture,
+        ]);
+        expect(secondExecuted, isTrue);
+
+        // The first holder finishes. Its lock has expired, so releasing it
+        // must leave the second holder's lock in place.
+        releaseLockCompleter.complete();
+        expect(await firstLockFuture, isTrue);
+
+        final result3 = await cache.tryLock(
           'lockKey',
           () async {},
           const Duration(seconds: 5),
           0,
         );
-        expect(result2, isTrue);
+        expect(result3, isFalse);
 
-        // Release first lock
-        releaseLockCompleter.complete();
-        expect(await firstLockFuture, isTrue);
+        // Release second lock
+        releaseSecondCompleter.complete();
+        expect(await secondLockFuture, isTrue);
       });
 
       test(
