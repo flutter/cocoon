@@ -246,7 +246,6 @@ final class SchedulerRequestSubscription extends SubscriptionHandler {
         attempt: tagSet.currentAttempt,
         endTime: _utcNow().millisecondsSinceEpoch,
         summary: summary,
-        author: tagSet.author,
       ),
     );
   }
@@ -284,7 +283,6 @@ final class SchedulerRequestSubscription extends SubscriptionHandler {
         attempt: tagSet.currentAttempt,
         endTime: _utcNow().millisecondsSinceEpoch,
         summary: summary,
-        author: tagSet.author,
       ),
     );
   }

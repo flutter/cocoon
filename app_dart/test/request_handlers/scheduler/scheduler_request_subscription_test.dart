@@ -586,7 +586,6 @@ error: {
         builder: 'Linux A',
         userDataBytes: userData.toBytes(),
         tags: [
-          {'key': 'author', 'value': 'dash'},
           {'key': 'current_attempt', 'value': '2'},
         ],
       ),
@@ -612,7 +611,6 @@ error: {
     expect(captured.stage, CiStage.fusionTests);
     expect(captured.prNum, 42);
     expect(captured.attempt, 2);
-    expect(captured.author, 'dash');
     expect(captured.endTime, fixedNow.millisecondsSinceEpoch);
     expect(captured.summary, '''
 Failed to schedule `Linux A`:
