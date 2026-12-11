@@ -153,7 +153,7 @@ void main() {
           parsed.wantLgtm.enabledRepos.length,
           reason: 'wantLgtm.enabledRepos must not contain duplicate entries',
         );
-        expect(parsed.omitDashboardChecks.useForAll, isFalse);
+        expect(parsed.omitDashboardChecks.useForAll, isTrue);
         expect(parsed.omitDashboardChecks.useForUsers, [
           'ievdokdm',
           'eyebrowsoffire',
