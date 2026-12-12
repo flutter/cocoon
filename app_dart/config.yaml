@@ -43,16 +43,6 @@ dynamicTestSuppression: true
 # The Gemini model to use for log analysis.
 geminiModel: gemini-3-flash-preview
 
-# Whether to allow reset failed check run back to in progress to specific users or to everyone.
-resetFailedCheckRun:
-  useForAll: true
-  useForUsers:
-    - ievdokdm
-    - eyebrowsoffire
-    - vashworth
-    - andywolff
-    - walley892
-
 # Whether to process LUCI notifications of builds progress ordered within check run.
 orderedPresubmit:
   useForAll: true

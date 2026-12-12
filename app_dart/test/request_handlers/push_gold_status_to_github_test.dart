@@ -846,6 +846,50 @@ void main() {
       });
 
       test(
+        'new commit, Merge Queue Guard complete without Dashboard Checks, no changes detected',
+        () async {
+          final pr = newPullRequest(123, 'abc', 'master');
+          prsFromGitHub = <PullRequest>[pr];
+
+          firestore.putDocument(newGithubGoldStatus(slug, pr, '', '', ''));
+
+          checkRuns = <dynamic>[
+            <String, String>{
+              'name': Config.kMergeQueueLockName,
+              'status': 'completed',
+              'conclusion': 'success',
+            },
+          ];
+
+          mockHttpClient = MockClient((http.Request request) async {
+            if (request.url.toString() ==
+                'https://flutter-gold.skia.org/json/v1/changelist_summary/github/${pr.number}') {
+              return http.Response(tryjobEmpty(), HttpStatus.ok);
+            }
+            throw const HttpException('Unexpected http request');
+          });
+          handler = PushGoldStatusToGithub(
+            config: config,
+            authenticationProvider: auth,
+            goldClient: mockHttpClient,
+            ingestionDelay: Duration.zero,
+            firestore: firestore,
+          );
+
+          final body = await tester.get(handler);
+          expect(body, same(Response.emptyOk));
+          expect(log, hasNoWarningsOrHigher);
+
+          expect(
+            firestore,
+            existsInStorage(fs.GithubGoldStatus.metadata, [
+              isGithubGoldStatus.hasUpdates(1),
+            ]),
+          );
+        },
+      );
+
+      test(
         'new commit, checks complete, change detected, should comment',
         () async {
           // New commit
