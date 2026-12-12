@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cocoon_common/labels.dart';
 import 'package:cocoon_common_test/cocoon_common_test.dart';
@@ -18,6 +19,8 @@ import 'package:cocoon_service/src/service/build_status_service.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:github/github.dart';
 import 'package:googleapis/firestore/v1.dart' as g;
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
@@ -47,10 +50,13 @@ void main() {
   /// Every status sent to GitHub, as `<head sha>: <state>`, in order.
   late List<String> posts;
 
-  /// How GitHub answers a status posted to the commit `sha`.
-  late Future<RepositoryStatus> Function(String sha) answerPost;
+  /// How GitHub answers a status of `state` posted to the commit `sha`.
+  late Future<RepositoryStatus> Function(String sha, String state) answerPost;
 
-  Future<RepositoryStatus> accept(String _) async => RepositoryStatus();
+  /// GitHub answers a status that it accepts with the status it created.
+  Future<RepositoryStatus> accept(String _, String state) async {
+    return RepositoryStatus(state: state);
+  }
 
   PullRequest pullRequest(int number) {
     return generatePullRequest(
@@ -142,7 +148,7 @@ void main() {
       final sha = invocation.positionalArguments[1] as String;
       final status = invocation.positionalArguments[2] as CreateStatus;
       posts.add('$sha: ${status.state}');
-      return answerPost(sha);
+      return answerPost(sha, status.state!);
     });
   });
 
@@ -366,6 +372,24 @@ void main() {
     expect(posts, isEmpty);
   });
 
+  test('matches the records to the pull requests by name', () async {
+    // Firestore returns the records of a batch in no particular order.
+    final flaky = _FlakyFirestoreService(firestore)..reverseReads = true;
+    handler = handlerFor(flaky);
+    final prs = [pullRequest(3), pullRequest(2), pullRequest(1)];
+    open(prs);
+
+    // PR 3 shows a red tree and PR 2 a green one. PR 1 has no record yet.
+    record([prs[0]], failure);
+    record([prs[1]], success);
+
+    treeIsRed();
+    await tester.get(handler);
+
+    expect(posts, ['sha2: failure', 'sha1: failure']);
+    expect(recorded(), {3: failure, 2: failure, 1: failure});
+  });
+
   // A status is posted to GitHub first and recorded in Firestore afterwards,
   // and a pull request is only posted to when its record differs from the
   // tree. So Firestore must never be left saying that a pull request shows a
@@ -386,14 +410,20 @@ void main() {
       treeIsRed();
       final [first, second, ...] = firstBatch;
       final cutOff = Completer<void>();
-      answerPost = (sha) {
+      answerPost = (sha, state) {
         if (sha != second.head!.sha) {
-          return accept(sha);
+          return accept(sha, state);
         }
         cutOff.complete();
         return Completer<RepositoryStatus>().future;
       };
-      unawaited(tester.get(handler));
+      unawaited(
+        tester.get(handler).whenComplete(() {
+          if (!cutOff.isCompleted) {
+            cutOff.completeError(StateError('run ended before cut-off'));
+          }
+        }),
+      );
       await cutOff.future;
       expect(posts, [
         '${first.head!.sha}: failure',
@@ -416,7 +446,7 @@ void main() {
       expect(recorded(), {for (final pr in prs) pr.number: success});
     });
 
-    test('when a run fails partway through', () async {
+    test('when the records of a batch cannot be read', () async {
       final flaky = _FlakyFirestoreService(firestore);
       handler = handlerFor(flaky);
 
@@ -424,36 +454,44 @@ void main() {
       const batchSize = PushBuildStatusToGithub.batchSize;
       final prs = [for (var n = batchSize + 1; n >= 1; n--) pullRequest(n)];
       final firstBatch = prs.sublist(0, batchSize);
+      final first = prs.first;
       final last = prs.last;
       open(prs);
       record(prs, success);
 
-      // The tree turns red, and the run fails when it gets to the second
-      // batch: Firestore does not answer.
+      // The tree turns red, and Firestore does not answer for the first batch.
       treeIsRed();
       flaky.failRead = (names) {
         return names.any(
-          (name) => name.endsWith('/${last.head!.sha}_${last.number}'),
+          (name) => name.endsWith('/${first.head!.sha}_${first.number}'),
         );
       };
-      await expectLater(
-        tester.get(handler),
-        throwsA(isA<g.DetailedApiRequestError>()),
+      final body = await tester.get(handler);
+      expect(body, same(Response.emptyOk));
+
+      // That batch is left alone, and the next one is not held up.
+      expect(posts, ['${last.head!.sha}: failure']);
+      expect(recorded(), {
+        for (final pr in firstBatch) pr.number: success,
+        last.number: failure,
+      });
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              severity: atLeastError,
+              message: contains('flutter/flutter#${first.number}'),
+            ),
+          ),
+        ),
       );
 
-      // What was posted before the failure is on record ...
-      expect(posts, [for (final pr in firstBatch) '${pr.head!.sha}: failure']);
-      expect(recorded(), {
-        for (final pr in firstBatch) pr.number: failure,
-        last.number: success,
-      });
-
-      // ... so it is undone once the tree is green again.
+      // The next run takes care of it.
       flaky.failRead = null;
-      treeIsGreen();
       posts.clear();
       await tester.get(handler);
-      expect(posts, [for (final pr in firstBatch) '${pr.head!.sha}: success']);
+      expect(posts, [for (final pr in firstBatch) '${pr.head!.sha}: failure']);
     });
 
     test('when GitHub lists a pull request twice', () async {
@@ -475,17 +513,82 @@ void main() {
       expect(recorded(), {3: failure, 2: failure, 1: failure});
     });
 
-    test('when GitHub does not accept a status', () async {
+    test('when GitHub rejects a status', () async {
+      // This uses a real GitHub client, to have it deal with the response. It
+      // does not throw for an error response to a status.
+      const headers = {'content-type': 'application/json'};
+      final rejected = {'sha2'};
+      config.githubClient = GitHub(
+        client: MockClient((request) async {
+          final path = request.url.path;
+          if (request.method == 'GET' && path.endsWith('/pulls')) {
+            final prs = [
+              for (final number in [2, 1])
+                {
+                  'number': number,
+                  'head': {'sha': 'sha$number'},
+                  'base': {'ref': 'master'},
+                },
+            ];
+            return http.Response(jsonEncode(prs), 200, headers: headers);
+          }
+          if (request.method == 'POST' && path.contains('/statuses/')) {
+            final sha = path.split('/').last;
+            final status = jsonDecode(request.body) as Map<String, Object?>;
+            posts.add('$sha: ${status['state']}');
+            if (rejected.contains(sha)) {
+              return http.Response(
+                jsonEncode({
+                  'message': 'You have exceeded a secondary rate limit.',
+                }),
+                403,
+                headers: headers,
+              );
+            }
+            return http.Response(jsonEncode(status), 201, headers: headers);
+          }
+          return http.Response('', 404);
+        }),
+      );
+      record([pullRequest(2), pullRequest(1)], success);
+
+      treeIsRed();
+      await tester.get(handler);
+
+      // PR 1 is not held up, and what PR 2 shows is recorded as unknown.
+      expect(posts, ['sha2: failure', 'sha1: failure']);
+      expect(recorded(), {2: unknown, 1: failure});
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              severity: atLeastError,
+              message: contains('flutter/flutter#2'),
+            ),
+          ),
+        ),
+      );
+
+      // The next run tries PR 2 again.
+      rejected.clear();
+      posts.clear();
+      await tester.get(handler);
+      expect(posts, ['sha2: failure']);
+      expect(recorded(), {2: failure, 1: failure});
+    });
+
+    test('when posting a status fails', () async {
       final prs = [pullRequest(2), pullRequest(1)];
       open(prs);
       record(prs, success);
 
       treeIsRed();
-      answerPost = (sha) async {
+      answerPost = (sha, state) async {
         if (sha == 'sha2') {
           throw StateError('GitHub is unavailable');
         }
-        return accept(sha);
+        return accept(sha, state);
       };
       await tester.get(handler);
 
@@ -571,20 +674,69 @@ void main() {
       expect(recorded(), {1: failure, 2: failure});
     });
 
-    test('when Firestore is not taking writes at all', () async {
-      // Firestore has a status for PR 1, and has never heard of PR 2.
-      final prs = [pullRequest(1), pullRequest(2)];
+    test('when Firestore does not say whether a write succeeded', () async {
+      final flaky = _FlakyFirestoreService(firestore);
+      handler = handlerFor(flaky);
+      final prs = [pullRequest(2), pullRequest(1)];
       open(prs);
-      record([prs.first], success);
+      record(prs, success);
+
+      treeIsRed();
+      flaky.omitWriteStatuses = true;
+      await tester.get(handler);
+
+      // Nothing is posted, as the records may still have the old status.
+      expect(posts, isEmpty);
+      expect(recorded(), {2: success, 1: success});
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              severity: atLeastError,
+              message: contains('flutter/flutter#2'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('when the status on record is unknown already', () async {
+      // As it is after a run that was cut off.
+      final flaky = _FlakyFirestoreService(firestore);
+      handler = handlerFor(flaky);
+      final prs = [pullRequest(1)];
+      open(prs);
+      record(prs, unknown);
+
+      treeIsRed();
+      await tester.get(handler);
+
+      // The record is only written to once, with the status that was posted.
+      expect(posts, ['sha1: failure']);
+      expect(flaky.writes, [
+        [failure],
+      ]);
+    });
+
+    test('when Firestore is not taking writes at all', () async {
+      // Firestore has a status for PR 1, has never heard of PR 2, and has the
+      // status of PR 3 as unknown.
+      final prs = [pullRequest(3), pullRequest(2), pullRequest(1)];
+      open(prs);
+      record([prs[2]], success);
+      record([prs[0]], unknown);
 
       treeIsRed();
       firestore.failOnWriteCollection(kGithubBuildStatusCollectionId);
       final body = await tester.get(handler);
       expect(body, same(Response.emptyOk));
 
-      // Only the pull request that Firestore says nothing about is posted to.
-      expect(posts, ['sha2: failure']);
-      expect(recorded(), {1: success});
+      // PR 1 is left alone, as its record cannot be set to unknown. The others
+      // are posted to: there is no status on record for them that could end up
+      // being wrong.
+      expect(posts, ['sha3: failure', 'sha2: failure']);
+      expect(recorded(), {3: unknown, 1: success});
     });
   });
 }
@@ -599,8 +751,19 @@ final class _FlakyFirestoreService extends Fake implements FirestoreService {
   /// How many documents each read asked for, in the order they were made.
   final reads = <int>[];
 
+  /// The statuses that each write asked to store, in the order they were made.
+  final writes = <List<String>>[];
+
   /// Whether the read of the documents with these [names] fails.
   bool Function(List<String> names)? failRead;
+
+  /// Whether a read returns the documents in the reverse of the order in which
+  /// they were asked for. Firestore does not return them in any given order.
+  bool reverseReads = false;
+
+  /// Whether a write is answered without saying which documents were written,
+  /// in which case none are.
+  bool omitWriteStatuses = false;
 
   /// Whether the write that would store [status] fails.
   ///
@@ -618,7 +781,11 @@ final class _FlakyFirestoreService extends Fake implements FirestoreService {
     if (failRead?.call(names) ?? false) {
       throw g.DetailedApiRequestError(503, 'Firestore is unavailable');
     }
-    return _firestore.batchGetDocuments(names, transaction: transaction);
+    final response = await _firestore.batchGetDocuments(
+      names,
+      transaction: transaction,
+    );
+    return reverseReads ? [...response.reversed] : response;
   }
 
   @override
@@ -634,6 +801,13 @@ final class _FlakyFirestoreService extends Fake implements FirestoreService {
         'The same document cannot be written more than once in a single '
         'request.',
       );
+    }
+    writes.add([
+      for (final write in request.writes!)
+        GithubBuildStatus.fromDocument(write.update!).status,
+    ]);
+    if (omitWriteStatuses) {
+      return g.BatchWriteResponse();
     }
     final statuses = <g.Status>[];
     for (final write in request.writes!) {

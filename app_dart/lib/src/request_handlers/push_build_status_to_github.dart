@@ -71,17 +71,13 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
       Config.defaultBranch(slug),
       config,
     );
-    await _updatePRs(slug, status.githubStatus, _firestore);
+    await _updatePRs(slug, status.githubStatus);
     log.debug('All the PRs for $repository have been updated with $status');
 
     return Response.emptyOk;
   }
 
-  Future<void> _updatePRs(
-    RepositorySlug slug,
-    String realStatus,
-    FirestoreService firestoreService,
-  ) async {
+  Future<void> _updatePRs(RepositorySlug slug, String realStatus) async {
     final github = await config.createGitHubClient(slug: slug);
 
     final listed = await github.pullRequests
@@ -89,7 +85,7 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
         .toList();
     final prList = <PullRequest>[];
     final prNumbers = <int>{};
-    for (var pr in listed) {
+    for (final pr in listed) {
       // Tree status only affects the default branch - which github should filter for.. but check for a whoopsie.
       if (pr.base!.ref != Config.defaultBranch(slug)) {
         log.warn(
@@ -112,7 +108,18 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
     prList.sort((a, b) => b.number!.compareTo(a.number!));
 
     for (final batch in prList.slices(batchSize)) {
-      await _updateBatch(github, slug, realStatus, batch, firestoreService);
+      // A batch that fails is left for the next run. It does not keep the
+      // other batches from being updated.
+      try {
+        await _updateBatch(github, slug, realStatus, batch);
+      } catch (e, s) {
+        final prs = [for (final pr in batch) '#${pr.number}'].join(', ');
+        log.error(
+          'Failed to update the tree status of ${slug.fullName}$prs',
+          e,
+          s,
+        );
+      }
     }
   }
 
@@ -122,13 +129,8 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
     RepositorySlug slug,
     String realStatus,
     List<PullRequest> prList,
-    FirestoreService firestoreService,
   ) async {
-    final lastBuildStatuses = await _lastBuildStatuses(
-      slug,
-      prList,
-      firestoreService,
-    );
+    final lastBuildStatuses = await _lastBuildStatuses(slug, prList);
     final updates = <_StatusUpdate>[];
     for (final (i, pr) in prList.indexed) {
       final githubBuildStatus = lastBuildStatuses[i];
@@ -157,9 +159,11 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
     // run retries these PRs unconditionally.
     final toClear = <GithubBuildStatus>[];
     for (final update in updates) {
-      // An empty status means that Firestore has no record of this PR yet, so
-      // there is nothing to set to unknown.
-      if (update.oldStatus.isEmpty) {
+      // There is nothing to set to unknown if the status is empty, which means
+      // that Firestore has no record of this PR yet, or if it is unknown
+      // already, as it is after a run that failed.
+      if (update.oldStatus.isEmpty ||
+          update.oldStatus == GithubBuildStatus.statusUnknown) {
         continue;
       }
       update.githubBuildStatus.setStatus(GithubBuildStatus.statusUnknown);
@@ -178,41 +182,11 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
 
     final githubBuildStatuses = <GithubBuildStatus>[];
     for (final update in updates) {
-      final (:pr, :githubBuildStatus, :oldStatus, :status, :hasEmergencyLabel) =
-          update;
-      if (notCleared.contains(githubBuildStatus)) {
+      if (notCleared.contains(update.pr.number)) {
         continue;
       }
-      log.log(
-        severity: hasEmergencyLabel ? Severity.warning : Severity.debug,
-        'Updating status of ${slug.fullName}#${pr.number} from '
-        '$oldStatus to $status',
-      );
-      final request = CreateStatus(status);
-      request.targetUrl =
-          'https://flutter-dashboard.appspot.com/#/build?repo=${slug.name}';
-      request.context = 'tree-status';
-      if (status == GithubBuildStatus.statusNeutral) {
-        request.description = config.flutterTreeStatusEmergency;
-      } else if (status != GithubBuildStatus.statusSuccess) {
-        request.description = config.flutterTreeStatusRed;
-      }
-      try {
-        await github.repositories.createStatus(slug, pr.head!.sha!, request);
-        final currentTimeMillisecondsSinceEpoch =
-            DateTime.now().millisecondsSinceEpoch;
-
-        githubBuildStatus.setStatus(status);
-        githubBuildStatus.setUpdates(githubBuildStatus.updates + 1);
-        githubBuildStatus.setUpdateTimeMillis(
-          currentTimeMillisecondsSinceEpoch,
-        );
-        githubBuildStatuses.add(githubBuildStatus);
-      } catch (e) {
-        log.error(
-          'Failed to post status update to ${slug.fullName}#${pr.number}',
-          e,
-        );
+      if (await _postStatus(github, slug, update)) {
+        githubBuildStatuses.add(update.githubBuildStatus);
       }
     }
     await _writeBuildStatuses(
@@ -224,6 +198,68 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
     );
   }
 
+  /// Posts the status of [update] to its pull request.
+  ///
+  /// Returns whether GitHub accepted the status, in which case the status is
+  /// also set in the record of the pull request. The record is not written to
+  /// Firestore.
+  Future<bool> _postStatus(
+    GitHub github,
+    RepositorySlug slug,
+    _StatusUpdate update,
+  ) async {
+    final (:pr, :githubBuildStatus, :oldStatus, :status, :hasEmergencyLabel) =
+        update;
+    log.log(
+      severity: hasEmergencyLabel ? Severity.warning : Severity.debug,
+      'Updating status of ${slug.fullName}#${pr.number} from '
+      '$oldStatus to $status',
+    );
+    final request = CreateStatus(
+      status,
+      targetUrl:
+          'https://flutter-dashboard.appspot.com/#/build?repo=${slug.name}',
+      context: 'tree-status',
+      description: switch (status) {
+        GithubBuildStatus.statusNeutral => config.flutterTreeStatusEmergency,
+        GithubBuildStatus.statusSuccess => null,
+        _ => config.flutterTreeStatusRed,
+      },
+    );
+    final RepositoryStatus posted;
+    try {
+      posted = await github.repositories.createStatus(
+        slug,
+        pr.head!.sha!,
+        request,
+      );
+    } catch (e, s) {
+      log.error(
+        'Failed to post status update to ${slug.fullName}#${pr.number}',
+        e,
+        s,
+      );
+      return false;
+    }
+    // createStatus does not check the response code. If GitHub rejects the
+    // status, say because of a rate limit, it returns what it could read from
+    // the error response, which is a status without a state.
+    if (posted.state != status) {
+      log.error(
+        'Failed to post status update to ${slug.fullName}#${pr.number}: '
+        'GitHub answered with the state ${posted.state} instead of $status',
+      );
+      return false;
+    }
+
+    githubBuildStatus.setStatus(status);
+    githubBuildStatus.setUpdates(githubBuildStatus.updates + 1);
+    githubBuildStatus.setUpdateTimeMillis(
+      DateTime.timestamp().millisecondsSinceEpoch,
+    );
+    return true;
+  }
+
   /// Queries Firestore for the status that was last posted to GitHub for each
   /// pull request in [prList].
   ///
@@ -232,10 +268,9 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
   Future<List<GithubBuildStatus>> _lastBuildStatuses(
     RepositorySlug slug,
     List<PullRequest> prList,
-    FirestoreService firestoreService,
   ) async {
     final currentTimeMillisecondsSinceEpoch =
-        DateTime.now().millisecondsSinceEpoch;
+        DateTime.timestamp().millisecondsSinceEpoch;
     final githubBuildStatuses = [
       for (final pr in prList)
         GithubBuildStatus(
@@ -251,7 +286,7 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
 
     // A record is named after the PR and its head commit, so the records of
     // all the PRs can be asked for by name, in one request.
-    final response = await firestoreService.batchGetDocuments([
+    final response = await _firestore.batchGetDocuments([
       for (final githubBuildStatus in githubBuildStatuses)
         githubBuildStatus.name!,
     ]);
@@ -259,10 +294,12 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
     // The response has the documents that exist, in no particular order. They
     // are matched on the last part of their name, which is the part that is
     // specific to a record.
-    final found = {
-      for (final document in response.map((element) => element.found).nonNulls)
-        p.posix.basename(document.name!): document,
-    };
+    final found = <String, Document>{};
+    for (final element in response) {
+      if (element.found case final document?) {
+        found[p.posix.basename(document.name!)] = document;
+      }
+    }
     return [
       for (final githubBuildStatus in githubBuildStatuses)
         if (found[p.posix.basename(githubBuildStatus.name!)]
@@ -273,17 +310,18 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
     ];
   }
 
-  /// Writes [githubBuildStatuses] to Firestore, and returns those that failed.
+  /// Writes [githubBuildStatuses] to Firestore, and returns the numbers of the
+  /// pull requests for which that failed.
   ///
   /// A failed write is logged, with [failureMessage] ahead of the pull requests
   /// it affects, rather than thrown: it should not keep the other pull requests
   /// from being updated.
-  Future<Set<GithubBuildStatus>> _writeBuildStatuses(
+  Future<Set<int>> _writeBuildStatuses(
     RepositorySlug slug,
     List<GithubBuildStatus> githubBuildStatuses, {
     required String failureMessage,
   }) async {
-    final failed = Set<GithubBuildStatus>.identity();
+    final failed = <int>{};
     if (githubBuildStatuses.isEmpty) {
       return failed;
     }
@@ -295,20 +333,31 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
         kDatabase,
       );
     } catch (e, s) {
-      final prs = githubBuildStatuses.map((status) => '#${status.prNumber}');
-      log.error('$failureMessage ${slug.fullName}${prs.join(', ')}', e, s);
-      return failed..addAll(githubBuildStatuses);
+      final prs = [
+        for (final status in githubBuildStatuses) '#${status.prNumber}',
+      ].join(', ');
+      log.error('$failureMessage ${slug.fullName}$prs', e, s);
+      return {for (final status in githubBuildStatuses) status.prNumber};
     }
     // Each write succeeds or fails on its own, without failing the request.
     final results = response.status ?? const [];
     for (final (i, githubBuildStatus) in githubBuildStatuses.indexed) {
-      final result = i < results.length ? results[i] : null;
-      if (result?.code case final code? when code != 0) {
+      // A write that the response has no status for is taken to have failed.
+      if (i >= results.length) {
         log.error(
           '$failureMessage ${slug.fullName}#${githubBuildStatus.prNumber}: '
-          '${result?.message} (code $code)',
+          'missing status in Firestore response',
         );
-        failed.add(githubBuildStatus);
+        failed.add(githubBuildStatus.prNumber);
+        continue;
+      }
+      final result = results[i];
+      if (result.code case final code? when code != 0) {
+        log.error(
+          '$failureMessage ${slug.fullName}#${githubBuildStatus.prNumber}: '
+          '${result.message} (code $code)',
+        );
+        failed.add(githubBuildStatus.prNumber);
       }
     }
     return failed;
