@@ -52,8 +52,6 @@ void main() {
 
   setUp(() {
     firestore = FakeFirestoreService();
-    mockGithubChecksUtil = MockGithubChecksUtil();
-    mockScheduler = MockScheduler();
     config = FakeConfig(
       githubService: FakeGithubService(),
       githubClient: MockGitHub(),
@@ -63,7 +61,10 @@ void main() {
       },
       maxFilesChangedForSkippingEnginePhaseValue: 0,
     );
+    config.dynamicConfig = DynamicConfig();
     fakeContentAwareHash = FakeContentAwareHashService(config: config);
+    mockGithubChecksUtil = MockGithubChecksUtil();
+    mockScheduler = MockScheduler();
     service = createService();
   });
 
@@ -100,8 +101,9 @@ void main() {
         isMergeGroup: true,
         checkRunId: 1,
         checkSuiteId: 2,
-        headBranch: 'gh-readonly-queue/main/pr-1-abc',
+        headBranch: 'gh-readonly-queue/main/pr-123-abc123',
       );
+
       expect(await service.processBuildCompleted(check), isTrue);
       verifyZeroInteractions(mockGithubChecksUtil);
       verifyZeroInteractions(mockScheduler);
@@ -109,15 +111,16 @@ void main() {
 
     test('ignores non-complete merge group check runs', () async {
       final check = PresubmitCompletedJob(
-        name: 'Linux test',
+        name: 'Linux engine_build',
         sha: 'abc123',
         slug: Config.flutterSlug,
         status: TaskStatus.inProgress,
         isMergeGroup: true,
         checkRunId: 1,
         checkSuiteId: 2,
-        headBranch: 'gh-readonly-queue/master/pr-1-abc',
+        headBranch: 'gh-readonly-queue/master/pr-123-abc123',
       );
+
       expect(await service.processBuildCompleted(check), isTrue);
       verifyZeroInteractions(mockGithubChecksUtil);
       verifyZeroInteractions(mockScheduler);
@@ -221,6 +224,101 @@ void main() {
           .firstWhere((g) => g.stage == CiStage.fusionEngineBuild);
       expect(guard.jobs['Linux engine_build'], TaskStatus.succeeded);
     });
+
+    test(
+      'schedules tests after engine stage using Merge Queue Guard-only record',
+      () async {
+        final ciYamlFetcher = FakeCiYamlFetcher()
+          ..setCiYamlFrom(singleCiYaml, engine: fusionCiYaml);
+        final fakeLuciBuildService = _CapturingFakeLuciBuildService();
+        final realScheduler = Scheduler(
+          githubService: config.githubService ?? FakeGithubService(),
+          cache: CacheService.inMemory(),
+          config: config,
+          githubChecksService: GithubChecksService(
+            config,
+            githubChecksUtil: mockGithubChecksUtil,
+          ),
+          getFilesChanged: FakeGetFilesChanged.inconclusive(),
+          ciYamlFetcher: ciYamlFetcher,
+          luciBuildService: fakeLuciBuildService,
+          contentAwareHash: fakeContentAwareHash,
+          firestore: firestore,
+          bigQuery: BigQueryService.forTesting(
+            MockTabledataResource(),
+            MockJobsResource(),
+          ),
+        );
+        service = createService(schedulerOverride: realScheduler);
+
+        final pullRequest = generatePullRequest();
+        final mergeQueueGuard = generateCheckRun(
+          1234,
+          name: Config.kMergeQueueLockName,
+        );
+
+        await PrCheckRuns.initializeDocument(
+          firestoreService: firestore,
+          checks: [mergeQueueGuard],
+          pullRequest: pullRequest,
+        );
+
+        firestore.putDocument(
+          PresubmitGuard(
+            checkRun: mergeQueueGuard,
+            headSha: pullRequest.head!.sha!,
+            slug: pullRequest.base!.repo!.slug(),
+            prNum: pullRequest.number!,
+            stage: CiStage.fusionEngineBuild,
+            author: pullRequest.user!.login!,
+            creationTime: DateTime.now().millisecondsSinceEpoch,
+            jobs: {'Linux engine_build': TaskStatus.waitingForBackfill},
+          ),
+        );
+
+        firestore.putDocument(
+          PresubmitJob.init(
+            slug: pullRequest.base!.repo!.slug(),
+            jobName: 'Linux engine_build',
+            checkRunId: mergeQueueGuard.id!,
+            creationTime: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+
+        final userData = PresubmitUserData(
+          commit: CommitRef(
+            slug: pullRequest.base!.repo!.slug(),
+            sha: pullRequest.head!.sha!,
+            branch: pullRequest.head!.ref!,
+          ),
+          guardCheckRunId: mergeQueueGuard.id,
+          stage: CiStage.fusionEngineBuild,
+          checkSuiteId: 2,
+          pullRequestNumber: pullRequest.number,
+        );
+
+        final build = generateBbv2Build(
+          Int64(1),
+          name: 'Linux engine_build',
+          tags: [
+            bbv2.StringPair(key: 'current_attempt', value: '1'),
+            bbv2.StringPair(
+              key: 'buildset',
+              value: 'sha/git/${pullRequest.head!.sha!}',
+            ),
+          ],
+        );
+
+        final check = PresubmitCompletedJob.fromBuild(build, userData);
+
+        expect(await service.processBuildCompleted(check), isTrue);
+
+        expect(fakeLuciBuildService.scheduledTryBuilds, isNotEmpty);
+        expect(fakeLuciBuildService.stage, CiStage.fusionTests);
+        expect(fakeLuciBuildService.dashboardChecks, isNull);
+        expect(fakeLuciBuildService.mergeQueueGuard?.id, mergeQueueGuard.id);
+      },
+    );
 
     test(
       'fails the merge queue guard when a test check run fails (merge group)',
@@ -460,12 +558,12 @@ void main() {
     });
 
     test(
-      'fails Presubmit immediately on first build failure and keeps Dashboard Checks in progress',
+      'fails Presubmit immediately on first build failure and keeps Merge Queue Guard in progress',
       () async {
         final pullRequest = generatePullRequest(repo: 'packages');
-        final dashboardCheckRun = generateCheckRun(
+        final mergeQueueGuard = generateCheckRun(
           1234,
-          name: Config.kDashboardCheckName,
+          name: Config.kMergeQueueLockName,
           checkSuite: 2,
           startedAt: DateTime.now(),
         );
@@ -478,20 +576,20 @@ void main() {
 
         when(mockGithubChecksUtil.allCheckRuns(any, any, 2)).thenAnswer(
           (_) async => {
-            Config.kDashboardCheckName: dashboardCheckRun,
+            Config.kMergeQueueLockName: mergeQueueGuard,
             Config.kPresubmitCheckName: presubmitCheckRun,
           },
         );
 
         await PrCheckRuns.initializeDocument(
           firestoreService: firestore,
-          checks: [dashboardCheckRun],
+          checks: [mergeQueueGuard],
           pullRequest: pullRequest,
         );
 
         firestore.putDocument(
           PresubmitGuard(
-            checkRun: dashboardCheckRun,
+            checkRun: mergeQueueGuard,
             headSha: pullRequest.head!.sha!,
             slug: pullRequest.base!.repo!.slug(),
             prNum: pullRequest.number!,
@@ -509,7 +607,7 @@ void main() {
           PresubmitJob.init(
             slug: pullRequest.base!.repo!.slug(),
             jobName: 'Linux test',
-            checkRunId: dashboardCheckRun.id!,
+            checkRunId: mergeQueueGuard.id!,
             creationTime: DateTime.now().millisecondsSinceEpoch,
           ),
         );
@@ -517,7 +615,7 @@ void main() {
           PresubmitJob.init(
             slug: pullRequest.base!.repo!.slug(),
             jobName: 'Mac test',
-            checkRunId: dashboardCheckRun.id!,
+            checkRunId: mergeQueueGuard.id!,
             creationTime: DateTime.now().millisecondsSinceEpoch,
           ),
         );
@@ -528,7 +626,7 @@ void main() {
             sha: pullRequest.head!.sha!,
             branch: 'main',
           ),
-          guardCheckRunId: dashboardCheckRun.id,
+          guardCheckRunId: mergeQueueGuard.id,
           stage: CiStage.genericTests,
           checkSuiteId: 2,
           pullRequestNumber: pullRequest.number,
@@ -578,7 +676,7 @@ void main() {
         );
         expect(output.text, 'Failed presubmit jobs:\n- `Linux test`');
 
-        // Dashboard Checks must remain in progress (not updated).
+        // Merge Queue Guard must remain in progress (not updated).
         verifyNever(
           mockGithubChecksUtil.updateCheckRun(
             any,
@@ -587,7 +685,7 @@ void main() {
               isA<CheckRun>().having(
                 (c) => c.name,
                 'name',
-                Config.kDashboardCheckName,
+                Config.kMergeQueueLockName,
               ),
             ),
             status: anyNamed('status'),
@@ -599,7 +697,7 @@ void main() {
         );
 
         // 2. Second build ('Mac test') succeeds -> stage finishes with 1 failed check,
-        // neither Presubmit nor Dashboard Checks is updated since failed count did not change.
+        // neither Presubmit nor Merge Queue Guard is updated since failed count did not change.
         final macSucceededBuild = generateBbv2Build(
           Int64(2),
           name: 'Mac test',
@@ -644,7 +742,7 @@ void main() {
               isA<CheckRun>().having(
                 (c) => c.name,
                 'name',
-                Config.kDashboardCheckName,
+                Config.kMergeQueueLockName,
               ),
             ),
             status: anyNamed('status'),
@@ -702,15 +800,9 @@ void main() {
     );
 
     test(
-      'completes both Presubmit and Dashboard Checks when all tests pass',
+      'completes both Presubmit and Merge Queue Guard when all tests pass',
       () async {
         final pullRequest = generatePullRequest(repo: 'packages');
-        final dashboardCheckRun = generateCheckRun(
-          1234,
-          name: Config.kDashboardCheckName,
-          checkSuite: 2,
-          startedAt: DateTime.now(),
-        );
         final presubmitCheckRun = generateCheckRun(
           5678,
           name: Config.kPresubmitCheckName,
@@ -726,7 +818,6 @@ void main() {
 
         when(mockGithubChecksUtil.allCheckRuns(any, any, 2)).thenAnswer(
           (_) async => {
-            Config.kDashboardCheckName: dashboardCheckRun,
             Config.kPresubmitCheckName: presubmitCheckRun,
             Config.kMergeQueueLockName: mergeQueueGuard,
           },
@@ -734,14 +825,13 @@ void main() {
 
         await PrCheckRuns.initializeDocument(
           firestoreService: firestore,
-          checks: [dashboardCheckRun, mergeQueueGuard],
+          checks: [mergeQueueGuard],
           pullRequest: pullRequest,
         );
 
         firestore.putDocument(
           PresubmitGuard(
-            checkRun: dashboardCheckRun,
-            checkRunGuard: mergeQueueGuard,
+            checkRun: mergeQueueGuard,
             headSha: pullRequest.head!.sha!,
             slug: pullRequest.base!.repo!.slug(),
             prNum: pullRequest.number!,
@@ -756,7 +846,7 @@ void main() {
           PresubmitJob.init(
             slug: pullRequest.base!.repo!.slug(),
             jobName: 'Linux test',
-            checkRunId: dashboardCheckRun.id!,
+            checkRunId: mergeQueueGuard.id!,
             creationTime: DateTime.now().millisecondsSinceEpoch,
           ),
         );
@@ -767,7 +857,7 @@ void main() {
             sha: pullRequest.head!.sha!,
             branch: 'main',
           ),
-          guardCheckRunId: dashboardCheckRun.id,
+          guardCheckRunId: mergeQueueGuard.id,
           stage: CiStage.genericTests,
           checkSuiteId: 2,
           pullRequestNumber: pullRequest.number,
@@ -793,20 +883,6 @@ void main() {
           ),
           isTrue,
         );
-
-        verify(
-          mockGithubChecksUtil.updateCheckRun(
-            any,
-            pullRequest.base!.repo!.slug(),
-            argThat(
-              isA<CheckRun>()
-                  .having((c) => c.id, 'id', dashboardCheckRun.id)
-                  .having((c) => c.name, 'name', Config.kDashboardCheckName),
-            ),
-            status: CheckRunStatus.completed,
-            conclusion: CheckRunConclusion.success,
-          ),
-        ).called(1);
 
         verify(
           mockGithubChecksUtil.updateCheckRun(
@@ -1172,6 +1248,385 @@ void main() {
             ),
           ),
         );
+      },
+    );
+
+    test(
+      'unlocks Merge Queue Guard, Dashboard Checks, and Presubmit for legacy guard with check_run_guard',
+      () async {
+        final pullRequest = generatePullRequest();
+        final dashboardChecksRun = generateCheckRun(
+          1111,
+          name: Config.kDashboardCheckName,
+          startedAt: DateTime.now(),
+        );
+        final mergeQueueGuard = generateCheckRun(
+          2222,
+          name: Config.kMergeQueueLockName,
+          startedAt: DateTime.now(),
+        );
+        final presubmitCheckRun = generateCheckRun(
+          3333,
+          name: Config.kPresubmitCheckName,
+          checkSuite: 2,
+          startedAt: DateTime.now(),
+        );
+
+        when(mockGithubChecksUtil.allCheckRuns(any, any, 2)).thenAnswer(
+          (_) async => {
+            Config.kDashboardCheckName: dashboardChecksRun,
+            Config.kMergeQueueLockName: mergeQueueGuard,
+            Config.kPresubmitCheckName: presubmitCheckRun,
+          },
+        );
+
+        final guard = PresubmitGuard(
+          checkRun: dashboardChecksRun,
+          checkRunGuard: mergeQueueGuard,
+          headSha: pullRequest.head!.sha!,
+          slug: pullRequest.base!.repo!.slug(),
+          prNum: pullRequest.number!,
+          stage: CiStage.genericTests,
+          author: pullRequest.user!.login!,
+          creationTime: DateTime.now().millisecondsSinceEpoch,
+          jobs: {'Linux test': TaskStatus.waitingForBackfill},
+        );
+        firestore.putDocument(guard);
+
+        firestore.putDocument(
+          PresubmitJob.init(
+            slug: pullRequest.base!.repo!.slug(),
+            jobName: 'Linux test',
+            checkRunId: dashboardChecksRun.id!,
+            creationTime: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+
+        final userData = PresubmitUserData(
+          commit: CommitRef(
+            slug: pullRequest.base!.repo!.slug(),
+            sha: pullRequest.head!.sha!,
+            branch: 'main',
+          ),
+          guardCheckRunId: dashboardChecksRun.id,
+          stage: CiStage.genericTests,
+          checkSuiteId: 2,
+          pullRequestNumber: pullRequest.number,
+        );
+
+        final build = generateBbv2Build(
+          Int64(1),
+          name: 'Linux test',
+          status: bbv2.Status.SUCCESS,
+          tags: [
+            bbv2.StringPair(key: 'current_attempt', value: '1'),
+            bbv2.StringPair(
+              key: 'buildset',
+              value: 'sha/git/${pullRequest.head!.sha!}',
+            ),
+          ],
+        );
+
+        expect(
+          await service.processBuildCompleted(
+            PresubmitCompletedJob.fromBuild(build, userData),
+          ),
+          isTrue,
+        );
+
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            pullRequest.base!.repo!.slug(),
+            argThat(
+              isA<CheckRun>()
+                  .having((c) => c.id, 'id', mergeQueueGuard.id)
+                  .having((c) => c.name, 'name', Config.kMergeQueueLockName),
+            ),
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.success,
+          ),
+        ).called(1);
+
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            pullRequest.base!.repo!.slug(),
+            argThat(
+              isA<CheckRun>()
+                  .having((c) => c.id, 'id', dashboardChecksRun.id)
+                  .having((c) => c.name, 'name', Config.kDashboardCheckName),
+            ),
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.success,
+          ),
+        ).called(1);
+
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            pullRequest.base!.repo!.slug(),
+            argThat(
+              isA<CheckRun>()
+                  .having((c) => c.id, 'id', presubmitCheckRun.id)
+                  .having((c) => c.name, 'name', Config.kPresubmitCheckName),
+            ),
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.success,
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'propagates errors when unlocking legacy Dashboard Checks check run fails',
+      () async {
+        final pullRequest = generatePullRequest();
+        final dashboardChecksRun = generateCheckRun(
+          1111,
+          name: Config.kDashboardCheckName,
+          startedAt: DateTime.now(),
+        );
+        final mergeQueueGuard = generateCheckRun(
+          2222,
+          name: Config.kMergeQueueLockName,
+          startedAt: DateTime.now(),
+        );
+
+        firestore.putDocument(
+          PresubmitGuard(
+            checkRun: dashboardChecksRun,
+            checkRunGuard: mergeQueueGuard,
+            headSha: pullRequest.head!.sha!,
+            slug: pullRequest.base!.repo!.slug(),
+            prNum: pullRequest.number!,
+            stage: CiStage.genericTests,
+            author: pullRequest.user!.login!,
+            creationTime: DateTime.now().millisecondsSinceEpoch,
+            jobs: {'Linux test': TaskStatus.waitingForBackfill},
+          ),
+        );
+        firestore.putDocument(
+          PresubmitJob.init(
+            slug: pullRequest.base!.repo!.slug(),
+            jobName: 'Linux test',
+            checkRunId: dashboardChecksRun.id!,
+            creationTime: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+
+        when(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            argThat(isA<CheckRun>().having((c) => c.id, 'id', 1111)),
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+          ),
+        ).thenThrow(Exception('legacy check run update failed'));
+
+        final userData = PresubmitUserData(
+          commit: CommitRef(
+            slug: pullRequest.base!.repo!.slug(),
+            sha: pullRequest.head!.sha!,
+            branch: 'main',
+          ),
+          guardCheckRunId: dashboardChecksRun.id,
+          stage: CiStage.genericTests,
+          checkSuiteId: 2,
+          pullRequestNumber: pullRequest.number,
+        );
+        final build = generateBbv2Build(
+          Int64(1),
+          name: 'Linux test',
+          status: bbv2.Status.SUCCESS,
+          tags: [
+            bbv2.StringPair(key: 'current_attempt', value: '1'),
+            bbv2.StringPair(
+              key: 'buildset',
+              value: 'sha/git/${pullRequest.head!.sha!}',
+            ),
+          ],
+        );
+
+        await expectLater(
+          service.processBuildCompleted(
+            PresubmitCompletedJob.fromBuild(build, userData),
+          ),
+          throwsA(isA<Exception>()),
+        );
+      },
+    );
+
+    test('handles missing checkSuiteId without throwing', () async {
+      final pullRequest = generatePullRequest();
+
+      final mergeQueueGuard = CheckRun.fromJson({
+        'id': 2222,
+        'name': Config.kMergeQueueLockName,
+        'head_sha': pullRequest.head!.sha!,
+        'started_at': DateTime.now().toIso8601String(),
+        'check_suite': <String, Object?>{},
+      });
+
+      firestore.putDocument(
+        PresubmitGuard(
+          checkRun: mergeQueueGuard,
+          headSha: pullRequest.head!.sha!,
+          slug: pullRequest.base!.repo!.slug(),
+          prNum: pullRequest.number!,
+          stage: CiStage.genericTests,
+          author: pullRequest.user!.login!,
+          creationTime: DateTime.now().millisecondsSinceEpoch,
+          jobs: {'Linux test': TaskStatus.waitingForBackfill},
+        ),
+      );
+      firestore.putDocument(
+        PresubmitJob.init(
+          slug: pullRequest.base!.repo!.slug(),
+          jobName: 'Linux test',
+          checkRunId: mergeQueueGuard.id!,
+          creationTime: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+
+      final userData = PresubmitUserData(
+        commit: CommitRef(
+          slug: pullRequest.base!.repo!.slug(),
+          sha: pullRequest.head!.sha!,
+          branch: 'main',
+        ),
+        guardCheckRunId: mergeQueueGuard.id,
+        stage: CiStage.genericTests,
+        checkSuiteId: null,
+        pullRequestNumber: pullRequest.number,
+      );
+      final build = generateBbv2Build(
+        Int64(1),
+        name: 'Linux test',
+        status: bbv2.Status.FAILURE,
+        tags: [
+          bbv2.StringPair(key: 'current_attempt', value: '1'),
+          bbv2.StringPair(key: 'author', value: pullRequest.user!.login!),
+        ],
+      );
+
+      expect(
+        await service.processBuildCompleted(
+          PresubmitCompletedJob.fromBuild(build, userData),
+        ),
+        isTrue,
+      );
+      verifyZeroInteractions(mockGithubChecksUtil);
+    });
+
+    test(
+      'preserves legacy Dashboard Checks and check_run_guard across engine to test stage transition',
+      () async {
+        final ciYamlFetcher = FakeCiYamlFetcher()
+          ..setCiYamlFrom(singleCiYaml, engine: fusionCiYaml);
+        final fakeLuciBuildService = _CapturingFakeLuciBuildService();
+        final realScheduler = Scheduler(
+          githubService: config.githubService ?? FakeGithubService(),
+          cache: CacheService.inMemory(),
+          config: config,
+          githubChecksService: GithubChecksService(
+            config,
+            githubChecksUtil: mockGithubChecksUtil,
+          ),
+          getFilesChanged: FakeGetFilesChanged.inconclusive(),
+          ciYamlFetcher: ciYamlFetcher,
+          luciBuildService: fakeLuciBuildService,
+          contentAwareHash: fakeContentAwareHash,
+          firestore: firestore,
+          bigQuery: BigQueryService.forTesting(
+            MockTabledataResource(),
+            MockJobsResource(),
+          ),
+        );
+        service = createService(schedulerOverride: realScheduler);
+
+        final pullRequest = generatePullRequest();
+        final dashboardChecksRun = generateCheckRun(
+          1111,
+          name: Config.kDashboardCheckName,
+        );
+        final mergeQueueGuard = generateCheckRun(
+          2222,
+          name: Config.kMergeQueueLockName,
+        );
+
+        await PrCheckRuns.initializeDocument(
+          firestoreService: firestore,
+          checks: [dashboardChecksRun, mergeQueueGuard],
+          pullRequest: pullRequest,
+        );
+
+        firestore.putDocument(
+          PresubmitGuard(
+            checkRun: dashboardChecksRun,
+            checkRunGuard: mergeQueueGuard,
+            headSha: pullRequest.head!.sha!,
+            slug: pullRequest.base!.repo!.slug(),
+            prNum: pullRequest.number!,
+            stage: CiStage.fusionEngineBuild,
+            author: pullRequest.user!.login!,
+            creationTime: DateTime.now().millisecondsSinceEpoch,
+            jobs: {'Linux engine_build': TaskStatus.waitingForBackfill},
+          ),
+        );
+        firestore.putDocument(
+          PresubmitJob.init(
+            slug: pullRequest.base!.repo!.slug(),
+            jobName: 'Linux engine_build',
+            checkRunId: dashboardChecksRun.id!,
+            creationTime: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+
+        final userData = PresubmitUserData(
+          commit: CommitRef(
+            slug: pullRequest.base!.repo!.slug(),
+            sha: pullRequest.head!.sha!,
+            branch: pullRequest.head!.ref!,
+          ),
+          guardCheckRunId: dashboardChecksRun.id,
+          stage: CiStage.fusionEngineBuild,
+          checkSuiteId: 2,
+          pullRequestNumber: pullRequest.number,
+        );
+
+        final build = generateBbv2Build(
+          Int64(1),
+          name: 'Linux engine_build',
+          tags: [
+            bbv2.StringPair(key: 'current_attempt', value: '1'),
+            bbv2.StringPair(
+              key: 'buildset',
+              value: 'sha/git/${pullRequest.head!.sha!}',
+            ),
+          ],
+        );
+
+        expect(
+          await service.processBuildCompleted(
+            PresubmitCompletedJob.fromBuild(build, userData),
+          ),
+          isTrue,
+        );
+
+        expect(fakeLuciBuildService.stage, CiStage.fusionTests);
+        expect(fakeLuciBuildService.dashboardChecks?.id, dashboardChecksRun.id);
+        expect(fakeLuciBuildService.mergeQueueGuard?.id, mergeQueueGuard.id);
+
+        final guards = await firestore.query(PresubmitGuard.collectionId, {});
+        final testGuard = guards
+            .map(PresubmitGuard.fromDocument)
+            .firstWhere((g) => g.stage == CiStage.fusionTests);
+        expect(testGuard.checkRunId, dashboardChecksRun.id);
+        expect(testGuard.checkRun.id, dashboardChecksRun.id);
+        expect(testGuard.checkRunGuard?.id, mergeQueueGuard.id);
+        expect(testGuard.hasLegacyCheckRunGuard, isTrue);
       },
     );
   });

@@ -263,8 +263,11 @@ class CiSuccessful extends Validation {
     for (var checkRun in uniqueCheckRuns.values) {
       final name = checkRun.name;
 
-      if (checkRun.name == Config.kMergeQueueLockName) {
-        // Merge Queue Guard is not used to determine the status of CI.
+      if (checkRun.name == Config.kMergeQueueLockName &&
+          (uniqueCheckRuns.containsKey(Config.kPresubmitCheckName) ||
+              uniqueCheckRuns.containsKey(Config.kDashboardCheckName))) {
+        // When Presubmit or legacy Dashboard Checks is present, it tracks CI
+        // status while Merge Queue Guard stays open until all checks pass.
         continue;
       }
 

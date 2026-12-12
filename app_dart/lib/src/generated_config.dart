@@ -47,9 +47,9 @@ dynamicTestSuppression: true
 # The Gemini model to use for log analysis.
 geminiModel: gemini-3-flash-preview
 
-# Whether to allow reset failed check run back to in progress to specific users or to everyone.
-resetFailedCheckRun:
-  useForAll: true
+# Whether to omit the legacy 'Dashboard Checks' check run for specific users or for everyone.
+omitDashboardChecks:
+  useForAll: false
   useForUsers:
     - ievdokdm
     - eyebrowsoffire
