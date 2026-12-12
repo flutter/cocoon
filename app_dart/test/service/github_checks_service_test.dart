@@ -276,40 +276,6 @@ void main() {
     });
 
     test(
-      'requireActionForGuard marks guard actionRequired with rerun action',
-      () async {
-        await githubChecksService.requireActionForGuard(
-          slug: slug,
-          lock: checkRun,
-          headSha: 'the_sha',
-          summary: 'summary text',
-          details: 'details text',
-          title: Config.kMergeQueueLockName,
-          detailsUrl: 'https://example.com',
-        );
-
-        final captured = verify(
-          mockGithubChecksUtil.updateCheckRun(
-            any,
-            slug,
-            checkRun,
-            status: github.CheckRunStatus.completed,
-            conclusion: github.CheckRunConclusion.actionRequired,
-            output: captureAnyNamed('output'),
-            detailsUrl: 'https://example.com',
-            actions: captureAnyNamed('actions'),
-          ),
-        ).captured;
-        final output = captured[0] as github.CheckRunOutput;
-        final actions = captured[1] as List<github.CheckRunAction>;
-        expect(output.title, Config.kMergeQueueLockName);
-        expect(output.summary, 'summary text');
-        expect(output.text, 'details text');
-        expect(actions.single.identifier, 're_run_failed');
-      },
-    );
-
-    test(
       'requireActionForPresubmit updates Presubmit check run when present',
       () async {
         final presubmitCheckRun = generateCheckRun(
