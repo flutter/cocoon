@@ -26,8 +26,14 @@ final _kGitHubLoginRegExp = RegExp(
   caseSensitive: false,
 );
 
-/// Normalizes optional whitespace around `||` before splitting AND clauses.
-final _kOrOperatorWhitespaceRegExp = RegExp(r'\s*\|\|\s*');
+/// Normalizes optional whitespace around `||` (or longer `|` runs) before
+/// splitting AND clauses.
+///
+/// Requires at least two consecutive pipes so separated single pipes like
+/// `alice | | bob` cannot collapse into a valid `alice||bob` clause, and
+/// guards leading whitespace with `(?<!\s)` to avoid quadratic backtracking on
+/// long whitespace runs.
+final _kOrOperatorWhitespaceRegExp = RegExp(r'(?:(?<!\s)\s+)?(\|{2,})\s*');
 
 /// Splits directive payloads into AND clauses on commas and whitespace.
 final _kClauseSplitRegExp = RegExp(r'[,\s]+');
@@ -46,7 +52,10 @@ final _kClauseSplitRegExp = RegExp(r'[,\s]+');
       for (final clause
           in match
               .group(1)!
-              .replaceAll(_kOrOperatorWhitespaceRegExp, '||')
+              .replaceAllMapped(
+                _kOrOperatorWhitespaceRegExp,
+                (pipeMatch) => pipeMatch.group(1)!,
+              )
               .split(_kClauseSplitRegExp))
         if (clause.isNotEmpty) clause,
   ];

@@ -616,6 +616,11 @@ void main() {
         expect(pending.waitingOn, ['bob']);
         expect(pending.changesRequestedBy, ['alice']);
         expect(pending.title, 'Waiting on bob (alice requested changes)');
+        expect(
+          pending.summary,
+          '### WANT_LGTM Pending\n\n'
+          '- **Waiting on**: bob (alice requested changes)',
+        );
       },
     );
 
@@ -789,6 +794,12 @@ void main() {
         expect(
           pending.title,
           'Waiting on bob (alice requested changes); carol||dave requested changes; erin requested changes',
+        );
+        expect(
+          pending.summary,
+          '### WANT_LGTM Pending\n\n'
+          '- **Changes requested by**: carol||dave, erin\n'
+          '- **Waiting on**: bob (alice requested changes)',
         );
       },
     );

@@ -383,8 +383,11 @@ WANT_LGTM=carol
           (body: 'WANT_LGTM=alice || || bob', expectedTokens: ['alice||||bob']),
           (body: 'WANT_LGTM=||', expectedTokens: ['||']),
           (body: 'WANT_LGTM=alice | bob', expectedTokens: ['|']),
+          (body: 'WANT_LGTM=alice | | bob', expectedTokens: ['|', '|']),
           (body: 'WANT_LGTM=alice|bob', expectedTokens: ['alice|bob']),
           (body: 'WANT_LGTM=alice|||bob', expectedTokens: ['alice|||bob']),
+          (body: 'WANT_LGTM=alice ||| bob', expectedTokens: ['alice|||bob']),
+          (body: 'WANT_LGTM=alice |||| bob', expectedTokens: ['alice||||bob']),
           (body: 'WANT_LGTM=all||alice', expectedTokens: ['all||alice']),
           (body: 'WANT_LGTM=alice||ALL', expectedTokens: ['alice||ALL']),
           (body: 'WANT_LGTM=@all||alice', expectedTokens: ['@all||alice']),
@@ -405,5 +408,34 @@ WANT_LGTM=carol
         }
       },
     );
+
+    test('parses directives with long whitespace runs', () {
+      final spaces = ' ' * 65000;
+      expect(
+        parseWantLgtmDirective(
+          'WANT_LGTM=alice${spaces}bob',
+          authorLogin: 'author',
+        ),
+        const ValidWantLgtmDirective(
+          requiresAll: false,
+          explicitGroups: [
+            ['alice'],
+            ['bob'],
+          ],
+        ),
+      );
+      expect(
+        parseWantLgtmDirective(
+          'WANT_LGTM=alice$spaces||$spaces bob',
+          authorLogin: 'author',
+        ),
+        const ValidWantLgtmDirective(
+          requiresAll: false,
+          explicitGroups: [
+            ['alice', 'bob'],
+          ],
+        ),
+      );
+    });
   });
 }
