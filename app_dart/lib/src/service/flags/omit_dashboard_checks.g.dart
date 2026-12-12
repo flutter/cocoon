@@ -2,22 +2,22 @@
 
 // ignore_for_file: always_specify_types, implicit_dynamic_parameter
 
-part of 'reset_failed_check_run.dart';
+part of 'omit_dashboard_checks.dart';
 
 // **************************************************************************
 // JsonSerializableGenerator
 // **************************************************************************
 
-ResetFailedCheckRun _$ResetFailedCheckRunFromJson(Map<String, dynamic> json) =>
-    ResetFailedCheckRun(
+OmitDashboardChecks _$OmitDashboardChecksFromJson(Map<String, dynamic> json) =>
+    OmitDashboardChecks(
       useForAll: json['useForAll'] as bool?,
       useForUsers: (json['useForUsers'] as List<dynamic>?)
           ?.map((e) => e as String)
           .toList(),
     );
 
-Map<String, dynamic> _$ResetFailedCheckRunToJson(
-  ResetFailedCheckRun instance,
+Map<String, dynamic> _$OmitDashboardChecksToJson(
+  OmitDashboardChecks instance,
 ) => <String, dynamic>{
   'useForAll': instance.useForAll,
   'useForUsers': instance.useForUsers,

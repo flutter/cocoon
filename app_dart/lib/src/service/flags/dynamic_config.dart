@@ -16,8 +16,8 @@ import '../cloud_kms_service.dart';
 import 'ci_yaml_flags.dart';
 import 'content_aware_hashing_flags.dart';
 import 'dynamic_config_updater.dart';
+import 'omit_dashboard_checks.dart';
 import 'ordered_presubmit_flags.dart';
-import 'reset_failed_check_run.dart';
 import 'want_lgtm_flags.dart';
 
 part 'dynamic_config.g.dart';
@@ -48,7 +48,7 @@ final class DynamicConfig {
     closeMqGuardAfterPresubmit: false,
     enableGeminiLogAnalysis: false,
     githubAppInstallations: const <String, int>{},
-    resetFailedCheckRun: ResetFailedCheckRun.defaultInstance,
+    omitDashboardChecks: OmitDashboardChecks.defaultInstance,
     orderedPresubmit: OrderedPresubmit.defaultInstance,
     dynamicTestSuppression: false,
     geminiModel: 'gemini-3-flash-preview',
@@ -92,9 +92,9 @@ final class DynamicConfig {
   @JsonKey()
   final bool enableGeminiLogAnalysis;
 
-  /// Flags related to checks suite flow.
+  /// Flags controlling whether to omit the legacy "Dashboard Checks" check run.
   @JsonKey()
-  final ResetFailedCheckRun resetFailedCheckRun;
+  final OmitDashboardChecks omitDashboardChecks;
 
   /// Flags related to ordered presubmit configuration.
   @JsonKey()
@@ -126,7 +126,7 @@ final class DynamicConfig {
     required this.closeMqGuardAfterPresubmit,
     required this.enableGeminiLogAnalysis,
     required this.githubAppInstallations,
-    required this.resetFailedCheckRun,
+    required this.omitDashboardChecks,
     required this.orderedPresubmit,
     required this.dynamicTestSuppression,
     required this.geminiModel,
@@ -147,7 +147,7 @@ final class DynamicConfig {
     bool? closeMqGuardAfterPresubmit,
     bool? enableGeminiLogAnalysis,
     Map<String, int>? githubAppInstallations,
-    ResetFailedCheckRun? resetFailedCheckRun,
+    OmitDashboardChecks? omitDashboardChecks,
     OrderedPresubmit? orderedPresubmit,
     bool? dynamicTestSuppression,
     String? geminiModel,
@@ -180,8 +180,8 @@ final class DynamicConfig {
       githubAppInstallations: githubAppInstallations != null
           ? Map<String, int>.unmodifiable(githubAppInstallations)
           : defaultInstance.githubAppInstallations,
-      resetFailedCheckRun:
-          resetFailedCheckRun ?? defaultInstance.resetFailedCheckRun,
+      omitDashboardChecks:
+          omitDashboardChecks ?? defaultInstance.omitDashboardChecks,
       orderedPresubmit: orderedPresubmit ?? defaultInstance.orderedPresubmit,
       dynamicTestSuppression:
           dynamicTestSuppression ?? defaultInstance.dynamicTestSuppression,
@@ -219,12 +219,12 @@ final class DynamicConfig {
   /// The inverse operation of [DynamicConfig.fromJson].
   Map<String, Object?> toJson() => _$DynamicConfigToJson(this);
 
-  bool isResetFailedCheckRunEnabledForUser(String githubUsername) {
-    if (resetFailedCheckRun.useForAll) {
+  bool isOmitDashboardChecksEnabledForUser(String githubUsername) {
+    if (omitDashboardChecks.useForAll) {
       return true;
     }
     final usernameLower = githubUsername.toLowerCase();
-    return resetFailedCheckRun.useForUsers.any(
+    return omitDashboardChecks.useForUsers.any(
       (user) => user.toLowerCase() == usernameLower,
     );
   }

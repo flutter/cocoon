@@ -153,6 +153,14 @@ void main() {
           parsed.wantLgtm.enabledRepos.length,
           reason: 'wantLgtm.enabledRepos must not contain duplicate entries',
         );
+        expect(parsed.omitDashboardChecks.useForAll, isTrue);
+        expect(parsed.omitDashboardChecks.useForUsers, [
+          'ievdokdm',
+          'eyebrowsoffire',
+          'vashworth',
+          'andywolff',
+          'walley892',
+        ]);
 
         // Every repo referenced in ciEnabledRepos or wantLgtm.enabledRepos must
         // have a valid positive GitHub App installation ID.
@@ -298,6 +306,25 @@ githubAppInstallations:
         () => dynamicConfig.githubAppInstallations['flutter/other'] = 1,
         throwsUnsupportedError,
       );
+    });
+
+    test('isOmitDashboardChecksEnabledForUser when useForAll is true', () {
+      final config = DynamicConfig(
+        omitDashboardChecks: OmitDashboardChecks(useForAll: true),
+      );
+      expect(config.isOmitDashboardChecksEnabledForUser('testuser'), isTrue);
+    });
+
+    test('isOmitDashboardChecksEnabledForUser when user is listed', () {
+      final config = DynamicConfig(
+        omitDashboardChecks: OmitDashboardChecks(
+          useForAll: false,
+          useForUsers: ['testUser'],
+        ),
+      );
+      expect(config.isOmitDashboardChecksEnabledForUser('testuser'), isTrue);
+      expect(config.isOmitDashboardChecksEnabledForUser('TESTUSER'), isTrue);
+      expect(config.isOmitDashboardChecksEnabledForUser('otheruser'), isFalse);
     });
 
     test('isOrderedPresubmitEnabledForUser when useForAll is true', () {

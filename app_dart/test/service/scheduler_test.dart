@@ -1097,6 +1097,20 @@ void main() {
         verifyNever(mockGithubChecksUtil.createCheckRun(any, any, any, any));
       });
 
+      test('rerequested presubmit check resets check run is ignored', () async {
+        final checkRunEventJson =
+            jsonDecode(checkRunString()) as Map<String, dynamic>;
+        checkRunEventJson['check_run']['name'] = Config.kPresubmitCheckName;
+        final checkRunEvent = cocoon_checks.CheckRunEvent.fromJson(
+          checkRunEventJson,
+        );
+        expect(
+          await scheduler.processCheckRun(checkRunEvent),
+          const ProcessCheckRunResult.success(),
+        );
+        verifyNever(mockGithubChecksUtil.createCheckRun(any, any, any, any));
+      });
+
       test('rerequested presubmit job triggers presubmit build', () async {
         // Note that we're not inserting any commits into the db, because
         // only postsubmit commits are stored in the Firestore.
@@ -1578,6 +1592,127 @@ targets:
         expect(updatedGuard.jobs['Linux A'], TaskStatus.waitingForBackfill);
       });
 
+      test(
+        're_run_failed forwards mergeQueueGuard and null dashboardChecks for Merge Queue Guard-primary guard',
+        () async {
+          final mockGithubChecksService = MockGithubChecksService();
+          when(
+            mockGithubChecksService.githubChecksUtil,
+          ).thenReturn(mockGithubChecksUtil);
+
+          final pullRequest = generatePullRequest(id: 789, number: 1);
+          when(
+            mockGithubChecksService.findMatchingPullRequest(any, any, any),
+          ).thenAnswer((_) async => pullRequest);
+
+          final slug = RepositorySlug('flutter', 'flutter');
+          final mergeQueueGuard = generateCheckRun(
+            1,
+            name: Config.kMergeQueueLockName,
+          );
+          final guard = PresubmitGuard(
+            checkRun: mergeQueueGuard,
+            headSha: 'sha',
+            slug: slug,
+            prNum: 1,
+            stage: CiStage.fusionEngineBuild,
+            creationTime: 1000,
+            author: 'dash',
+            jobs: {'Linux A': TaskStatus.failed},
+          );
+          final job = PresubmitJob(
+            slug: slug,
+            jobName: 'Linux A',
+            checkRunId: 1,
+            creationTime: 1000,
+            status: TaskStatus.failed,
+            attemptNumber: 1,
+          );
+
+          await firestore.writeViaTransaction(
+            documentsToWrites([
+              Document(name: guard.name, fields: guard.fields),
+              Document(name: job.name, fields: job.fields),
+            ], exists: false),
+          );
+
+          final mockLuciBuildService = MockLuciBuildService();
+          ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionCiYaml);
+          getFilesChanged.cannedFiles = ['pubspec.yaml'];
+          config.maxFilesChangedForSkippingEnginePhaseValue = 12;
+
+          scheduler = Scheduler(
+            githubService: config.githubService ?? FakeGithubService(),
+            cache: cache,
+            config: config,
+            githubChecksService: mockGithubChecksService,
+            getFilesChanged: getFilesChanged,
+            ciYamlFetcher: ciYamlFetcher,
+            luciBuildService: mockLuciBuildService,
+            contentAwareHash: fakeContentAwareHash,
+            firestore: firestore,
+            bigQuery: bigQuery,
+          );
+
+          when(
+            mockLuciBuildService.reScheduleTryBuilds(
+              targets: anyNamed('targets'),
+              pullRequest: anyNamed('pullRequest'),
+              engineArtifacts: anyNamed('engineArtifacts'),
+              dashboardChecks: anyNamed('dashboardChecks'),
+              mergeQueueGuard: anyNamed('mergeQueueGuard'),
+              stage: anyNamed('stage'),
+            ),
+          ).thenAnswer((_) async => []);
+
+          final checkRunEvent = cocoon_checks.CheckRunEvent.fromJson({
+            'action': 'requested_action',
+            'requested_action': {'identifier': 're_run_failed'},
+            'check_run': {
+              'id': 1,
+              'name': Config.kMergeQueueLockName,
+              'head_sha': 'sha',
+              'check_suite': {'id': 2, 'pull_requests': <dynamic>[]},
+              'pull_requests': <dynamic>[],
+            },
+            'repository': {
+              'id': 12345,
+              'name': 'flutter',
+              'full_name': 'flutter/flutter',
+              'owner': {
+                'login': 'flutter',
+                'id': 67890,
+                'avatar_url': 'http://avatar',
+                'url': 'http://url',
+                'html_url': 'http://html_url',
+              },
+            },
+            'installation': {'id': 123},
+          });
+
+          expect(
+            await scheduler.processCheckRun(checkRunEvent),
+            const ProcessCheckRunResult.success(),
+          );
+
+          verify(
+            mockLuciBuildService.reScheduleTryBuilds(
+              targets: anyNamed('targets'),
+              pullRequest: pullRequest,
+              engineArtifacts: anyNamed('engineArtifacts'),
+              dashboardChecks: null,
+              mergeQueueGuard: argThat(
+                isA<CheckRun>()
+                    .having((c) => c.id, 'id', mergeQueueGuard.id)
+                    .having((c) => c.name, 'name', Config.kMergeQueueLockName),
+                named: 'mergeQueueGuard',
+              ),
+              stage: CiStage.fusionEngineBuild,
+            ),
+          ).called(1);
+        },
+      );
+
       group('completed action', () {
         test('works for non fusion cases', () async {
           final text = checkRunEventFor(repo: 'packages');
@@ -1764,6 +1899,97 @@ targets:
             );
           });
 
+          test(
+            'proceedToCiTestingStage uses resolved check run name on lookup failure and fails fast on malformed JSON',
+            () async {
+              final mockGithubService = MockGithubService();
+              config.githubService = mockGithubService;
+              final gitHubChecksService = MockGithubChecksService();
+              when(
+                gitHubChecksService.githubChecksUtil,
+              ).thenReturn(mockGithubChecksUtil);
+              when(
+                mockGithubService.createComment(
+                  any,
+                  issueNumber: anyNamed('issueNumber'),
+                  body: anyNamed('body'),
+                ),
+              ).thenAnswer((_) async => null);
+
+              scheduler = Scheduler(
+                githubService: mockGithubService,
+                cache: cache,
+                config: config,
+                getFilesChanged: getFilesChanged,
+                githubChecksService: gitHubChecksService,
+                ciYamlFetcher: ciYamlFetcher,
+                luciBuildService: MockLuciBuildService(),
+                contentAwareHash: fakeContentAwareHash,
+                firestore: firestore,
+                bigQuery: bigQuery,
+              );
+
+              final mergeQueueGuard = generateCheckRun(
+                1234,
+                name: Config.kMergeQueueLockName,
+              );
+              const checkRun = cocoon_checks.CheckRun(
+                id: 1234,
+                name: Config.kDashboardCheckName,
+                headSha: 'abc123',
+                checkSuite: CheckSuite(
+                  id: 2,
+                  headBranch: 'main',
+                  headSha: 'abc123',
+                  conclusion: CheckRunConclusion.empty,
+                  pullRequests: [],
+                ),
+              );
+
+              when(
+                gitHubChecksService.findMatchingPullRequest(any, any, any),
+              ).thenAnswer((_) async => null);
+
+              await expectLater(
+                scheduler.proceedToCiTestingStage(
+                  checkRun: checkRun,
+                  slug: Config.flutterSlug,
+                  sha: 'abc123',
+                  mergeQueueGuard: json.encode(mergeQueueGuard.toJson()),
+                  logCrumb: 'test',
+                ),
+                throwsA(
+                  equals(
+                    'No PR found matching this check_run(1234, ${Config.kMergeQueueLockName})',
+                  ),
+                ),
+              );
+
+              when(
+                gitHubChecksService.findMatchingPullRequest(any, any, any),
+              ).thenAnswer((_) async => pullRequest);
+
+              await expectLater(
+                scheduler.proceedToCiTestingStage(
+                  checkRun: checkRun,
+                  slug: Config.flutterSlug,
+                  sha: 'abc123',
+                  mergeQueueGuard: 'not-valid-json',
+                  logCrumb: 'test',
+                ),
+                throwsA(isA<FormatException>()),
+              );
+
+              verifyNever(
+                mockGithubService.createComment(
+                  any,
+                  issueNumber: anyNamed('issueNumber'),
+                  body: anyNamed('body'),
+                ),
+              );
+            },
+          );
+
           // end of group
         });
       });
@@ -1948,6 +2174,72 @@ targets:
       );
 
       test(
+        'creates Merge Queue Guard and Presubmit without Dashboard Checks when omitDashboardChecks is enabled',
+        () async {
+          getFilesChanged.cannedFiles = ['README.md'];
+          config.dynamicConfig = DynamicConfig(
+            omitDashboardChecks: OmitDashboardChecks(useForAll: true),
+          );
+
+          when(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).thenAnswer((Invocation invocation) async {
+            return generateCheckRun(
+              invocation.positionalArguments[2].hashCode,
+              name: invocation.positionalArguments[3] as String,
+            );
+          });
+
+          final pr = generatePullRequest(branch: 'main', repo: 'packages');
+          await scheduler.triggerPresubmitTargets(pullRequest: pr);
+
+          final guards = await firestore.query(PresubmitGuard.collectionId, {});
+          expect(guards, isNotEmpty);
+          final guard = PresubmitGuard.fromDocument(guards.first);
+          expect(guard.checkRun.name, Config.kMergeQueueLockName);
+          expect(guard.hasLegacyCheckRunGuard, isFalse);
+          expect(guard.checkRunGuard, isNull);
+          expect(guard.jobs['Linux A'], TaskStatus.waitingForBackfill);
+
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              Config.kPresubmitCheckName,
+              output: const CheckRunOutput(
+                title: Config.kPresubmitCheckName,
+                summary: GithubChecksService.kPresubmitCheckDescription,
+              ),
+              status: CheckRunStatus.inProgress,
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).called(1);
+          verifyNever(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              Config.kDashboardCheckName,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          );
+        },
+      );
+
+      test(
         'unlocks merge group for cocoon when unified check run flow is enabled',
         () async {
           getFilesChanged.cannedFiles = ['README.md'];
@@ -2016,47 +2308,228 @@ targets:
         },
       );
 
-      test('create Presubmit check-run when not in merge queue', () async {
-        when(
-          mockGithubChecksUtil.createCheckRun(
-            any,
-            any,
-            any,
-            any,
-            output: anyNamed('output'),
-            conclusion: anyNamed('conclusion'),
-            status: anyNamed('status'),
-            detailsUrl: anyNamed('detailsUrl'),
-          ),
-        ).thenAnswer((Invocation invocation) async {
-          return generateCheckRun(
-            invocation.positionalArguments[2].hashCode,
-            name: invocation.positionalArguments[3] as String,
+      test(
+        'unlocks Merge Queue Guard and Presubmit for cocoon when omitDashboardChecks is enabled',
+        () async {
+          getFilesChanged.cannedFiles = ['README.md'];
+          config.dynamicConfig = DynamicConfig(
+            omitDashboardChecks: OmitDashboardChecks(useForAll: true),
           );
-        });
 
-        final lockResult = await scheduler.lockMergeGroupChecks(
-          Config.flutterSlug,
-          'sha123',
-          isMergeQueue: false,
-        );
+          when(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).thenAnswer((Invocation invocation) async {
+            return generateCheckRun(
+              invocation.positionalArguments[2].hashCode,
+              name: invocation.positionalArguments[3] as String,
+            );
+          });
 
-        expect(lockResult.dashboardChecks.name, Config.kDashboardCheckName);
-        expect(lockResult.presubmit?.name, Config.kPresubmitCheckName);
+          final pr = generatePullRequest(branch: 'main', repo: 'cocoon');
+          await scheduler.triggerPresubmitTargets(pullRequest: pr);
 
-        verify(
-          mockGithubChecksUtil.createCheckRun(
-            any,
-            any,
-            any,
-            Config.kPresubmitCheckName,
-            output: anyNamed('output'),
-            conclusion: anyNamed('conclusion'),
-            status: CheckRunStatus.inProgress,
-            detailsUrl: anyNamed('detailsUrl'),
-          ),
-        ).called(1);
-      });
+          verify(
+            mockGithubChecksUtil.updateCheckRun(
+              any,
+              any,
+              argThat(
+                isA<CheckRun>().having(
+                  (c) => c.name,
+                  'name',
+                  Config.kMergeQueueLockName,
+                ),
+              ),
+              status: CheckRunStatus.completed,
+              conclusion: CheckRunConclusion.success,
+              output: anyNamed('output'),
+              actions: anyNamed('actions'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).called(1);
+          verify(
+            mockGithubChecksUtil.updateCheckRun(
+              any,
+              any,
+              argThat(
+                isA<CheckRun>().having(
+                  (c) => c.name,
+                  'name',
+                  Config.kPresubmitCheckName,
+                ),
+              ),
+              status: CheckRunStatus.completed,
+              conclusion: CheckRunConclusion.success,
+              output: anyNamed('output'),
+              actions: anyNamed('actions'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).called(1);
+          verifyNever(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              Config.kDashboardCheckName,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          );
+        },
+      );
+
+      test(
+        'creates Merge Queue Guard and Presubmit without Dashboard Checks when not in merge queue and omitDashboardChecks is true',
+        () async {
+          when(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).thenAnswer((Invocation invocation) async {
+            return generateCheckRun(
+              invocation.positionalArguments[2].hashCode,
+              name: invocation.positionalArguments[3] as String,
+            );
+          });
+
+          final lockResult = await scheduler.lockMergeGroupChecks(
+            Config.flutterSlug,
+            'sha123',
+            detailsUrl: 'https://example.com/presubmit',
+            isMergeQueue: false,
+            omitDashboardChecks: true,
+          );
+
+          expect(lockResult.mergeQueueGuard.name, Config.kMergeQueueLockName);
+          expect(lockResult.dashboardChecks, isNull);
+          expect(lockResult.presubmit?.name, Config.kPresubmitCheckName);
+
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              Config.kMergeQueueLockName,
+              output: anyNamed('output'),
+              detailsUrl: 'https://example.com/presubmit',
+            ),
+          ).called(1);
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              Config.kPresubmitCheckName,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: CheckRunStatus.inProgress,
+              detailsUrl: 'https://example.com/presubmit',
+            ),
+          ).called(1);
+          verifyNever(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              Config.kDashboardCheckName,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          );
+        },
+      );
+
+      test(
+        'creates Merge Queue Guard, Dashboard Checks, and Presubmit when not in merge queue and omitDashboardChecks is false',
+        () async {
+          when(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).thenAnswer((Invocation invocation) async {
+            return generateCheckRun(
+              invocation.positionalArguments[2].hashCode,
+              name: invocation.positionalArguments[3] as String,
+            );
+          });
+
+          final lockResult = await scheduler.lockMergeGroupChecks(
+            Config.flutterSlug,
+            'sha123',
+            detailsUrl: 'https://example.com/presubmit',
+            isMergeQueue: false,
+            omitDashboardChecks: false,
+          );
+
+          expect(lockResult.mergeQueueGuard.name, Config.kMergeQueueLockName);
+          expect(lockResult.dashboardChecks?.name, Config.kDashboardCheckName);
+          expect(lockResult.presubmit?.name, Config.kPresubmitCheckName);
+
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              Config.kMergeQueueLockName,
+              output: anyNamed('output'),
+              detailsUrl: null,
+            ),
+          ).called(1);
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              Config.kDashboardCheckName,
+              output: const CheckRunOutput(
+                title: Config.kDashboardCheckName,
+                summary: GithubChecksService.kDashboardChecksDescription,
+              ),
+              detailsUrl: 'https://example.com/presubmit',
+            ),
+          ).called(1);
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              Config.kPresubmitCheckName,
+              output: const CheckRunOutput(
+                title: Config.kPresubmitCheckName,
+                summary: GithubChecksService.kPresubmitCheckDescription,
+              ),
+              status: CheckRunStatus.inProgress,
+              detailsUrl: 'https://example.com/presubmit',
+            ),
+          ).called(1);
+        },
+      );
 
       test(
         'includes presubmit targets enabled only on release candidate branches',
@@ -2550,7 +3023,7 @@ targets:
     });
 
     group('merge groups', () {
-      test('close Dashboard Checks immediately for merge groups', () async {
+      test('only creates Merge Queue Guard for merge groups', () async {
         when(
           mockGithubChecksUtil.createCheckRun(
             any,
@@ -2572,25 +3045,84 @@ targets:
           Config.flutterSlug,
           'sha123',
           isMergeQueue: true,
+          omitDashboardChecks: true,
         );
 
-        expect(lockResult.dashboardChecks.name, Config.kDashboardCheckName);
+        expect(lockResult.mergeQueueGuard.name, Config.kMergeQueueLockName);
+        expect(lockResult.dashboardChecks, isNull);
         expect(lockResult.presubmit, isNull);
-        expect(lockResult.mergeQueueGuard?.name, Config.kMergeQueueLockName);
 
         verify(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            Config.kMergeQueueLockName,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: null,
+          ),
+        ).called(1);
+
+        verifyNever(
           mockGithubChecksUtil.updateCheckRun(
             any,
             any,
             any,
-            status: CheckRunStatus.completed,
-            conclusion: CheckRunConclusion.success,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
             output: anyNamed('output'),
             actions: anyNamed('actions'),
             detailsUrl: anyNamed('detailsUrl'),
           ),
         );
       });
+
+      test(
+        'close Dashboard Checks immediately for merge groups when omitDashboardChecks is false',
+        () async {
+          when(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).thenAnswer((Invocation invocation) async {
+            return generateCheckRun(
+              invocation.positionalArguments[2].hashCode,
+              name: invocation.positionalArguments[3] as String,
+            );
+          });
+
+          final lockResult = await scheduler.lockMergeGroupChecks(
+            Config.flutterSlug,
+            'sha123',
+            isMergeQueue: true,
+            omitDashboardChecks: false,
+          );
+
+          expect(lockResult.dashboardChecks?.name, Config.kDashboardCheckName);
+          expect(lockResult.mergeQueueGuard.name, Config.kMergeQueueLockName);
+          expect(lockResult.presubmit, isNull);
+
+          verify(
+            mockGithubChecksUtil.updateCheckRun(
+              any,
+              any,
+              any,
+              status: CheckRunStatus.completed,
+              conclusion: CheckRunConclusion.success,
+              output: anyNamed('output'),
+              actions: anyNamed('actions'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).called(1);
+        },
+      );
       test('schedule some work on prod', () async {
         ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionDualCiYaml);
         final luci = MockLuciBuildService();
@@ -3294,6 +3826,126 @@ targets:
           expect(userData.guardCheckRunId, isNull);
         }
       });
+
+      test(
+        'creates separate check runs without Dashboard Checks when omitDashboardChecks is enabled',
+        () async {
+          ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionDualCiYaml);
+          final pubsub = FakePubSub();
+          final buildBucketClient = FakeBuildBucketClient(
+            listBuildersResponse: Future.value(
+              bbv2.ListBuildersResponse(
+                builders: [
+                  bbv2.BuilderItem(
+                    id: bbv2.BuilderID(
+                      bucket: 'prod',
+                      project: 'flutter',
+                      builder: 'Linux engine_build',
+                    ),
+                  ),
+                  bbv2.BuilderItem(
+                    id: bbv2.BuilderID(
+                      bucket: 'prod',
+                      project: 'flutter',
+                      builder: 'Mac engine_build',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+
+          final checkRuns = <CheckRun>[];
+          when(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).thenAnswer((inv) async {
+            final slug = inv.positionalArguments[1] as RepositorySlug;
+            final sha = inv.positionalArguments[2] as String;
+            final name = inv.positionalArguments[3] as String?;
+            checkRuns.add(
+              createGithubCheckRun(
+                id: checkRuns.length + 1,
+                owner: slug.owner,
+                repo: slug.name,
+                sha: sha,
+                name: name,
+              ),
+            );
+            return checkRuns.last;
+          });
+
+          final testConfig = FakeConfig(
+            githubService: MockGithubService(),
+            githubClient: MockGitHub(),
+            postsubmitSupportedReposValue: {Config.flutterSlug},
+            dynamicConfig: DynamicConfig(
+              omitDashboardChecks: OmitDashboardChecks(useForAll: true),
+            ),
+          );
+          final luci = FakeLuciBuildService(
+            config: testConfig,
+            firestore: firestore,
+            buildBucketClient: buildBucketClient,
+            githubChecksUtil: mockGithubChecksUtil,
+            pubsub: pubsub,
+          );
+
+          scheduler = Scheduler(
+            githubService: testConfig.githubService ?? FakeGithubService(),
+            cache: cache,
+            config: testConfig,
+            githubChecksService: GithubChecksService(
+              testConfig,
+              githubChecksUtil: mockGithubChecksUtil,
+            ),
+            getFilesChanged: getFilesChanged,
+            ciYamlFetcher: ciYamlFetcher,
+            luciBuildService: luci,
+            contentAwareHash: fakeContentAwareHash,
+            firestore: firestore,
+            bigQuery: bigQuery,
+          );
+
+          final mergeGroupEvent = cocoon_checks.MergeGroupEvent.fromJson(
+            json.decode(
+                  generateMergeGroupEventString(
+                    repository: 'flutter/flutter',
+                    action: 'checks_requested',
+                    message: 'Implement an amazing feature',
+                  ),
+                )
+                as Map<String, Object?>,
+          );
+
+          await scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: mergeGroupEvent,
+          );
+
+          expect(checkRuns.map((c) => c.name), [
+            Config.kMergeQueueLockName,
+            'Linux engine_build',
+            'Mac engine_build',
+          ]);
+          verifyNever(
+            mockGithubChecksUtil.updateCheckRun(
+              any,
+              Config.flutterSlug,
+              any,
+              status: anyNamed('status'),
+              conclusion: anyNamed('conclusion'),
+              output: anyNamed('output'),
+            ),
+          );
+        },
+      );
 
       test('stores state in ciStaging', () async {
         ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionDualCiYaml);
