@@ -88,26 +88,6 @@
       "minLength": 1,
       "description": "Gemini model name used for log analysis."
     },
-    "resetFailedCheckRun": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Controls whether failed check runs can be reset to in progress.",
-      "properties": {
-        "useForAll": {
-          "type": "boolean",
-          "description": "Whether all users can reset failed check runs."
-        },
-        "useForUsers": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "description": "GitHub logins allowed to reset failed check runs when useForAll is false."
-        }
-      }
-    },
     "orderedPresubmit": {
       "type": "object",
       "additionalProperties": false,
