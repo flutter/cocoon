@@ -159,13 +159,11 @@ void main() {
           reason:
               'omitDashboardChecks.useForUsers must not contain duplicate entries',
         );
-        for (final user in parsed.omitDashboardChecks.useForUsers) {
-          expect(
-            user,
-            isNotEmpty,
-            reason: 'omitDashboardChecks.useForUsers entries must be non-empty',
-          );
-        }
+        expect(
+          parsed.omitDashboardChecks.useForUsers,
+          everyElement(isNotEmpty),
+          reason: 'omitDashboardChecks.useForUsers entries must be non-empty',
+        );
 
         // Every repo referenced in ciEnabledRepos or wantLgtm.enabledRepos must
         // have a valid positive GitHub App installation ID.
