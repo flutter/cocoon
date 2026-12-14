@@ -102,51 +102,6 @@ targets:
         ["shard"]
 ''';
 
-const String ciYamlContentAlreadyFlaky = '''
-# Describes the targets run in continuous integration environment.
-#
-# Flutter infra uses this file to generate a checklist of tasks to be performed
-# for every commit.
-#
-# More information at:
-#  * https://github.com/flutter/cocoon/blob/master/scheduler/README.md
-enabled_branches:
-  - master
-
-targets:
-  - name: Mac_android android_semantics_integration_test
-    builder: Mac_android android_semantics_integration_test
-    bringup: true
-    presubmit: false
-    scheduler: luci
-    properties:
-      tags: >
-        ["devicelab"]
-      task_name: android_semantics_integration_test
-  - name: Mac_android ignore_myflakiness
-    bringup: true
-    builder: Mac_android ignore_myflakiness
-    presubmit: false
-    scheduler: luci
-    properties:
-      ignore_flakiness: "true"
-      tags: >
-        ["devicelab"]
-  - name: Linux analyze
-    builder: Linux analyze
-    scheduler: luci
-    properties:
-      tags: >
-        ["framework","hostonly"]
-  - name: Windows framework_tests_misc
-    builder: Windows framework_tests_misc
-    presubmit: false
-    scheduler: luci
-    properties:
-      tags: >
-        ["shard"]
-''';
-
 const String testOwnersContent = '''
 
 # Below is a list of Flutter team members' GitHub handles who are
@@ -176,16 +131,8 @@ const String testOwnersContent = '''
 /dev/devicelab/bin/tasks/android_semantics_integration_test.dart @HansMuller @flutter/framework
 ''';
 
-const String jobNotCompleteResponse = '''
-{
-  "jobComplete" : false
-}
-''';
-
 const String expectedSemanticsIntegrationTestNewIssueURL =
     'https://github.com/flutter/flutter/issues/123';
-const String expectedSemanticsIntegrationTestTreeSha = 'abcdefg';
-const int expectedSemanticsIntegrationTestPRNumber = 123;
 
 final List<BuilderStatistic> semanticsIntegrationTestResponse =
     <BuilderStatistic>[
@@ -244,71 +191,6 @@ const List<String> expectedSemanticsIntegrationTestResponseLabels = <String>[
   'P0',
   'team-framework',
 ];
-const String expectedSemanticsIntegrationTestCiYamlContent =
-    '''
-# Describes the targets run in continuous integration environment.
-#
-# Flutter infra uses this file to generate a checklist of tasks to be performed
-# for every commit.
-#
-# More information at:
-#  * https://github.com/flutter/cocoon/blob/master/scheduler/README.md
-enabled_branches:
-  - master
-
-targets:
-  - name: Mac_android android_semantics_integration_test
-    bringup: true # Flaky $expectedSemanticsIntegrationTestNewIssueURL
-    builder: Mac_android android_semantics_integration_test
-    presubmit: false
-    scheduler: luci
-    properties:
-      tags: >
-        ["devicelab"]
-      task_name: android_semantics_integration_test
-  - name: Mac_android ignore_myflakiness
-    bringup: true
-    builder: Mac_android ignore_myflakiness
-    presubmit: false
-    scheduler: luci
-    properties:
-      ignore_flakiness: "true"
-      tags: >
-        ["devicelab"]
-      task_name: ignore_myflakiness
-  - name: Mac_android higher_myflakiness
-    builder: Mac_android higher_myflakiness
-    scheduler: luci
-    properties:
-      flakiness_threshold: "0.10"
-      tags: >
-        ["devicelab"]
-      task_name: higher_myflakiness
-  - name: Linux analyze
-    builder: Linux analyze
-    scheduler: luci
-    properties:
-      tags: >
-        ["framework","hostonly"]
-  - name: Windows framework_tests_misc
-    builder: Windows framework_tests_misc
-    presubmit: false
-    scheduler: luci
-    properties:
-      tags: >
-        ["shard"]
-''';
-const String expectedSemanticsIntegrationTestPullRequestTitle =
-    'Marks Mac_android android_semantics_integration_test to be flaky';
-const String expectedSemanticsIntegrationTestPullRequestBody =
-    '''
-<!-- meta-tags: To be used by the automation script only, DO NOT MODIFY.
-{
-  "name": "Mac_android android_semantics_integration_test"
-}
--->
-Issue link: $expectedSemanticsIntegrationTestNewIssueURL
-''';
 
 final List<BuilderStatistic> limitedNumberOfBuildsResponse = <BuilderStatistic>[
   BuilderStatistic(
@@ -368,19 +250,6 @@ const List<String> expectedAnalyzeTestResponseLabels = <String>[
 final List<BuilderStatistic> frameworkTestResponse = <BuilderStatistic>[
   BuilderStatistic(
     name: 'Windows framework_tests_misc',
-    flakyRate: 0.03,
-    flakyBuilds: <String>['103', '102', '101'],
-    succeededBuilds: <String>['203', '202', '201'],
-    recentCommit: 'abc',
-    flakyBuildOfRecentCommit: '103',
-    flakyNumber: 3,
-    totalNumber: 6,
-  ),
-];
-
-final List<BuilderStatistic> unknownTestResponse = <BuilderStatistic>[
-  BuilderStatistic(
-    name: 'Windows some_unknown_test',
     flakyRate: 0.03,
     flakyBuilds: <String>['103', '102', '101'],
     succeededBuilds: <String>['203', '202', '201'],

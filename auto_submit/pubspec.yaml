@@ -5,7 +5,7 @@ name: auto_submit
 description: GitHub application for managing pull request submission
 version: 0.0.1
 publish_to: none
-homepage: https://github.com/flutter/cocoon/blob/main/autosubmit
+homepage: https://github.com/flutter/cocoon/tree/main/auto_submit
 
 resolution: workspace
 
@@ -46,6 +46,3 @@ dev_dependencies:
   json_serializable: ^6.9.4
   mockito: ^5.4.6
   test: ^1.26.3
-
-builders:
-  json_serializable: ^3.3.0

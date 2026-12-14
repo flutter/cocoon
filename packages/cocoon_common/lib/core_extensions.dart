@@ -24,7 +24,7 @@ const Converter<List<int>, Object?> jsonUtf8Decoder = JsonUtf8Decoder();
 /// A special decoder that decodes UTF-8 bytes into JSON values.
 ///
 /// Backend implementations in the Dart SDK typically optimize this fused
-/// decoder compared to the default [dart.JsonDecoder] which operates on
+/// decoder compared to the default [JsonDecoder] which operates on
 /// UTF-16 strings.
 ///
 /// See <https://github.com/dart-lang/sdk/issues/55996> for more information.
@@ -37,7 +37,7 @@ final class JsonUtf8Decoder extends Converter<List<int>, Object?> {
   /// A special decoder that decodes UTF-8 bytes into JSON values.
   ///
   /// Backend implementations in the Dart SDK typically optimize this fused
-  /// decoder compared to the default [dart.JsonDecoder] which operates on
+  /// decoder compared to the default [JsonDecoder] which operates on
   /// UTF-16 strings.
   ///
   /// See <https://github.com/dart-lang/sdk/issues/55996> for more information.

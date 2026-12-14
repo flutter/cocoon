@@ -71,7 +71,7 @@ final class BuildStatusSnapshot extends AppDocument<BuildStatusSnapshot> {
     );
   }
 
-  /// Create [BuildStatusSnapshot] from a GithubBuildStatus Document.
+  /// Create [BuildStatusSnapshot] from a BuildStatusSnapshot Document.
   BuildStatusSnapshot.fromDocument(super.document);
 
   static const _fieldCreateTimestamp = 'createTimestamp';

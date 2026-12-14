@@ -5,8 +5,6 @@
 import 'package:cocoon_common/cocoon_common.dart';
 import 'package:matcher/matcher.dart';
 
-import 'severity_matchers.dart';
-
 /// Returns a matcher that asserts against the state of a [BufferedLogger].
 ///
 /// Will typically be used in conjunction with matchers that operate on an
@@ -16,7 +14,7 @@ import 'severity_matchers.dart';
 /// ```dart
 /// // Has a single log message with a specific message:
 /// bufferedLoggerOf(equals([
-///   logThat(equals('A big bad thing happened!'))
+///   logThat(message: equals('A big bad thing happened!'))
 /// ]))
 /// ```
 ///
@@ -25,7 +23,7 @@ import 'severity_matchers.dart';
 /// ```dart
 /// // Has at least one log message containing the phrase 'DATABASE'
 /// bufferedLoggerOf(contains(
-///   logThat(contains('DATABASE'))
+///   logThat(message: contains('DATABASE'))
 /// ))
 /// ```
 Matcher bufferedLoggerOf(Matcher that) => _BufferedLoggerOf(that);
@@ -49,10 +47,28 @@ final class _BufferedLoggerOf extends Matcher {
 }
 
 /// A matcher asserting that no warnings (or higher) are in a [BufferedLogger].
-final hasNoWarningsOrHigher = bufferedLoggerOf(contains(isNot(atLeastWarning)));
+final hasNoWarningsOrHigher = bufferedLoggerOf(
+  isNot(
+    contains(
+      logThat(
+        message: anything,
+        severity: greaterThanOrEqualTo(Severity.warning),
+      ),
+    ),
+  ),
+);
 
 /// A matcher asserting that no errors (or higher) are in a [BufferedLogger].
-final hasNoErrorsOrHigher = bufferedLoggerOf(contains(isNot(atLeastError)));
+final hasNoErrorsOrHigher = bufferedLoggerOf(
+  isNot(
+    contains(
+      logThat(
+        message: anything,
+        severity: greaterThanOrEqualTo(Severity.error),
+      ),
+    ),
+  ),
+);
 
 /// Returns a matcher that matches a recorded [LogRecord].
 ///

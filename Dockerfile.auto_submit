@@ -11,7 +11,7 @@ ENTRYPOINT []
 WORKDIR /app
 COPY pubspec.yaml .
 
-# Packages are PATH dependencies of app_dart, and need to be copied/accessible.
+# Packages are PATH dependencies of auto_submit, and need to be copied/accessible.
 WORKDIR /app/packages
 COPY packages .
 

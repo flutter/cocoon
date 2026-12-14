@@ -161,31 +161,6 @@ void main() {
         {
           'Commit': {
             'FlutterRepositoryPath': 'flutter/flutter',
-            'CreateTimestamp': 1,
-            'Sha': '1',
-            'Message': 'test message',
-            'Author': {'Login': 'author', 'avatar_url': 'avatar'},
-            'Branch': 'master',
-          },
-          'Tasks': [
-            {
-              'CreateTimestamp': 0,
-              'StartTimestamp': 0,
-              'EndTimestamp': 0,
-              'Attempts': 1,
-              'IsBringup': false,
-              'IsFlaky': false,
-              'Status': 'New',
-              'BuildNumberList': <Object?>[],
-              'BuilderName': 'task1',
-              'LastAttemptFailed': false,
-              'CurrentBuildNumber': null,
-            },
-          ],
-        },
-        {
-          'Commit': {
-            'FlutterRepositoryPath': 'flutter/flutter',
             'CreateTimestamp': 2,
             'Sha': '2',
             'Message': 'test message',
@@ -221,12 +196,37 @@ void main() {
             },
           ],
         },
+        {
+          'Commit': {
+            'FlutterRepositoryPath': 'flutter/flutter',
+            'CreateTimestamp': 1,
+            'Sha': '1',
+            'Message': 'test message',
+            'Author': {'Login': 'author', 'avatar_url': 'avatar'},
+            'Branch': 'master',
+          },
+          'Tasks': [
+            {
+              'CreateTimestamp': 0,
+              'StartTimestamp': 0,
+              'EndTimestamp': 0,
+              'Attempts': 1,
+              'IsBringup': false,
+              'IsFlaky': false,
+              'Status': 'New',
+              'BuildNumberList': <Object?>[],
+              'BuilderName': 'task1',
+              'LastAttemptFailed': false,
+              'CurrentBuildNumber': null,
+            },
+          ],
+        },
       ]),
     );
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/171186.
-  test('reports statuses with input branch', () async {
+  test('single failed attempt is not reported as flaky', () async {
     buildStatusService = FakeBuildStatusService(
       commitTasksStatuses: [
         CommitTasksStatus(generateFirestoreCommit(1, sha: commit1.sha), [

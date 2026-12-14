@@ -72,12 +72,12 @@ Future<void> zip({
   ], workingDirectory: inputDir.absolute.path);
 }
 
-/// Check mime-type of file at [filePath] to determine if it is a directory.
+/// Check mime-type of file at [filePath] to determine its [FileType].
 FileType getFileType(String filePath, ProcessManager processManager) {
   final result = processManager.runSync(<String>[
     'file',
     '--mime-type',
-    '-b', // is binary
+    '-b', // brief: do not prepend the filename to the output
     filePath,
   ]);
   final output = result.stdout as String;

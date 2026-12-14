@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:cocoon_common/core_extensions.dart';
 import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_common_test/cocoon_common_test.dart';
 import 'package:cocoon_integration_test/testing.dart';
@@ -10,6 +11,7 @@ import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
 import 'package:cocoon_service/src/model/firestore/task.dart' as fs;
 import 'package:cocoon_service/src/request_handling/exceptions.dart';
+import 'package:cocoon_service/src/service/luci_build_service/build_tags.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
@@ -62,7 +64,7 @@ void main() {
     ).thenAnswer((_) async => true);
   });
 
-  test('Schedule new task', () async {
+  test('Re-schedule passes the target, task and triggering user', () async {
     final fsCommit = generateFirestoreCommit(1);
     final fsTask = generateFirestoreTask(
       1,
@@ -82,45 +84,21 @@ void main() {
 
     expect(await tester.post(handler), Response.emptyOk);
 
-    expect(
-      firestore,
-      existsInStorage(
-        fs.Task.metadata,
-        contains(
+    verify(
+      mockLuciBuildService.rerunBuilder(
+        commit: argThat(equals(fsCommit.toRef()), named: 'commit'),
+        target: argThat(isTarget.hasName('Linux A'), named: 'target'),
+        tags: argThat(
+          equals([TriggerdByBuildTag(email: tester.context.email)]),
+          named: 'tags',
+        ),
+        task: argThat(
           isTask
               .hasCommitSha(fsCommit.sha)
               .hasTaskName(fsTask.taskName)
               .hasCurrentAttempt(fsTask.currentAttempt),
+          named: 'task',
         ),
-      ),
-    );
-  });
-
-  test('Re-schedule passing all the parameters', () async {
-    final fsCommit = generateFirestoreCommit(1);
-    final fsTask = generateFirestoreTask(
-      1,
-      status: TaskStatus.failed,
-      name: 'Linux A',
-      commitSha: fsCommit.sha,
-    );
-    firestore.putDocument(fsCommit);
-    firestore.putDocument(fsTask);
-
-    tester.requestData = {
-      'branch': fsCommit.branch,
-      'repo': fsCommit.slug.name,
-      'commit': fsCommit.sha,
-      'task': fsTask.taskName,
-    };
-
-    expect(await tester.post(handler), Response.emptyOk);
-    verify(
-      mockLuciBuildService.rerunBuilder(
-        commit: anyNamed('commit'),
-        target: anyNamed('target'),
-        tags: anyNamed('tags'),
-        task: anyNamed('task'),
       ),
     ).called(1);
   });
@@ -218,6 +196,40 @@ void main() {
     );
   });
 
+  test('Rerun all responds with the names of the tasks it reset', () async {
+    final fsCommit = generateFirestoreCommit(1);
+    firestore.putDocument(fsCommit);
+    firestore.putDocument(
+      generateFirestoreTask(
+        2,
+        name: 'Linux A',
+        commitSha: fsCommit.sha,
+        status: TaskStatus.failed,
+      ),
+    );
+    firestore.putDocument(
+      generateFirestoreTask(
+        3,
+        name: 'Mac A',
+        commitSha: fsCommit.sha,
+        status: TaskStatus.succeeded,
+      ),
+    );
+
+    tester.requestData = {
+      'branch': fsCommit.branch,
+      'repo': fsCommit.slug.name,
+      'commit': fsCommit.sha,
+      'task': 'all',
+    };
+
+    final response = await tester.post(handler);
+    await expectLater(
+      response.body.collectBytes(),
+      completion(decodedAsJson(['Linux A'])),
+    );
+  });
+
   test('Rerun all runs nothing when everything is passed', () async {
     final fsCommit = generateFirestoreCommit(1);
     firestore.putDocument(fsCommit);
@@ -245,6 +257,16 @@ void main() {
         tags: anyNamed('tags'),
         task: anyNamed('task'),
       ),
+    );
+
+    expect(
+      firestore,
+      existsInStorage(fs.Task.metadata, [
+        isTask
+            .hasTaskName('Windows A')
+            .hasStatus(TaskStatus.succeeded)
+            .hasCurrentAttempt(1),
+      ]),
     );
   });
 
@@ -275,6 +297,16 @@ void main() {
         tags: anyNamed('tags'),
         task: anyNamed('task'),
       ),
+    );
+
+    expect(
+      firestore,
+      existsInStorage(fs.Task.metadata, [
+        isTask
+            .hasTaskName('Windows A')
+            .hasStatus(TaskStatus.skipped)
+            .hasCurrentAttempt(1),
+      ]),
     );
   });
 
@@ -320,64 +352,6 @@ void main() {
             .hasStatus(TaskStatus.waitingForBackfill)
             .hasCurrentAttempt(2),
       ]),
-    );
-  });
-
-  test('Rerun all cancels in-progress tasks', () async {
-    final fsCommit = generateFirestoreCommit(1);
-    firestore.putDocument(fsCommit);
-    firestore.putDocument(
-      generateFirestoreTask(
-        2,
-        name: 'Windows A',
-        commitSha: fsCommit.sha,
-        status: TaskStatus.inProgress,
-      ),
-    );
-
-    tester.requestData = {
-      'branch': fsCommit.branch,
-      'repo': fsCommit.slug.name,
-      'commit': fsCommit.sha,
-      'task': 'all',
-      'include': TaskStatus.inProgress,
-    };
-    await tester.post(handler);
-
-    verifyNever(
-      mockLuciBuildService.rerunBuilder(
-        commit: anyNamed('commit'),
-        target: anyNamed('target'),
-        tags: anyNamed('tags'),
-        task: anyNamed('task'),
-      ),
-    );
-
-    expect(
-      firestore,
-      existsInStorage(
-        fs.Task.metadata,
-        unorderedEquals([
-          isTask
-              .hasTaskName('Windows A')
-              .hasStatus(TaskStatus.cancelled)
-              .hasCurrentAttempt(1),
-          isTask
-              .hasTaskName('Windows A')
-              .hasStatus(TaskStatus.waitingForBackfill)
-              .hasCurrentAttempt(2),
-        ]),
-      ),
-    );
-
-    verify(
-      mockLuciBuildService.cancelBuildsBySha(
-        sha: argThat(equals(fsCommit.sha), named: 'sha'),
-        reason: argThat(
-          contains('cancelled build to schedule a fresh '),
-          named: 'reason',
-        ),
-      ),
     );
   });
 
@@ -724,7 +698,13 @@ void main() {
         return true;
       });
 
-      await tester.post(handler);
+      expect(await tester.post(handler), Response.emptyOk);
+      verify(
+        mockLuciBuildService.rerunDartInternalReleaseBuilder(
+          commit: anyNamed('commit'),
+          task: anyNamed('task'),
+        ),
+      ).called(1);
     });
   });
 

@@ -43,14 +43,18 @@ abstract interface class CloudKmsService {
   static bool isValidCryptoKeyVersionName(String name) =>
       _cryptoKeyVersionNamePattern.hasMatch(name);
 
-  /// Selects the latest CryptoKeyVersion from [versionNames] by comparing the
-  /// trailing numeric version ID (for example, `.../cryptoKeyVersions/10` is
-  /// newer than `.../cryptoKeyVersions/2`).
+  /// Selects the oldest CryptoKeyVersion from [versionNames] by comparing the
+  /// trailing numeric version ID (for example, `.../cryptoKeyVersions/2` is
+  /// older than `.../cryptoKeyVersions/10`).
+  ///
+  /// Used for zero-downtime key rotation (RFC 610.0002 § 9.3): newly created
+  /// versions are pre-published on `/api/v1/jwks` while callbacks continue
+  /// signing with the oldest enabled version until it is disabled.
   ///
   /// Throws a [StateError] if [versionNames] is empty, or a [FormatException]
   /// if any entry is not a valid CryptoKeyVersion name with a positive integer
   /// version ID.
-  static String selectLatestKeyVersionName(List<String> versionNames) {
+  static String selectOldestKeyVersionName(List<String> versionNames) {
     if (versionNames.isEmpty) {
       throw StateError('No enabled Cloud KMS key versions available.');
     }
@@ -71,7 +75,7 @@ abstract interface class CloudKmsService {
           '(expected positive integer).',
         );
       }
-      if (bestVersion == null || versionNumber > bestVersion) {
+      if (bestVersion == null || versionNumber < bestVersion) {
         bestVersion = versionNumber;
         bestName = name;
       }

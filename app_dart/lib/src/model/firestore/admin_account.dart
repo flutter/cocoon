@@ -8,7 +8,8 @@ import 'package:path/path.dart' as p;
 import '../../service/firestore.dart';
 import 'base.dart';
 
-/// Describes an authenticated account.
+/// An entry in the `admin_accounts` collection, the allow-list checked by
+/// `DashboardFirebaseAdminAuthentication`.
 final class AdminAccount extends AppDocument<AdminAccount> {
   /// Description of the document in Firestore.
   static final metadata = AppDocumentMetadata(

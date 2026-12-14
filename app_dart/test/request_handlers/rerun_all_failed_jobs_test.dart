@@ -265,6 +265,162 @@ void main() {
     );
     expect(unchanged.jobs['Linux A'], TaskStatus.failed);
   });
+
+  test(
+    'Re-run all failed jobs uses Merge Queue Guard when guard has no check_run_guard',
+    () async {
+      final checkRun = generateCheckRun(1, name: Config.kMergeQueueLockName);
+      final guard = generatePresubmitGuard(
+        checkRun: checkRun,
+        jobs: {'Linux A': TaskStatus.failed},
+      );
+      firestore.putDocument(guard);
+
+      final pullRequest = generatePullRequest(headSha: guard.commitSha);
+      scheduler.pullRequest = pullRequest;
+      await PrCheckRuns.initializeDocument(
+        firestoreService: firestore,
+        pullRequest: pullRequest,
+        checks: [
+          generateCheckRun(guard.checkRunId, name: Config.kMergeQueueLockName),
+        ],
+      );
+
+      firestore.putDocument(
+        PresubmitJob(
+          slug: Config.flutterSlug,
+          checkRunId: 1,
+          jobName: 'Linux A',
+          status: TaskStatus.failed,
+          attemptNumber: 1,
+          creationTime: 1,
+          buildNumber: 456,
+        ),
+      );
+
+      final targetA = generateTarget(1, name: 'Linux A');
+      scheduler.targets = [targetA];
+      scheduler.engineArtifacts = const EngineArtifacts.noFrameworkTests(
+        reason: '',
+      );
+
+      when(
+        mockLuciBuildService.reScheduleTryBuilds(
+          targets: anyNamed('targets'),
+          pullRequest: anyNamed('pullRequest'),
+          engineArtifacts: anyNamed('engineArtifacts'),
+          dashboardChecks: anyNamed('dashboardChecks'),
+          mergeQueueGuard: anyNamed('mergeQueueGuard'),
+          stage: anyNamed('stage'),
+        ),
+      ).thenAnswer((_) async => []);
+
+      tester.requestData = {
+        'owner': 'flutter',
+        'repo': 'flutter',
+        'pr': guard.prNum,
+      };
+
+      final response = await tester.post(handler);
+      expect(response.statusCode, 200);
+
+      verify(
+        mockLuciBuildService.reScheduleTryBuilds(
+          targets: argThat(containsPair(targetA, 2), named: 'targets'),
+          pullRequest: anyNamed('pullRequest'),
+          engineArtifacts: anyNamed('engineArtifacts'),
+          dashboardChecks: null,
+          mergeQueueGuard: argThat(
+            isA<CheckRun>().having((c) => c.id, 'id', checkRun.id),
+            named: 'mergeQueueGuard',
+          ),
+          stage: anyNamed('stage'),
+        ),
+      ).called(1);
+    },
+  );
+
+  test(
+    'Re-run all failed jobs uses legacy Dashboard Checks PrCheckRuns key when check_run_guard is present',
+    () async {
+      final checkRun = generateCheckRun(1, name: Config.kDashboardCheckName);
+      final guardCheckRun = generateCheckRun(
+        2,
+        name: Config.kMergeQueueLockName,
+      );
+      final guard = generatePresubmitGuard(
+        checkRun: checkRun,
+        checkRunGuard: guardCheckRun,
+        jobs: {'Linux A': TaskStatus.failed},
+      );
+      firestore.putDocument(guard);
+
+      final pullRequest = generatePullRequest(headSha: guard.commitSha);
+      scheduler.pullRequest = pullRequest;
+      await PrCheckRuns.initializeDocument(
+        firestoreService: firestore,
+        pullRequest: pullRequest,
+        checks: [
+          generateCheckRun(guard.checkRunId, name: Config.kDashboardCheckName),
+        ],
+      );
+
+      firestore.putDocument(
+        PresubmitJob(
+          slug: Config.flutterSlug,
+          checkRunId: 1,
+          jobName: 'Linux A',
+          status: TaskStatus.failed,
+          attemptNumber: 1,
+          creationTime: 1,
+          buildNumber: 456,
+        ),
+      );
+
+      final targetA = generateTarget(1, name: 'Linux A');
+      scheduler.targets = [targetA];
+      scheduler.engineArtifacts = const EngineArtifacts.noFrameworkTests(
+        reason: '',
+      );
+
+      when(
+        mockLuciBuildService.reScheduleTryBuilds(
+          targets: anyNamed('targets'),
+          pullRequest: anyNamed('pullRequest'),
+          engineArtifacts: anyNamed('engineArtifacts'),
+          dashboardChecks: anyNamed('dashboardChecks'),
+          mergeQueueGuard: anyNamed('mergeQueueGuard'),
+          stage: anyNamed('stage'),
+        ),
+      ).thenAnswer((_) async => []);
+
+      tester.requestData = {
+        'owner': 'flutter',
+        'repo': 'flutter',
+        'pr': guard.prNum,
+      };
+
+      final response = await tester.post(handler);
+      expect(response.statusCode, 200);
+
+      verify(
+        mockLuciBuildService.reScheduleTryBuilds(
+          targets: argThat(containsPair(targetA, 2), named: 'targets'),
+          pullRequest: anyNamed('pullRequest'),
+          engineArtifacts: anyNamed('engineArtifacts'),
+          dashboardChecks: argThat(
+            isA<CheckRun>().having((c) => c.id, 'id', checkRun.id),
+            named: 'dashboardChecks',
+          ),
+          mergeQueueGuard: argThat(
+            isA<CheckRun>().having((c) => c.id, 'id', guardCheckRun.id),
+            named: 'mergeQueueGuard',
+          ),
+          stage: anyNamed('stage'),
+        ),
+      ).called(1);
+    },
+  );
 }
 
 class TestScheduler extends FakeScheduler {

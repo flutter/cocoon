@@ -5,7 +5,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier, debugPrint;
 
-/// Service class for interacting with Google Sign In authentication for Cocoon backend.
+/// Service class for interacting with Firebase Authentication (Google and
+/// GitHub sign in) for Cocoon backend.
 ///
 /// Almost all operations with the plugin can throw an exception and should be caught
 /// to prevent this service from crashing.
@@ -127,8 +128,8 @@ class FirebaseAuthService extends ChangeNotifier {
       notifyListeners();
       await _auth.currentUser?.getIdToken(true);
     } on FirebaseAuthException catch (error) {
-      // If Github account's credential already exists in firebase, we going to
-      // link google account to github.
+      // If the Google account's credential already exists in Firebase, we are
+      // going to relink the GitHub account to that Google account.
       if (error.code == 'credential-already-in-use') {
         await _relinkGithubToGoogle();
         return;
@@ -151,7 +152,7 @@ class FirebaseAuthService extends ChangeNotifier {
     try {
       await _signOut();
       await _signInWithGithub();
-      await FirebaseAuth.instance.currentUser?.delete();
+      await _auth.currentUser?.delete();
     } catch (e) {
       debugPrint('delete user failed: $e');
       return;
@@ -169,7 +170,7 @@ class FirebaseAuthService extends ChangeNotifier {
     try {
       await _linkWithGithub();
     } catch (error) {
-      debugPrint('linkWithGoogle failed: $error');
+      debugPrint('linkWithGithub failed: $error');
     }
   }
 

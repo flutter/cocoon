@@ -14,8 +14,11 @@ import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/model/firestore/content_aware_hash_builds.dart';
 import 'package:cocoon_service/src/model/github/workflow_job.dart';
 import 'package:cocoon_service/src/service/content_aware_hash_service.dart';
+import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:googleapis/firestore/v1.dart' show FirestoreApi;
 import 'package:http/http.dart';
+import 'package:http/testing.dart';
 import 'package:mockito/mockito.dart';
 import 'package:retry/retry.dart';
 import 'package:test/test.dart';
@@ -159,6 +162,7 @@ void main() {
         contentHash: '1111111111111111111111111111111111111111',
         status: MergeQueueHashStatus.complete,
       ));
+      expect(firestoreService.rollbacks, hasLength(1));
     });
 
     test('stacks multiple builds in one doc', () async {
@@ -186,6 +190,54 @@ void main() {
               .hasWaitingShas(['b' * 40]),
         ]),
       );
+    });
+
+    test('reads the tracking document in the transaction it commits', () async {
+      when(github.request('GET', any)).thenAnswer(
+        (_) async => Response(goodAnnotation(contentHash: '1' * 40), 200),
+      );
+
+      // FakeFirestoreService ignores the transaction a document is read in, so
+      // inspect the requests sent to the Firestore API instead.
+      const transaction = 'transaction-1';
+      final requests = <String, Map<String, Object?>>{};
+      final client = MockClient((request) async {
+        final method = request.url.path.split(':').last;
+        requests[method] = json.decode(request.body) as Map<String, Object?>;
+        final body = switch (method) {
+          'beginTransaction' => {'transaction': transaction},
+          'batchGet' => [
+            {
+              'found': ContentAwareHashBuilds(
+                createdOn: DateTime.now(),
+                contentHash: '1' * 40,
+                commitSha: 'a' * 40,
+                buildStatus: BuildStatus.inProgress,
+                waitingShas: [],
+              ),
+            },
+          ],
+          _ => const <String, Object?>{},
+        };
+        return Response(
+          json.encode(body),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      cahs = ContentAwareHashService(
+        config: config,
+        firestore: FirestoreService.forTesting(FirestoreApi(client)),
+      );
+
+      final job = workflowJobTemplate(headSha: 'b' * 40).toWorkflowJob();
+      final result = await cahs.processWorkflowJob(job);
+      expect(result, (
+        contentHash: '1' * 40,
+        status: MergeQueueHashStatus.wait,
+      ));
+      expect(requests['batchGet'], containsPair('transaction', transaction));
+      expect(requests['commit'], containsPair('transaction', transaction));
     });
 
     test(

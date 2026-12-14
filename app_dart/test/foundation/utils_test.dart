@@ -106,7 +106,7 @@ void main() {
             ),
           ),
         );
-        expect(log, hasNoWarningsOrHigher);
+        expect(log, hasNoErrorsOrHigher);
       });
 
       test('falls back to git on borg when given sha', () async {

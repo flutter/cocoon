@@ -122,7 +122,7 @@ interface class BuildStatusService {
 
   /// Retrieves the comprehensive status of every task that runs per commit.
   ///
-  /// The returned stream will be ordered by most recent commit first, then
+  /// The returned list will be ordered by most recent commit first, then
   /// the next newest, and so on.
   Future<List<CommitTasksStatus>> retrieveCommitStatusFirestore({
     required RepositorySlug slug,

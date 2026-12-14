@@ -45,7 +45,7 @@ abstract base class SubscriptionHandler extends RequestHandler {
 
   final CacheService cache;
 
-  /// Service responsible for authenticating this [HttpRequest].
+  /// Service responsible for authenticating this HTTP [Request].
   final AuthenticationProvider? authProvider;
 
   /// Unique identifier of the PubSub subscription in this cloud project.
@@ -59,7 +59,7 @@ abstract base class SubscriptionHandler extends RequestHandler {
   AuthenticatedContext get authContext =>
       getValue<AuthenticatedContext>(ApiKey.authContext)!;
 
-  /// The [PushMessage] from this [HttpRequest].
+  /// The [PushMessage] from this HTTP [Request].
   // TODO(dmgr): Message should be either input param of a post or a method.
   @protected
   PushMessage get message => getValue<PushMessage>(PubSubKey.message)!;

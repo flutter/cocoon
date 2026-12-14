@@ -23,7 +23,7 @@ import '../widgets/filter_property_sheet.dart';
 import '../widgets/task_box.dart';
 import '../widgets/task_grid.dart';
 
-/// Shows information about the current build status of flutter/flutter.
+/// Shows information about the current build status of the selected repository.
 ///
 /// The tree's current build status is reflected in [AppBar].
 /// The results from tasks run on individual commits is shown in [TaskGrid].

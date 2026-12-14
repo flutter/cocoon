@@ -29,7 +29,7 @@ class GraphQlService {
 
   final GraphQLClient _client;
 
-  /// Runs a GraphQL query using [slug], [prNumber] and a [GraphQL] client.
+  /// Runs the GraphQL query in [documentNode] with the given [variables].
   // TODO(yjbanov): make this private, and instead expose higher-level testable
   //                and mockable methods that perform specific queries.
   Future<Map<String, dynamic>> queryGraphQL({

@@ -28,9 +28,9 @@ import 'base.dart';
 ///
 /// This document layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/prCheckRuns/
+///  /projects/flutter-dashboard/databases/cocoon/documents/prCheckRuns/
 ///     document: <firebase unique id>
-///       pullRequest: json string
+///       pull_request: json string
 ///       slug: json string
 ///       sha: string
 ///       [*fields]: "test_name": "check_run id"
@@ -50,7 +50,7 @@ final class PrCheckRuns extends AppDocument<PrCheckRuns> {
     fromDocument: PrCheckRuns.fromDocument,
   );
 
-  /// Create [PrCheckRuns] from a Commit Document.
+  /// Create [PrCheckRuns] from a PrCheckRuns Document.
   static PrCheckRuns fromDocument(Document prCheckRunsDoc) {
     return PrCheckRuns()
       ..fields = prCheckRunsDoc.fields!
@@ -99,9 +99,9 @@ final class PrCheckRuns extends AppDocument<PrCheckRuns> {
 
   /// Initializes a new document for the list of check_runs in Firestore so we can find it later.
   ///
-  /// The list of tasks will be written as fields of a document with additional fields for tracking the total
-  /// number of tasks, remaining count. It is required to include [checkRunGuard] as a json encoded [CheckRun] as this
-  /// will be used to unlock any check runs blocking progress.
+  /// Each check run in [checks] is written as a `"test_name": "check_run id"`
+  /// field, next to the JSON-encoded [pullRequest], the JSON-encoded slug of
+  /// its head repository, and its head SHA.
   ///
   /// Returns the created document or throws an error.
   static Future<Document> initializeDocument({
@@ -146,9 +146,9 @@ final class PrCheckRuns extends AppDocument<PrCheckRuns> {
     String checkRunName,
   ) async {
     final filterMap = <String, Object>{'$checkRunName =': '$checkRunId'};
-    log.info('findDocumentFor($filterMap): finding prCheckRuns document');
+    log.info('findPullRequestFor($filterMap): finding prCheckRuns document');
     final docs = await firestoreService.query(kCollectionId, filterMap);
-    log.info('findDocumentFor($filterMap): found: $docs');
+    log.info('findPullRequestFor($filterMap): found: $docs');
     return PrCheckRuns.fromDocument(docs.first).pullRequest;
   }
 
@@ -217,7 +217,7 @@ final class PrCheckRuns extends AppDocument<PrCheckRuns> {
         stored.base?.repo?.slug() == slug;
   }
 
-  /// Retrieve the [PullRequest] for a given [sha] or throw an error.
+  /// Retrieve the [PullRequest] for a given [sha], or `null` if none is found.
   static Future<PullRequest?> findPullRequestForSha(
     FirestoreService firestoreService,
     String sha,

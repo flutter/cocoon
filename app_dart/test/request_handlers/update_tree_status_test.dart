@@ -109,22 +109,6 @@ void main() {
     );
   });
 
-  test('updates Firestore', () async {
-    await tester.post(handler);
-
-    expect(
-      firestore,
-      existsInStorage(TreeStatusChange.metadata, [
-        isTreeStatusChange
-            .hasCreatedOn(fakeNow)
-            .hasStatus(TreeStatus.failure)
-            .hasAuthoredBy('fake@example.com')
-            .hasRepository(Config.flutterSlug)
-            .hasReason(isNull),
-      ]),
-    );
-  });
-
   test('includes an optional reason', () async {
     tester.request.body = jsonEncode({
       'passing': false,

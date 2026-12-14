@@ -15,7 +15,7 @@ void main() {
     pkg_logging.Logger.root.onRecord.listen(logs.add);
   });
 
-  group('log2 maps Severity -> Level', () {
+  group('log maps Severity -> Level', () {
     const expected = {
       Severity.unknown: pkg_logging.Level.FINE,
       Severity.debug: pkg_logging.Level.FINE,
@@ -30,14 +30,10 @@ void main() {
 
     for (final MapEntry(key: severity, value: level) in expected.entries) {
       test('$severity -> $level', () {
-        log.log('test', severity: Severity.unknown);
+        log.log('test', severity: severity);
 
         expect(logs, [
-          isA<pkg_logging.LogRecord>().having(
-            (e) => e.level,
-            'level',
-            pkg_logging.Level.FINE,
-          ),
+          isA<pkg_logging.LogRecord>().having((e) => e.level, 'level', level),
         ]);
       });
     }

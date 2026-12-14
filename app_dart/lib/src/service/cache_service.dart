@@ -66,6 +66,63 @@ abstract class CacheService {
     return value;
   }
 
+  /// Gets the value of [key] from [subcacheName], using a distributed lock to
+  /// coalesce concurrent cold-cache misses.
+  ///
+  /// On a cache miss, acquires a distributed lock on [lockKey] (defaulting to
+  /// `'$subcacheName:$key'`) for [lockTtl], re-checks the cache, and invokes
+  /// [createFn] if still missing. If the lock cannot be acquired within
+  /// [retries] attempts, re-checks the cache once before falling back to
+  /// [createFn].
+  ///
+  /// When [createFn] returns `null`, nothing is written to the cache and `null`
+  /// is returned without retrying [createFn].
+  Future<Uint8List?> getOrCreateLocked(
+    String subcacheName,
+    String key, {
+    required Future<Uint8List?> Function() createFn,
+    Duration ttl = const Duration(minutes: 1),
+    String? lockKey,
+    Duration lockTtl = const Duration(seconds: 15),
+    int retries = 5,
+  }) async {
+    final cached = await get(subcacheName, key);
+    if (cached != null) {
+      return cached;
+    }
+
+    Uint8List? value;
+    final acquired = await tryLock(
+      lockKey ?? '$subcacheName:$key',
+      () async {
+        value =
+            await get(subcacheName, key) ??
+            await _createAndCache(subcacheName, key, createFn, ttl);
+      },
+      lockTtl,
+      retries,
+    );
+    if (acquired) {
+      return value;
+    }
+
+    return await get(subcacheName, key) ??
+        await _createAndCache(subcacheName, key, createFn, ttl);
+  }
+
+  Future<Uint8List?> _createAndCache(
+    String subcacheName,
+    String key,
+    Future<Uint8List?> Function() createFn,
+    Duration ttl,
+  ) async {
+    final created = await createFn();
+    if (created != null) {
+      await set(subcacheName, key, created, ttl: ttl);
+    }
+    return created;
+  }
+
   /// Clear the value stored in subcache [subcacheName] for key [key].
   Future<void> purge(String subcacheName, String key);
 

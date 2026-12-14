@@ -51,7 +51,7 @@ class TaskOverlayEntryPositionDelegate extends SingleChildLayoutDelegate {
     } else {
       final normalizedTargetX = target.dx.clamp(margin, size.width - margin);
       final edge = normalizedTargetX + childSize.width;
-      // Position the box as close to the left edge of the full size
+      // Position the box as close to the right edge of the full size
       // without going over the margin.
       if (edge > size.width) {
         x = size.width - margin - childSize.width;
@@ -190,20 +190,18 @@ class TaskOverlayContents extends StatelessWidget {
 
   /// This callback removes the parent overlay from the widget tree.
   ///
-  /// This is used in this scope to close this overlay on redirection to view
-  /// the agent for this task in the agent dashboard.
+  /// This widget does not currently call it; [TaskOverlayEntry] calls the same
+  /// callback when the user clicks outside the overlay.
   final void Function() closeCallback;
 
   @visibleForTesting
-  static const String rerunErrorMessage = 'Failed to rerun task.';
-  @visibleForTesting
   static const String rerunSuccessMessage =
-      'Devicelab is rerunning the task. This can take a minute to propagate.';
+      'Rerun scheduled. This can take a minute to propagate.';
   @visibleForTesting
   static const Duration rerunSnackBarDuration = Duration(seconds: 15);
 
   /// A lookup table to define the [Icon] for this task, based on
-  /// the values returned by [TaskBox.effectiveTaskStatus].
+  /// its [Task.status].
   static const statusIcon = {
     TaskStatus.failed: Icon(Icons.clear, color: Colors.red, size: 32),
     TaskStatus.waitingForBackfill: Icon(

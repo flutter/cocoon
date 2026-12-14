@@ -196,9 +196,9 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
     RepositorySlug slug,
     Issue? issue,
   ) async {
-    // Don't create a new issue or deflake PR using prod builds statuses if the builder has been marked as flaky.
-    // If the builder is flaky and still hit flakes, a new bug will be filed in `/api/check_flaky_builders`
-    // based on staging builds statuses.
+    // Don't create a new issue if the test is already suppressed in Firestore.
+    // `/api/check_flaky_builders` lifts the suppression once the test is
+    // passing again and its issue, if any, is closed.
     final isSuppressed = await _testSuppression.isTestSuppressed(
       testName: builderDetail.statistic.name,
       repository: slug,

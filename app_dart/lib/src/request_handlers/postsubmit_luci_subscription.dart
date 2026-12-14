@@ -177,10 +177,9 @@ final class PostsubmitLuciSubscription extends SubscriptionHandler {
   // 1) the build is `scheduled`. Task is marked as `In Progress`
   //    whenever scheduled, either from scheduler/backfiller/rerun. We need to update
   //    task in Firestore only for
-  //    a) `started`: update info like builder number.
+  //    a) `started`: update info like build number.
   //    b) `completed`: update info like status.
   // 2) the task is already completed.
-  //    The task may have been marked as completed from test framework via update-task-status API.
   static bool _shouldUpdateTask(bbv2.Build build, fs.Task task) {
     if (build.status == bbv2.Status.SCHEDULED) {
       return false;

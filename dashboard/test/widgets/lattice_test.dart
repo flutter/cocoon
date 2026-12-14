@@ -196,4 +196,118 @@ void main() {
       },
     );
   });
+
+  group('LatticeScrollView with a cell that fails', () {
+    late ScrollController horizontalController;
+    late ScrollController verticalController;
+
+    setUp(() {
+      horizontalController = ScrollController();
+      verticalController = ScrollController();
+    });
+
+    tearDown(() {
+      horizontalController.dispose();
+      verticalController.dispose();
+    });
+
+    Widget buildLattice(Widget cell) {
+      return MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 300,
+            child: LatticeScrollView(
+              horizontalController: horizontalController,
+              verticalController: verticalController,
+              cells: [
+                [LatticeCell(builder: (context) => cell)],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('replaces a cell whose update throws and disposes of it', (
+      WidgetTester tester,
+    ) async {
+      var disposed = 0;
+      await tester.pumpWidget(
+        buildLattice(_FailingCell(onDispose: () => disposed += 1)),
+      );
+      expect(find.byType(_FailingCell), findsOneWidget);
+
+      // Same widget type, so the lattice updates the existing cell in place.
+      await tester.pumpWidget(
+        buildLattice(
+          _FailingCell(failOnUpdate: true, onDispose: () => disposed += 1),
+        ),
+      );
+
+      expect(tester.takeException(), isStateError);
+      expect(find.byType(ErrorWidget), findsOneWidget);
+      expect(find.byType(_FailingCell), findsNothing);
+      expect(disposed, 1);
+    });
+
+    testWidgets('replaces a cell whose replacement fails to start', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildLattice(const SizedBox()));
+
+      // A different widget type, so the old cell is deactivated before the
+      // new one is inflated.
+      await tester.pumpWidget(
+        buildLattice(const _FailingCell(failOnInit: true)),
+      );
+
+      expect(tester.takeException(), isStateError);
+      expect(find.byType(ErrorWidget), findsOneWidget);
+    });
+  });
+}
+
+/// A cell that throws from [State.initState] or [State.didUpdateWidget], which
+/// the framework does not catch the way it catches errors from `build`.
+class _FailingCell extends StatefulWidget {
+  const _FailingCell({
+    this.failOnInit = false,
+    this.failOnUpdate = false,
+    this.onDispose,
+  });
+
+  final bool failOnInit;
+  final bool failOnUpdate;
+  final VoidCallback? onDispose;
+
+  @override
+  State<_FailingCell> createState() => _FailingCellState();
+}
+
+class _FailingCellState extends State<_FailingCell> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.failOnInit) {
+      throw StateError('initState failed');
+    }
+  }
+
+  @override
+  void didUpdateWidget(_FailingCell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.failOnUpdate) {
+      throw StateError('didUpdateWidget failed');
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.onDispose?.call();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
 }

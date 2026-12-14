@@ -34,7 +34,7 @@ cipd create -in build                   \
   -tag sha_timestamp:<revision>_<timestamp>
 ```
 
-- os: `linux`, `mac`, or `windows`.
+- os: `mac` (the tool only runs on macOS).
 - ref: `release` or `staging`
 
 ## How to use

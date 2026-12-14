@@ -37,6 +37,7 @@ Server createServer({
   required FirestoreService firestore,
   required BigQueryService bigQuery,
   required CacheService cache,
+  required CloudKmsService cloudKms,
   required AuthenticationProvider dashboardAuthProvider,
   required AuthenticationProvider swarmingAuthProvider,
   required AuthenticationProvider cronAuthProvider,
@@ -69,6 +70,14 @@ Server createServer({
   final issueService = IssueService(
     firestore: firestore,
     suppressionService: suppressionService,
+  );
+
+  final presubmitBuildCompletionService = PresubmitBuildCompletionService(
+    config: config,
+    firestore: firestore,
+    githubChecksService: githubChecksService,
+    contentAwareHash: contentAwareHashService,
+    scheduler: scheduler,
   );
 
   final handlers = <String, RequestHandler>{
@@ -122,7 +131,7 @@ Server createServer({
       config: config,
       luciBuildService: luciBuildService,
       githubChecksService: githubChecksService,
-      scheduler: scheduler,
+      presubmitBuildCompletionService: presubmitBuildCompletionService,
       ciYamlFetcher: ciYamlFetcher,
       firestore: firestore,
     ),
@@ -131,7 +140,7 @@ Server createServer({
       config: config,
       luciBuildService: luciBuildService,
       githubChecksService: githubChecksService,
-      scheduler: scheduler,
+      presubmitBuildCompletionService: presubmitBuildCompletionService,
       ciYamlFetcher: ciYamlFetcher,
       firestore: firestore,
     ),
@@ -260,6 +269,7 @@ Server createServer({
           cache: cache,
           config: config,
           buildBucketClient: buildBucketClient,
+          presubmitBuildCompletionService: presubmitBuildCompletionService,
         ),
     '/api/scheduler/vacuum-stale-tasks': VacuumStaleTasks(
       config: config,
@@ -446,6 +456,14 @@ Server createServer({
       delegate: GithubRateLimitStatus(config: config, bigQuery: bigQuery),
     ),
     '/api/public/repos': GetRepos(config: config),
+
+    /// Returns Cocoon's active Ed25519 public keys in RFC 7517 JWKS format.
+    ///
+    /// GET: /api/v1/jwks
+    ///
+    /// Response: Status 200 OK
+    ///   {"keys": [{"kty": "OKP", "crv": "Ed25519", "use": "sig", "alg": "EdDSA", "kid": "...", "x": "..."}]}
+    '/api/v1/jwks': GetJwks(config: config, cache: cache, cloudKms: cloudKms),
 
     /// Handler for AppEngine to identify when dart server is ready to serve requests.
     '/readiness_check': ReadinessCheck(config: config),

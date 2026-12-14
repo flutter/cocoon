@@ -51,11 +51,11 @@ final class CiStagingId extends AppDocumentId<CiStaging> {
 ///
 /// This document layout is currently:
 /// ```
-///  /projects/flutter-dashboard/databases/cocoon/ciStaging/
+///  /projects/flutter-dashboard/databases/cocoon/documents/ciStaging/
 ///     document: <this.slug.owner>_<this.slug.repo>_<this.sha>_<this.stage>
 ///       total: int >= 0
 ///       remaining: int >= 0
-///       [*fields]: string {scheduled, success, failure, skipped}
+///       [*fields]: string {unknown, scheduled, success, neutral, failure}
 /// ```
 final class CiStaging extends AppDocument<CiStaging> {
   /// Firestore collection for the staging documents.
@@ -139,7 +139,7 @@ final class CiStaging extends AppDocument<CiStaging> {
     return documents.map(CiStaging.fromDocument).toList();
   }
 
-  /// Create [CiStaging] from a Commit Document.
+  /// Create [CiStaging] from a CiStaging Document.
   CiStaging.fromDocument(Document other) {
     this
       ..name = other.name
@@ -206,7 +206,7 @@ final class CiStaging extends AppDocument<CiStaging> {
     fieldStage,
   ];
 
-  /// The recorded check-runs, a map of "test_name": "check_run id".
+  /// The recorded check-runs, a map of "test_name": [TaskConclusion].
   Map<String, TaskConclusion> get checkRuns {
     return {
       for (final MapEntry(:key, :value) in fields.entries)
@@ -219,8 +219,8 @@ final class CiStaging extends AppDocument<CiStaging> {
   ///
   /// Returns a [PresubmitGuardConclusion] record or throws. If the check_run was
   /// both valid and recorded successfully, the record's `remaining` value
-  /// signals how many more tests are running. Returns the record (valid: false)
-  /// otherwise.
+  /// signals how many more tests are running. Otherwise, the record's
+  /// [PresubmitGuardConclusion.isOk] is `false`.
   static Future<PresubmitGuardConclusion> markConclusion({
     required FirestoreService firestoreService,
     required RepositorySlug slug,

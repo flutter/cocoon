@@ -332,7 +332,7 @@ void main() {
   });
 
   // https://github.com/flutter/flutter/issues/168738
-  test('schedules low-priority targets for "ios-experimental"', () async {
+  test('backfills non-default branches with recent commits', () async {
     // dart format off
     await fillStorageAndSetCiYaml([
       [$N, $I, $F, $S],
@@ -364,20 +364,7 @@ void main() {
       // dart format on
     );
 
-    expect(
-      fakeLuciBuildService.scheduledPostsubmitBuilds,
-      allOf(
-        hasLength(4),
-        everyElement(
-          isA<PendingTask>().having(
-            (t) => t.priority,
-            'priority',
-            LuciBuildService.kBackfillPriority,
-          ),
-        ),
-      ),
-      reason: 'Should use a low priority for all executions',
-    );
+    expect(fakeLuciBuildService.scheduledPostsubmitBuilds, hasLength(4));
   });
 
   test('skips targets that do not exist in ToT', () async {

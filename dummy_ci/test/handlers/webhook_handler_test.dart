@@ -371,5 +371,29 @@ void main() {
       expect(afterRecovery!.taskScheduled, isTrue);
       expect(taskScheduler.scheduledTasks, hasLength(1));
     });
+
+    test(
+      'returns 500 JSON error when reading request body fails with IOException',
+      () async {
+        final request = Request(
+          'POST',
+          Uri.parse('http://localhost/webhook'),
+          body: Stream<List<int>>.error(const SocketException('reset by peer')),
+          headers: const <String, String>{
+            HttpHeaders.contentTypeHeader: 'application/jwt',
+          },
+        );
+        final response = await callAtNow(request);
+        expect(response.statusCode, HttpStatus.internalServerError);
+        expect(
+          response.headers[HttpHeaders.contentTypeHeader],
+          'application/json',
+        );
+        expect(response.headers[HttpHeaders.cacheControlHeader], 'no-store');
+        expect(jsonDecode(await response.readAsString()), <String, Object?>{
+          'message': 'Failed to read request body.',
+        });
+      },
+    );
   });
 }

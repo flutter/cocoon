@@ -35,7 +35,7 @@ abstract class ValidationFilter {
 }
 
 /// [PullRequestValidationFilter] returns a Set of validations that we run on
-/// all non revert pull requests that will be merged into the mainline branch.
+/// pull requests with the autosubmit label.
 class PullRequestValidationFilter implements ValidationFilter {
   PullRequestValidationFilter(this.config, this.repositoryConfiguration);
 

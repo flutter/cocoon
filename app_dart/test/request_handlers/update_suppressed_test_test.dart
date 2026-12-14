@@ -375,7 +375,7 @@ void main() {
 
     await tester.post(handler);
 
-    // Verify it is now suppressed and has updates
+    // Verify the existing record is unchanged and a new suppressed one exists
     expect(
       firestore,
       existsInStorage(SuppressedTest.metadata, [
@@ -430,7 +430,7 @@ void main() {
 
     await tester.post(handler);
 
-    // Verify it is now suppressed and has updates
+    // Verify it is now unsuppressed and has updates
     expect(
       firestore,
       existsInStorage(SuppressedTest.metadata, [

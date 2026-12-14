@@ -35,9 +35,9 @@ void main() {
   late SubscriptionTester tester;
   late MockRepositoriesService mockRepositoriesService;
   late MockGithubChecksService mockGithubChecksService;
-  late MockLuciBuildService mockLuciBuildService;
+  late FakeLuciBuildService luciBuildService;
   late FakeCiYamlFetcher ciYamlFetcher;
-  late MockScheduler mockScheduler;
+  late MockPresubmitBuildCompletionService mockPresubmitBuildCompletionService;
   late FakeFirestoreService firestore;
   late FakePubSub pubSub;
   late FakeBuildBucketClient buildBucketClient;
@@ -47,26 +47,26 @@ void main() {
     pubSub = FakePubSub();
 
     config = FakeConfig();
-    mockLuciBuildService = MockLuciBuildService();
     mockGithubChecksService = MockGithubChecksService();
-    mockScheduler = MockScheduler();
+    mockPresubmitBuildCompletionService = MockPresubmitBuildCompletionService();
 
     ciYamlFetcher = FakeCiYamlFetcher(
       ciYaml: examplePresubmitRescheduleFusionConfig,
     );
 
     buildBucketClient = FakeBuildBucketClient();
+    luciBuildService = FakeLuciBuildService(
+      config: config,
+      firestore: firestore,
+      buildBucketClient: buildBucketClient,
+    );
     handler = PresubmitLuciSubscription(
       cache: CacheService.inMemory(),
       config: config,
-      luciBuildService: FakeLuciBuildService(
-        config: config,
-        firestore: firestore,
-        buildBucketClient: buildBucketClient,
-      ),
+      luciBuildService: luciBuildService,
       githubChecksService: mockGithubChecksService,
       authProvider: FakeDashboardAuthentication(),
-      scheduler: mockScheduler,
+      presubmitBuildCompletionService: mockPresubmitBuildCompletionService,
       ciYamlFetcher: ciYamlFetcher,
       firestore: firestore,
       pubsub: pubSub,
@@ -95,7 +95,7 @@ void main() {
       mockGithubChecksService.conclusionForResult(any),
     ).thenAnswer((_) => github.CheckRunConclusion.empty);
     when(
-      mockScheduler.processBuildCompleted(any),
+      mockPresubmitBuildCompletionService.processBuildCompleted(any),
     ).thenAnswer((_) async => true);
 
     tester.message = createPushMessage(
@@ -124,7 +124,9 @@ void main() {
       ),
     ).called(1);
 
-    verify(mockScheduler.processBuildCompleted(any)).called(1);
+    verify(
+      mockPresubmitBuildCompletionService.processBuildCompleted(any),
+    ).called(1);
   });
 
   test(
@@ -166,7 +168,9 @@ void main() {
           rescheduled: true,
         ),
       ).called(1);
-      verifyNever(mockScheduler.processBuildCompleted(any));
+      verifyNever(
+        mockPresubmitBuildCompletionService.processBuildCompleted(any),
+      );
     },
   );
 
@@ -180,9 +184,6 @@ void main() {
         rescheduled: true,
       ),
     ).thenAnswer((_) async => true);
-    when(
-      mockLuciBuildService.getBuildById(any, buildMask: anyNamed('buildMask')),
-    ).thenAnswer((_) async => bbv2.Build(summaryMarkdown: 'test summary'));
 
     tester.message = createPushMessage(
       Int64(1),
@@ -201,45 +202,10 @@ void main() {
       extraTags: [InMergeQueueBuildTag().toStringPair()],
     );
 
-    when(
-      mockLuciBuildService.reschedulePresubmitBuild(
-        build: anyNamed('build'),
-        builderName: anyNamed('builderName'),
-        nextAttempt: anyNamed('nextAttempt'),
-        userData: anyNamed('userData'),
-      ),
-    ).thenAnswer(
-      (_) async => bbv2.Build(
-        id: Int64(8905920700440101120),
-        builder: bbv2.BuilderID(
-          bucket: 'luci.flutter.prod',
-          project: 'flutter',
-          builder: 'Linux B',
-        ),
-      ),
-    );
-
-    /// Create a handler using the mock LuciBuildService instead of the fake.
-    final luciHandler = PresubmitLuciSubscription(
-      cache: CacheService.inMemory(),
-      config: config,
-      luciBuildService: mockLuciBuildService,
-      githubChecksService: mockGithubChecksService,
-      authProvider: FakeDashboardAuthentication(),
-      scheduler: mockScheduler,
-      ciYamlFetcher: ciYamlFetcher,
-      firestore: firestore,
-    );
-
-    await tester.post(luciHandler);
-    verify(
-      mockLuciBuildService.reschedulePresubmitBuild(
-        build: anyNamed('build'),
-        builderName: 'Linux A',
-        nextAttempt: 2,
-        userData: anyNamed('userData'),
-      ),
-    ).called(1);
+    await tester.post(handler);
+    final rescheduled = luciBuildService.rescheduledPresubmitBuilds.single;
+    expect(rescheduled.builderName, 'Linux A');
+    expect(rescheduled.nextAttempt, 2);
     verify(
       mockGithubChecksService.updateCheckStatus(
         build: anyNamed('build'),
@@ -249,7 +215,7 @@ void main() {
         rescheduled: true,
       ),
     ).called(1);
-    verifyNever(mockScheduler.processBuildCompleted(any));
+    verifyNever(mockPresubmitBuildCompletionService.processBuildCompleted(any));
   });
 
   test(
@@ -269,7 +235,7 @@ void main() {
         mockGithubChecksService.conclusionForResult(any),
       ).thenAnswer((_) => github.CheckRunConclusion.empty);
       when(
-        mockScheduler.processBuildCompleted(any),
+        mockPresubmitBuildCompletionService.processBuildCompleted(any),
       ).thenAnswer((_) async => true);
 
       final userData = PresubmitUserData(
@@ -290,21 +256,8 @@ void main() {
         userData: userData,
       );
 
-      final buildsPubSub = createBuild(
-        Int64(1),
-        status: bbv2.Status.FAILURE,
-        builder: 'Linux C',
-      );
-
       await tester.post(handler);
-      verifyNever(
-        mockLuciBuildService.reschedulePresubmitBuild(
-          build: buildsPubSub.build,
-          builderName: 'Linux C',
-          userData: userData,
-          nextAttempt: 1,
-        ),
-      );
+      expect(luciBuildService.rescheduledPresubmitBuilds, isEmpty);
       verify(
         mockGithubChecksService.updateCheckStatus(
           build: anyNamed('build'),
@@ -315,13 +268,16 @@ void main() {
         ),
       ).called(1);
 
-      verify(mockScheduler.processBuildCompleted(any)).called(1);
+      verify(
+        mockPresubmitBuildCompletionService.processBuildCompleted(any),
+      ).called(1);
     },
   );
 
   test(
     'In merge queue, build not rescheduled if ci.yaml fails validation.',
     () async {
+      ciYamlFetcher.failCiYamlValidation = true;
       when(
         mockGithubChecksService.updateCheckStatus(
           build: anyNamed('build'),
@@ -336,7 +292,7 @@ void main() {
         mockGithubChecksService.conclusionForResult(any),
       ).thenAnswer((_) => github.CheckRunConclusion.empty);
       when(
-        mockScheduler.processBuildCompleted(any),
+        mockPresubmitBuildCompletionService.processBuildCompleted(any),
       ).thenAnswer((_) async => true);
 
       final userData = PresubmitUserData(
@@ -351,26 +307,13 @@ void main() {
       tester.message = createPushMessage(
         Int64(1),
         status: bbv2.Status.FAILURE,
-        builder: 'Linux C',
+        builder: 'Linux A',
         extraTags: [InMergeQueueBuildTag().toStringPair()],
         userData: userData,
       );
 
-      final buildsPubSub = createBuild(
-        Int64(1),
-        status: bbv2.Status.FAILURE,
-        builder: 'Linux C',
-      );
-
       await tester.post(handler);
-      verifyNever(
-        mockLuciBuildService.reschedulePresubmitBuild(
-          build: buildsPubSub.build,
-          builderName: 'Linux C',
-          userData: userData,
-          nextAttempt: 1,
-        ),
-      );
+      expect(luciBuildService.rescheduledPresubmitBuilds, isEmpty);
       verify(
         mockGithubChecksService.updateCheckStatus(
           build: anyNamed('build'),
@@ -380,7 +323,9 @@ void main() {
           rescheduled: false,
         ),
       ).called(1);
-      verify(mockScheduler.processBuildCompleted(any)).called(1);
+      verify(
+        mockPresubmitBuildCompletionService.processBuildCompleted(any),
+      ).called(1);
     },
   );
 
@@ -423,9 +368,6 @@ void main() {
         rescheduled: anyNamed('rescheduled'),
       ),
     ).thenAnswer((_) async => true);
-    when(
-      mockLuciBuildService.getBuildById(any, buildMask: anyNamed('buildMask')),
-    ).thenAnswer((_) async => bbv2.Build(summaryMarkdown: 'test summary'));
 
     tester.message = createPushMessage(
       Int64(1),
@@ -443,53 +385,14 @@ void main() {
       ),
     );
 
-    when(
-      mockLuciBuildService.reschedulePresubmitBuild(
-        build: captureAnyNamed('build'),
-        builderName: anyNamed('builderName'),
-        nextAttempt: anyNamed('nextAttempt'),
-        userData: anyNamed('userData'),
-      ),
-    ).thenAnswer((_) async {
-      return bbv2.Build(
-        id: Int64(8905920700440101120),
-        builder: bbv2.BuilderID(
-          bucket: 'luci.flutter.prod',
-          project: 'flutter',
-          builder: 'Linux Coverage',
-        ),
-      );
-    });
+    await tester.post(handler);
 
-    /// Create a handler using the mock LuciBuildService instead of the fake.
-    final luciHandler = PresubmitLuciSubscription(
-      cache: CacheService.inMemory(),
-      config: config,
-      luciBuildService: mockLuciBuildService,
-      githubChecksService: mockGithubChecksService,
-      authProvider: FakeDashboardAuthentication(),
-      scheduler: mockScheduler,
-      ciYamlFetcher: ciYamlFetcher,
-      firestore: firestore,
-    );
-
-    await tester.post(luciHandler);
-
-    final build =
-        verify(
-              mockLuciBuildService.reschedulePresubmitBuild(
-                build: captureAnyNamed('build'),
-                builderName: anyNamed('builderName'),
-                nextAttempt: anyNamed('nextAttempt'),
-                userData: anyNamed('userData'),
-              ),
-            ).captured[0]
-            as bbv2.Build;
+    final build = luciBuildService.rescheduledPresubmitBuilds.single.build;
 
     // Check that the build.input.properties extracted from build_large_fields
     // contains the git_ref property encoded in the test data.
     expect(build.input.properties.fields, contains('git_ref'));
-    verifyNever(mockScheduler.processBuildCompleted(any));
+    verifyNever(mockPresubmitBuildCompletionService.processBuildCompleted(any));
   });
 
   test('Close the MQ guard once presubmit completed', () async {
@@ -522,13 +425,13 @@ void main() {
       mockGithubChecksService.conclusionForResult(bbv2.Status.SUCCESS),
     ).thenAnswer((_) => github.CheckRunConclusion.success);
     when(
-      mockScheduler.processBuildCompleted(any),
+      mockPresubmitBuildCompletionService.processBuildCompleted(any),
     ).thenAnswer((_) async => true);
 
     await tester.post(handler);
 
     final captured = verify(
-      mockScheduler.processBuildCompleted(captureAny),
+      mockPresubmitBuildCompletionService.processBuildCompleted(captureAny),
     ).captured;
     expect(captured, hasLength(1));
     expect(
@@ -584,7 +487,7 @@ void main() {
     ).thenAnswer((_) async => true);
 
     when(
-      mockScheduler.processBuildCompleted(any),
+      mockPresubmitBuildCompletionService.processBuildCompleted(any),
     ).thenAnswer((_) async => true);
 
     tester.message = createPushMessage(
@@ -615,7 +518,7 @@ void main() {
     ).called(1);
 
     final captured = verify(
-      mockScheduler.processBuildCompleted(captureAny),
+      mockPresubmitBuildCompletionService.processBuildCompleted(captureAny),
     ).captured;
     expect(captured, hasLength(1));
     expect(
@@ -667,7 +570,7 @@ void main() {
     );
 
     when(
-      mockScheduler.processBuildCompleted(any),
+      mockPresubmitBuildCompletionService.processBuildCompleted(any),
     ).thenAnswer((_) async => true);
 
     tester.message = createPushMessage(
@@ -691,7 +594,7 @@ void main() {
     );
 
     final captured = verify(
-      mockScheduler.processBuildCompleted(captureAny),
+      mockPresubmitBuildCompletionService.processBuildCompleted(captureAny),
     ).captured;
     expect(captured, hasLength(1));
     expect(
@@ -730,7 +633,7 @@ void main() {
       );
 
       when(
-        mockScheduler.processBuildCompleted(any),
+        mockPresubmitBuildCompletionService.processBuildCompleted(any),
       ).thenAnswer((_) async => true);
 
       tester.message = createPushMessage(
@@ -754,7 +657,7 @@ void main() {
       );
 
       final captured = verify(
-        mockScheduler.processBuildCompleted(captureAny),
+        mockPresubmitBuildCompletionService.processBuildCompleted(captureAny),
       ).captured;
       expect(captured, hasLength(1));
       expect(
@@ -862,7 +765,7 @@ void main() {
       ),
     );
 
-    verifyNever(mockScheduler.processBuildCompleted(any));
+    verifyNever(mockPresubmitBuildCompletionService.processBuildCompleted(any));
 
     final updatedCurrentJob = await PresubmitJob.fromFirestore(
       firestore,
@@ -961,7 +864,9 @@ void main() {
         throwsA(isA<InternalServerError>()),
       );
       expect(pubSub.topics, isEmpty);
-      verifyNever(mockScheduler.processBuildCompleted(any));
+      verifyNever(
+        mockPresubmitBuildCompletionService.processBuildCompleted(any),
+      );
     },
   );
 

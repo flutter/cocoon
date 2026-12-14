@@ -4,8 +4,5 @@
 
 import 'package:http/http.dart' as http;
 
-/// Signature for a function that returns an [HttpClient].
-///
-/// This is used by [CronAuthProvider] to provide the HTTP client that
-/// will be used (if necessary) to verify OAuth ID tokens (JWT tokens).
+/// Signature for a function that returns an [http.Client].
 typedef HttpClientProvider = http.Client Function();

@@ -15,7 +15,7 @@ import 'validation.dart';
 class CiSuccessful extends Validation {
   /// The status checks that are not related to changes in this PR.
   static const Set<String> notInAuthorsControl = <String>{
-    'tree-status', // flutter/engine repo
+    'tree-status', // flutter/flutter and flutter/packages repos
     'submit-queue', // packages repo
   };
 
@@ -61,7 +61,7 @@ class CiSuccessful extends Validation {
       // Only validate tree status where base branch is the default branch.
       if (!isTreeStatusReporting(slug, prNumber, statuses)) {
         log.warn(
-          'Statuses were not ready for ${slug.fullName}/$prNumber, sha: $commit.',
+          'Statuses were not ready for ${slug.fullName}/$prNumber, sha: ${commit.oid}.',
         );
         return ValidationResult(
           false,
@@ -263,8 +263,11 @@ class CiSuccessful extends Validation {
     for (var checkRun in uniqueCheckRuns.values) {
       final name = checkRun.name;
 
-      if (checkRun.name == Config.kMergeQueueLockName) {
-        // Merge Queue Guard is not used to determine the status of CI.
+      if (checkRun.name == Config.kMergeQueueLockName &&
+          (uniqueCheckRuns.containsKey(Config.kPresubmitCheckName) ||
+              uniqueCheckRuns.containsKey(Config.kDashboardCheckName))) {
+        // When Presubmit or legacy Dashboard Checks is present, it tracks CI
+        // status while Merge Queue Guard stays open until all checks pass.
         continue;
       }
 
@@ -306,10 +309,10 @@ class CiSuccessful extends Validation {
         0;
   }
 
-  /// Perform stale check only on Engine related rolled PRs.
+  /// Perform stale check only on Engine to Framework rolled PRs.
   ///
-  /// This includes those rolled PRs from upstream to Engine repo and those
-  /// rolled PRs from Engine to Framework.
+  /// These are the PRs opened by `engine-flutter-autoroll` against
+  /// flutter/flutter.
   bool supportStale(Author author, github.RepositorySlug slug) {
     return isEngineToFrameworkRoller(author, slug);
   }

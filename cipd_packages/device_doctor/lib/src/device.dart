@@ -24,7 +24,7 @@ abstract class DeviceDiscovery {
     }
   }
 
-  /// Lists all available devices' IDs.
+  /// Lists all available devices.
   Future<List<Device>> discoverDevices({
     Duration retryDuration = const Duration(seconds: 10),
   });
@@ -34,7 +34,7 @@ abstract class DeviceDiscovery {
     ProcessManager processManager,
   });
 
-  /// Checks and returns the device properties, like manufacturer, base_buildid, etc.
+  /// Checks and returns the device properties, like product_brand, build_id, etc.
   ///
   /// Currently it supports only android devices, but can extend to iOS devices.
   Future<Map<String, String>> deviceProperties({ProcessManager processManager});

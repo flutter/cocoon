@@ -27,7 +27,8 @@ import '../service/log_analyzer.dart';
 ///   owner: (string in body) optional. The GitHub repository owner. Defaults to 'flutter'.
 ///   repo: (string in body) optional. The GitHub repository name. Defaults to 'flutter'.
 ///   pr: (int in body) mandatory. The Pull Request number.
-///   build_id: (int in body) mandatory. The LUCI build ID.
+///   build_id: (decimal string or int in body) mandatory. The LUCI build ID.
+///     Prefer the string: build IDs exceed JavaScript's safe integer range.
 final class AnalyzeLogs extends ApiRequestHandler {
   const AnalyzeLogs({
     required super.config,

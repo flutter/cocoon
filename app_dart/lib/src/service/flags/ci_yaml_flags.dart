@@ -23,7 +23,7 @@ final class CiYamlFlags {
     return const CiYamlFlags._();
   }
 
-  /// Creates [ContentAwareHashing] flags from a [json] object.
+  /// Creates [CiYamlFlags] flags from a [json] object.
   ///
   /// Any omitted fields default to the values in [defaultInstance].
   factory CiYamlFlags.fromJson(Map<String, Object?>? json) {

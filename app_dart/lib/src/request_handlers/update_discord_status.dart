@@ -56,8 +56,6 @@ final class UpdateDiscordStatus extends GetBuildStatus {
   /// Sends tree status updates to discord when they change from what was
   /// last sent.
   Future<void> recordStatus(rpc_model.BuildStatusResponse status) async {
-    // Fetch the previous status: if it doesn't exist, assume it was passing.
-
     // Create a new status.
     final latest = BuildStatusSnapshot(
       createdOn: _now(),
@@ -68,7 +66,7 @@ final class UpdateDiscordStatus extends GetBuildStatus {
       },
     );
 
-    // Check against the previous, if any.
+    // Fetch the previous status: if it doesn't exist, assume it was passing.
     final previous =
         await BuildStatusSnapshot.getLatest(_firestore) ??
         _getDefaultAssumedPassing();

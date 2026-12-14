@@ -35,13 +35,6 @@ class FakeBuildBucketClient extends BuildBucketClient {
   Future<bbv2.Build>? getBuildResponse;
   Future<bbv2.ListBuildersResponse>? listBuildersResponse;
 
-  bbv2.StringPair _createStringPair(String key, String value) {
-    final stringPair = bbv2.StringPair.create();
-    stringPair.key = key;
-    stringPair.value = value;
-    return stringPair;
-  }
-
   @override
   Future<bbv2.Build> scheduleBuild(
     bbv2.ScheduleBuildRequest? request, {
@@ -76,26 +69,6 @@ class FakeBuildBucketClient extends BuildBucketClient {
     builderID.bucket = 'try';
     builderID.project = 'flutter';
     build.builder = builderID;
-
-    final tags = <bbv2.StringPair>[];
-    tags.add(_createStringPair('buildset', 'pr/git/12345'));
-    tags.add(
-      _createStringPair(
-        'buildset',
-        'sha/git/259bcf77bd04e64ef2181caccc43eda57780cd21',
-      ),
-    );
-    tags.add(_createStringPair('cipd_version', 'refs/heads/main'));
-    tags.add(
-      _createStringPair('github_link', 'https://github/flutter/flutter/pull/1'),
-    );
-
-    final buildInput = bbv2.Build_Input.create();
-
-    final propertiesMap = buildInput.properties.fields;
-    propertiesMap.addEntries(
-      <String, bbv2.Value>{'bringup': bbv2.Value(boolValue: true)}.entries,
-    );
 
     final searchBuildsResponseRc = bbv2.SearchBuildsResponse.create();
     final buildsList = searchBuildsResponseRc.builds;

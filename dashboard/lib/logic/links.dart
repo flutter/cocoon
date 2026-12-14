@@ -33,7 +33,7 @@ List<CocoonLink> createCocoonLinks(BuildContext context) {
     ),
     CocoonLink(
       name: 'Manual Tree Status',
-      route: BuildDashboardPage.routeName,
+      route: TreeStatusPage.routeName,
       icon: const Icon(Icons.admin_panel_settings),
       action: () async {
         await Navigator.pushReplacementNamed(context, TreeStatusPage.routeName);

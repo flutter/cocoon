@@ -64,7 +64,7 @@ class ValidationService {
     final slug = pullRequest.base!.repo!.slug();
     final number = pullRequest.number!;
 
-    // Pass an explicit commit message from the PR title otherwise the GitHub API will use the first commit message.
+    // Pass an explicit commit message from the PR body otherwise the GitHub API will use the first commit message.
     const revertPattern = 'Revert "Revert';
     var messagePrefix = '';
 
@@ -161,7 +161,7 @@ ${pullRequest.title!.replaceFirst('Revert "Revert', 'Reland')}
         return (result: false, message: message, method: SubmitMethod.merge);
       }
     } catch (e, s) {
-      // Catch graphql client init exceptions.
+      // Catch exceptions thrown by the merge, including exhausted retries.
       final message = 'Failed to merge ${slug.fullName}/$number with $e';
       log.error(message, e, s);
       return (result: false, message: message, method: SubmitMethod.merge);

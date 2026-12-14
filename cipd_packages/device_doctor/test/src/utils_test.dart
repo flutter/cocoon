@@ -90,6 +90,12 @@ void main() {
       sb.writeln('ZY223JQNMR      device');
       output = <List<int>>[utf8.encode(sb.toString())];
       process = FakeProcess(1, out: output);
+      when(
+        processManager.start(
+          any,
+          workingDirectory: anyNamed('workingDirectory'),
+        ),
+      ).thenAnswer((_) => Future.value(process));
       expect(
         eval('abc', <String>['a', 'b', 'c'], processManager: processManager),
         throwsA(const TypeMatcher<BuildFailedException>()),

@@ -8,6 +8,7 @@ import 'dart:core';
 import 'package:auto_submit/configuration/repository_configuration.dart';
 import 'package:auto_submit/model/auto_submit_query_result.dart';
 import 'package:auto_submit/model/pull_request_data_types.dart';
+import 'package:auto_submit/service/config.dart';
 import 'package:auto_submit/validations/ci_successful.dart';
 import 'package:auto_submit/validations/validation.dart';
 import 'package:cocoon_common/cocoon_common.dart';
@@ -297,6 +298,174 @@ void main() {
       );
       expect(failures, hasLength(1));
     });
+
+    test(
+      'ValidateCheckRuns skips Merge Queue Guard when Presubmit check run is present.',
+      () {
+        final now = DateTime.now().toUtc().toIso8601String();
+        final checkRuns = <github.CheckRun>[
+          github.CheckRun.fromJson({
+            'id': 1,
+            'name': Config.kMergeQueueLockName,
+            'status': 'queued',
+            'conclusion': null,
+            'started_at': now,
+            'details_url': 'https://example.com/guard',
+            'check_suite': {'id': 10},
+          }),
+          github.CheckRun.fromJson({
+            'id': 2,
+            'name': Config.kPresubmitCheckName,
+            'status': 'completed',
+            'conclusion': 'success',
+            'started_at': now,
+            'details_url': 'https://example.com/presubmit',
+            'check_suite': {'id': 10},
+          }),
+        ];
+
+        expect(
+          ciSuccessful.validateCheckRuns(
+            slug,
+            prNumber,
+            PullRequestState.open,
+            checkRuns,
+            failures,
+            true,
+            Author(login: 'testAuthor'),
+          ),
+          isTrue,
+        );
+        expect(failures, isEmpty);
+      },
+    );
+
+    test(
+      'ValidateCheckRuns enforces Merge Queue Guard when Presubmit check run is absent.',
+      () {
+        final now = DateTime.now().toUtc().toIso8601String();
+        final queuedGuard = github.CheckRun.fromJson({
+          'id': 1,
+          'name': Config.kMergeQueueLockName,
+          'status': 'queued',
+          'conclusion': null,
+          'started_at': now,
+          'details_url': 'https://example.com/guard',
+          'check_suite': {'id': 10},
+        });
+
+        expect(
+          ciSuccessful.validateCheckRuns(
+            slug,
+            prNumber,
+            PullRequestState.open,
+            [queuedGuard],
+            failures,
+            true,
+            Author(login: 'testAuthor'),
+          ),
+          isFalse,
+        );
+        expect(failures, isEmpty);
+
+        final failedGuard = github.CheckRun.fromJson({
+          'id': 2,
+          'name': Config.kMergeQueueLockName,
+          'status': 'completed',
+          'conclusion': 'action_required',
+          'started_at': now,
+          'details_url': 'https://example.com/guard',
+          'check_suite': {'id': 10},
+        });
+
+        expect(
+          ciSuccessful.validateCheckRuns(
+            slug,
+            prNumber,
+            PullRequestState.open,
+            [failedGuard],
+            failures,
+            true,
+            Author(login: 'testAuthor'),
+          ),
+          isFalse,
+        );
+        expect(failures, hasLength(1));
+        expect(failures.single.name, Config.kMergeQueueLockName);
+      },
+    );
+
+    test(
+      'ValidateCheckRuns skips Merge Queue Guard when legacy Dashboard Checks check run is present.',
+      () {
+        final now = DateTime.now().toUtc().toIso8601String();
+        final queuedGuard = github.CheckRun.fromJson({
+          'id': 1,
+          'name': Config.kMergeQueueLockName,
+          'status': 'queued',
+          'conclusion': null,
+          'started_at': now,
+          'details_url': 'https://example.com/guard',
+          'check_suite': {'id': 10},
+        });
+        final succeededDashboardChecks = github.CheckRun.fromJson({
+          'id': 2,
+          'name': Config.kDashboardCheckName,
+          'status': 'completed',
+          'conclusion': 'success',
+          'started_at': now,
+          'details_url': 'https://example.com/dashboard',
+          'check_suite': {'id': 10},
+        });
+
+        expect(
+          ciSuccessful.validateCheckRuns(
+            slug,
+            prNumber,
+            PullRequestState.open,
+            [queuedGuard, succeededDashboardChecks],
+            failures,
+            true,
+            Author(login: 'testAuthor'),
+          ),
+          isTrue,
+        );
+        expect(failures, isEmpty);
+
+        final queuedDashboardChecks = github.CheckRun.fromJson({
+          'id': 3,
+          'name': Config.kDashboardCheckName,
+          'status': 'queued',
+          'conclusion': null,
+          'started_at': now,
+          'details_url': 'https://example.com/dashboard',
+          'check_suite': {'id': 10},
+        });
+        final succeededGuard = github.CheckRun.fromJson({
+          'id': 4,
+          'name': Config.kMergeQueueLockName,
+          'status': 'completed',
+          'conclusion': 'success',
+          'started_at': now,
+          'details_url': 'https://example.com/guard',
+          'check_suite': {'id': 10},
+        });
+
+        expect(
+          ciSuccessful.validateCheckRuns(
+            slug,
+            prNumber,
+            PullRequestState.open,
+            [succeededGuard, queuedDashboardChecks],
+            failures,
+            true,
+            Author(login: 'testAuthor'),
+          ),
+          isFalse,
+        );
+        expect(failures, isEmpty);
+      },
+    );
   });
 
   group('validateStatuses', () {
@@ -673,28 +842,9 @@ void main() {
       githubService.checkRunsData = checkRunsMock;
 
       final value = await ciSuccessful.validate(queryResult, npr);
-      // fails because in this case there is only a single fail status
+      // Fails because the tree status has not been reported yet.
       expect(false, value.result);
-      // Remove label.
-      expect(value.action, Action.IGNORE_TEMPORARILY);
-      expect(value.message, 'Hold to wait for the tree status ready.');
-    });
-
-    test('Commit has no statuses to verify.', () async {
-      final queryResultJsonDecode =
-          jsonDecode(noStatusInCommitJson) as Map<String, dynamic>;
-      final queryResult = QueryResult.fromJson(queryResultJsonDecode);
-      expect(queryResult, isNotNull);
-      final pr = queryResult.repository!.pullRequest!;
-      expect(pr, isNotNull);
-
-      final npr = generatePullRequest();
-      githubService.checkRunsData = checkRunsMock;
-
-      final value = await ciSuccessful.validate(queryResult, npr);
-      // fails because in this case there is only a single fail status
-      expect(false, value.result);
-      // Remove label.
+      // Ignore temporarily; the label is not removed.
       expect(value.action, Action.IGNORE_TEMPORARILY);
       expect(value.message, 'Hold to wait for the tree status ready.');
     });
@@ -713,9 +863,9 @@ void main() {
       githubService.checkRunsData = checkRunsMock;
 
       final value = await ciSuccessful.validate(queryResult, npr);
-      // fails because in this case there is only a single fail status
+      // Fails because the tree status has not been reported yet.
       expect(false, value.result);
-      // Remove label.
+      // Ignore temporarily; the label is not removed.
       expect(value.action, Action.IGNORE_TEMPORARILY);
       expect(value.message, 'Hold to wait for the tree status ready.');
     });
@@ -789,14 +939,14 @@ void main() {
         final value = await ciSuccessful.validate(queryResult, npr);
         // No failure.
         expect(value.result, isTrue);
-        // Remove label.
+        // Ignore failure (emergency label).
         expect(value.action == Action.IGNORE_FAILURE, isTrue);
         expect(value.message, isEmpty);
       },
     );
 
     test(
-      'Commit has statuses to verify, action failure, no message.',
+      'Commit has statuses to verify, action ignore temporarily, no message.',
       () async {
         final queryResultJsonDecode =
             jsonDecode(nonNullStatusFAILURECommitRepositoryJson)
@@ -813,9 +963,9 @@ void main() {
         githubService.checkRunsData = checkRunsMock;
 
         final value = await ciSuccessful.validate(queryResult, npr);
-        // No failure.
+        // Fails because tree-status is failing.
         expect(false, value.result);
-        // Remove label.
+        // Ignore temporarily; the label is not removed.
         expect(value.action == Action.IGNORE_TEMPORARILY, isTrue);
         expect(value.message, isEmpty);
       },

@@ -20,15 +20,15 @@ LogSink _log = const DuringMigrationLogSink();
 
 /// Changes the default implementation of [log].
 ///
-/// This can all be called in a testing environment.
-void overrideLog2ForTesting(LogSink logSink) {
+/// This can only be called in a test or local development environment.
+void overrideLogForTesting(LogSink logSink) {
   if (!internal.assertionsEnabled) {
     throw StateError('Can only use in a test or local development');
   }
   _log = logSink;
 }
 
-/// A narrow shim on top of [LogSink] that delegates to [log].
+/// A narrow shim on top of [LogSink] that delegates to [Logger.root].
 ///
 /// Used as the default implementation of [log]. See
 /// [#164652](https://github.com/flutter/flutter/issues/164652).

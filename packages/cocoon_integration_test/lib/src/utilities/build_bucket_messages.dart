@@ -17,7 +17,6 @@ PushMessage createPushMessage(
   String? builder = 'Windows Engine Drone',
   int number = 259942,
   bbv2.Status? status = bbv2.Status.SCHEDULED,
-  bool? addBuildSet = true,
   List<bbv2.StringPair> extraTags = const [],
 }) {
   final pubSubCallBack = createPubSubCallBack(

@@ -207,7 +207,7 @@ void main() {
     );
     final fsTask = generateFirestoreTask(
       1,
-      name: 'Linux B',
+      name: 'Linux deleted',
       commitSha: fsCommit.sha,
       status: TaskStatus.succeeded,
     );
@@ -225,7 +225,7 @@ void main() {
     tester.message = createPushMessage(
       Int64(1),
       status: bbv2.Status.STARTED,
-      builder: 'Linux B',
+      builder: 'Linux deleted',
       userData: userData,
     );
 
@@ -235,10 +235,17 @@ void main() {
       firestore,
       existsInStorage(fs.Task.metadata, [
         isTask
-            .hasTaskName('Linux B')
+            .hasTaskName('Linux deleted')
             .hasStatus(TaskStatus.succeeded)
             .hasCurrentAttempt(1),
       ]),
+    );
+
+    expect(
+      log,
+      bufferedLoggerOf(
+        contains(logThat(message: contains('has been deleted from TOT'))),
+      ),
     );
   });
 
@@ -295,7 +302,7 @@ void main() {
       1,
       name: 'Linux A',
       commitSha: fsCommit.sha,
-      status: TaskStatus.infraFailure,
+      status: TaskStatus.cancelled,
     );
     firestore.putDocument(fsCommit);
     firestore.putDocument(fsTask);

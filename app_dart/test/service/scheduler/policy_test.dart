@@ -76,7 +76,7 @@ void main() {
       generateFirestoreTask(1),
     ];
 
-    test('triggers if less tasks than batch size', () async {
+    test('does not trigger if less tasks than batch size', () async {
       final task = generateFirestoreTask(4);
       expect(
         await policy.triggerPriority(

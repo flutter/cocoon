@@ -7,15 +7,25 @@ import 'dart:io';
 
 import 'package:shelf/shelf.dart';
 
-/// Builds a JSON error [Response] with `Content-Type: application/json` and
-/// `Cache-Control: no-store`.
-Response jsonErrorResponse(int statusCode, String message) {
+/// Builds a JSON error [Response] with `Content-Type: application/json`,
+/// `Cache-Control: no-store`, and any optional extra [headers].
+Response jsonErrorResponse(
+  int statusCode,
+  String message, {
+  Map<String, String>? headers,
+}) {
   return Response(
     statusCode,
     body: jsonEncode(<String, Object?>{'message': message}),
-    headers: const <String, String>{
-      HttpHeaders.contentTypeHeader: 'application/json',
-      HttpHeaders.cacheControlHeader: 'no-store',
-    },
+    headers: headers == null
+        ? const <String, String>{
+            HttpHeaders.contentTypeHeader: 'application/json',
+            HttpHeaders.cacheControlHeader: 'no-store',
+          }
+        : <String, String>{
+            HttpHeaders.contentTypeHeader: 'application/json',
+            HttpHeaders.cacheControlHeader: 'no-store',
+            ...headers,
+          },
   );
 }

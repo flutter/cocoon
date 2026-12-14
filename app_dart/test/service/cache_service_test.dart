@@ -192,23 +192,61 @@ void main() {
         expect(result, isTrue);
       });
 
-      test('lock expires and allows new acquisition', () async {
-        // Acquire lock with short TTL
-        final result = await cache.tryLock('lockKey', () async {
-          // Do nothing but let time pass.
-          // Wait longer than TTL
-          await Future<void>.delayed(const Duration(milliseconds: 150));
+      test('lock expires; its old holder cannot release the new one', () async {
+        final lockAcquiredCompleter = Completer<void>();
+        final releaseLockCompleter = Completer<void>();
+
+        // Acquire lock with short TTL and keep holding it
+        final firstLockFuture = cache.tryLock('lockKey', () async {
+          lockAcquiredCompleter.complete();
+          await releaseLockCompleter.future;
         }, const Duration(milliseconds: 50));
 
-        expect(result, isTrue);
+        // Wait for first lock to be acquired
+        await lockAcquiredCompleter.future;
 
-        // After TTL expired, another instance can acquire it immediately
-        final result2 = await cache.tryLock(
+        // Wait longer than TTL
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        // After TTL expired, another instance can acquire it immediately,
+        // with 0 retries, while the first block is still running. It keeps
+        // holding the lock too.
+        final secondAcquiredCompleter = Completer<void>();
+        final releaseSecondCompleter = Completer<void>();
+        var secondExecuted = false;
+        final secondLockFuture = cache.tryLock(
+          'lockKey',
+          () async {
+            secondExecuted = true;
+            secondAcquiredCompleter.complete();
+            await releaseSecondCompleter.future;
+          },
+          const Duration(seconds: 5),
+          0,
+        );
+        // Do not wait forever if the second attempt fails to get the lock.
+        await Future.any<void>([
+          secondAcquiredCompleter.future,
+          secondLockFuture,
+        ]);
+        expect(secondExecuted, isTrue);
+
+        // The first holder finishes. Its lock has expired, so releasing it
+        // must leave the second holder's lock in place.
+        releaseLockCompleter.complete();
+        expect(await firstLockFuture, isTrue);
+
+        final result3 = await cache.tryLock(
           'lockKey',
           () async {},
           const Duration(seconds: 5),
+          0,
         );
-        expect(result2, isTrue);
+        expect(result3, isFalse);
+
+        // Release second lock
+        releaseSecondCompleter.complete();
+        expect(await secondLockFuture, isTrue);
       });
 
       test(
@@ -246,5 +284,163 @@ void main() {
         },
       );
     });
+
+    group('getOrCreateLocked', () {
+      test(
+        'returns cached value without locking or invoking createFn',
+        () async {
+          final expected = Uint8List.fromList('cached'.codeUnits);
+          await cache.set(testSubcacheName, 'k', expected);
+
+          var createCalls = 0;
+          final result = await cache.getOrCreateLocked(
+            testSubcacheName,
+            'k',
+            createFn: () async {
+              createCalls++;
+              return Uint8List.fromList('fresh'.codeUnits);
+            },
+          );
+
+          expect(result, expected);
+          expect(createCalls, 0);
+        },
+      );
+
+      test(
+        'coalesces concurrent cold-cache misses into one createFn call',
+        () async {
+          final enteredCreate = Completer<void>();
+          final releaseCreate = Completer<void>();
+          var createCalls = 0;
+          final expected = Uint8List.fromList('value'.codeUnits);
+
+          Future<Uint8List?> createFn() async {
+            createCalls++;
+            if (!enteredCreate.isCompleted) {
+              enteredCreate.complete();
+            }
+            await releaseCreate.future;
+            return expected;
+          }
+
+          final first = cache.getOrCreateLocked(
+            testSubcacheName,
+            'coalesce',
+            createFn: createFn,
+          );
+          await enteredCreate.future;
+
+          final second = cache.getOrCreateLocked(
+            testSubcacheName,
+            'coalesce',
+            createFn: createFn,
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          releaseCreate.complete();
+
+          final results = await [first, second].wait;
+          expect(results, [expected, expected]);
+          expect(createCalls, 1);
+        },
+      );
+
+      test(
+        'does not cache or retry createFn when createFn returns null',
+        () async {
+          var createCalls = 0;
+          final result = await cache.getOrCreateLocked(
+            testSubcacheName,
+            'empty',
+            createFn: () async {
+              createCalls++;
+              return null;
+            },
+          );
+
+          expect(result, isNull);
+          expect(createCalls, 1);
+          expect(await cache.get(testSubcacheName, 'empty'), isNull);
+        },
+      );
+
+      test(
+        're-checks cache after tryLock contention timeout before invoking createFn',
+        () async {
+          final warm = Uint8List.fromList('warm'.codeUnits);
+          final contendedCache = _ContendedCacheService(
+            onTryLockContended: (c) async {
+              await c.set(testSubcacheName, 'k', warm);
+            },
+          );
+
+          var createCalls = 0;
+          final result = await contendedCache.getOrCreateLocked(
+            testSubcacheName,
+            'k',
+            createFn: () async {
+              createCalls++;
+              return Uint8List.fromList('fallback'.codeUnits);
+            },
+          );
+
+          expect(result, warm);
+          expect(createCalls, 0);
+        },
+      );
+
+      test(
+        'falls back to createFn after tryLock contention timeout when cache stays empty',
+        () async {
+          final contendedCache = _ContendedCacheService();
+          final fallback = Uint8List.fromList('fallback'.codeUnits);
+
+          var createCalls = 0;
+          final result = await contendedCache.getOrCreateLocked(
+            testSubcacheName,
+            'k',
+            createFn: () async {
+              createCalls++;
+              return fallback;
+            },
+          );
+
+          expect(result, fallback);
+          expect(createCalls, 1);
+          expect(await contendedCache.get(testSubcacheName, 'k'), fallback);
+
+          var nullCalls = 0;
+          final nullResult = await contendedCache.getOrCreateLocked(
+            testSubcacheName,
+            'missing',
+            createFn: () async {
+              nullCalls++;
+              return null;
+            },
+          );
+
+          expect(nullResult, isNull);
+          expect(nullCalls, 1);
+          expect(await contendedCache.get(testSubcacheName, 'missing'), isNull);
+        },
+      );
+    });
   });
+}
+
+final class _ContendedCacheService extends InMemoryCacheService {
+  _ContendedCacheService({this.onTryLockContended});
+
+  final Future<void> Function(CacheService cache)? onTryLockContended;
+
+  @override
+  Future<bool> tryLock(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl, [
+    int retries = 5,
+  ]) async {
+    await onTryLockContended?.call(this);
+    return false;
+  }
 }

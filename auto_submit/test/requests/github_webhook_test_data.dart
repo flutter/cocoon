@@ -80,6 +80,11 @@ String generateWebhookEvent({
     }''';
 }
 
+/// Builds a [PullRequest] for tests.
+///
+/// As in GitHub's own payloads, the repository appears only under `base.repo`
+/// and `head.repo`. There is no top-level `repo`, so [PullRequest.repo] is
+/// null, as it is in production.
 PullRequest generatePullRequest({
   String labelName = 'cla: yes',
   String? autosubmitLabel = kAutosubmitLabel,
@@ -102,7 +107,7 @@ PullRequest generatePullRequest({
       "number": $prNumber,
       "state": "$state",
       "title": ${jsonEncode(title)},
-      "html_url": "https://github.com/$login/$repoName/pulls/$prNumber",
+      "html_url": "https://github.com/$login/$repoName/pull/$prNumber",
       "user": {
         "login": "$author",
         "id": 1
@@ -139,7 +144,6 @@ PullRequest generatePullRequest({
         }
       },
       "base": {
-        "label": "octocat:master",
         "label": "octocat:main",
         "ref": "$baseRef",
         "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
@@ -153,17 +157,6 @@ PullRequest generatePullRequest({
             "avatar_url": "https://github.com/images/error/octocat_happy.gif",
             "html_url": "https://github.com/octocat"
           }
-        }
-      },
-      "repo": {
-        "id": 1296269,
-        "name": "$repoName",
-        "full_name": "$login/$repoName",
-        "owner": {
-          "login": "$login",
-          "id": 1,
-          "avatar_url": "https://github.com/images/error/octocat_happy.gif",
-          "html_url": "https://github.com/octocat"
         }
       },
       "author_association": "$authorAssociation",

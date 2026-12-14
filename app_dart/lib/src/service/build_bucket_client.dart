@@ -20,10 +20,11 @@ import 'access_token_provider.dart';
 class BuildBucketClient {
   /// Creates a new build bucket Client.
   ///
-  /// The [buildBucketUri] parameter must not be null, and will be defaulted to
-  /// [kDefaultBuildBucketUri] if not specified.
+  /// The [buildBucketBuildUri] and [buildBucketBuilderUri] parameters must not
+  /// be null, and will be defaulted to [kDefaultBuildBucketBuildUri] and
+  /// [kDefaultBuildBucketBuilderUri] respectively if not specified.
   ///
-  /// The [httpClient] parameter will be defaulted to `HttpClient()` if not
+  /// The [httpClient] parameter will be defaulted to `http.Client()` if not
   /// specified or null.
   BuildBucketClient({
     this.buildBucketBuilderUri = kDefaultBuildBucketBuilderUri,
@@ -201,7 +202,7 @@ class BuildBucketClient {
     return listBuildersResponse;
   }
 
-  /// Closes the underlying [HttpClient].
+  /// Closes the underlying [http.Client].
   ///
   /// Once this call completes, additional RPC requests will throw an exception.
   void close() {

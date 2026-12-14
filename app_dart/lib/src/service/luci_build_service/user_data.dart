@@ -114,7 +114,7 @@ abstract final class PresubmitUserData extends BuildBucketUserData {
   /// The check suite ID to which check run belongs.
   int? get checkSuiteId;
 
-  /// The check run ID of the MQ guard build associated with this presubmit.
+  /// The ID of the "Dashboard Checks" guard check run for this presubmit.
   /// Used for Unified check runs.
   int? get guardCheckRunId;
 

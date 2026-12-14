@@ -89,16 +89,13 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// The [http.Client] to use for requests.
   http.Client get httpClient => _httpClient;
 
-  /// List of Github presubmit supported repos.
+  /// List of Github presubmit supported repos, backed by dynamic
+  /// `ciEnabledRepos` configuration.
   ///
   /// This adds support for the `waiting for tree to go green label` to the repo.
   ///
   /// Relies on the GitHub Checks API being enabled for this repo.
-  Set<gh.RepositorySlug> get supportedRepos => <gh.RepositorySlug>{
-    cocoonSlug,
-    flutterSlug,
-    packagesSlug,
-  };
+  Set<gh.RepositorySlug> get supportedRepos => flags.ciEnabledRepoSlugs;
 
   /// Repositories that have all tasks scheduled immediately upon merge.
   ///
@@ -149,7 +146,7 @@ interface class Config extends DynamicallyUpdatedConfig {
     return defaultBranches[slug] ?? kDefaultBranchName;
   }
 
-  /// Memorystore subcache name to store [CocoonConfig] values in.
+  /// Memorystore subcache name to store [Config] values in.
   static const String configCacheName = 'config';
 
   /// Default properties when rerunning a prod build.
@@ -193,11 +190,35 @@ interface class Config extends DynamicallyUpdatedConfig {
 
   Future<String> get githubAppId => _getSingleValue('APP_DART_GITHUBAPP_ID');
 
-  Future<Map<String, dynamic>> get githubAppInstallations async {
-    final installations = await _getSingleValue(
-      'APP_DART_GITHUBAPP_INSTALLATIONS',
-    );
-    return jsonDecode(installations) as Map<String, dynamic>;
+  // Pluggable CI JWKS properties (Google Cloud KMS).
+
+  /// Default Cloud KMS location for Pluggable CI JWKS keys.
+  static const String jwksDefaultKmsLocation = 'global';
+
+  /// Default Cloud KMS key ring name for Pluggable CI JWKS keys.
+  static const String jwksDefaultKmsKeyRing = 'cocoon-jwks';
+
+  /// Default Cloud KMS CryptoKey name for Pluggable CI JWKS keys.
+  static const String jwksDefaultKmsCryptoKey = 'pluggable-ci';
+
+  /// Cache TTL for JWKS responses (aligns with RFC 610.0002 10-minute key rotation window).
+  static const Duration jwksCacheTtl = Duration(minutes: 5);
+
+  /// Builds and validates a Cloud KMS CryptoKey resource name for Pluggable CI JWKS keys.
+  static String jwksKmsCryptoKeyName({
+    String projectId = flutterGcpProjectId,
+    String location = jwksDefaultKmsLocation,
+    String keyRing = jwksDefaultKmsKeyRing,
+    String cryptoKey = jwksDefaultKmsCryptoKey,
+  }) {
+    final name =
+        'projects/$projectId/locations/$location/keyRings/$keyRing/cryptoKeys/$cryptoKey';
+    if (!CloudKmsService.isValidCryptoKeyName(name)) {
+      throw FormatException(
+        'Invalid Cloud KMS CryptoKey resource name: "$name".',
+      );
+    }
+    return name;
   }
 
   // Default recipe bundle used when the PR's base branch name does not exist in
@@ -429,53 +450,28 @@ interface class Config extends DynamicallyUpdatedConfig {
 
   Future<String> generateGithubToken(gh.RepositorySlug slug) async {
     final cacheKey = 'githubToken-${slug.fullName}';
-
-    // 1. Fast path: check cache first without locking
-    final cachedValue = await _cache.get(configCacheName, cacheKey);
-    if (cachedValue != null) {
-      return String.fromCharCodes(cachedValue);
-    }
-
     // GitHub's secondary rate limits are run into very frequently when making auth tokens.
-    String? token;
-    // 2. Slow path: acquire distributed lock to generate safely
-    await _cache.tryLock(cacheKey, () async {
-      // 3. Double-check cache inside the lock
-      final doubleCheckedValue = await _cache.get(configCacheName, cacheKey);
-      if (doubleCheckedValue != null) {
-        token = String.fromCharCodes(doubleCheckedValue);
-        return;
-      }
-      final newValue = await _generateGithubToken(slug);
-      await _cache.set(
-        configCacheName,
-        cacheKey,
-        newValue,
-        ttl: const Duration(minutes: 8),
-      );
-      token = String.fromCharCodes(newValue);
-    }, const Duration(seconds: 30));
-
-    // Fallback: if we failed to acquire the lock (highly unlikely but possible on contention timeout),
-    // we generate a token anyway to prevent failing the request.
-    if (token == null) {
-      final newValue = await _generateGithubToken(slug);
-      await _cache.set(
-        configCacheName,
-        cacheKey,
-        newValue,
-        ttl: const Duration(minutes: 8),
-      );
-      return String.fromCharCodes(newValue);
-    }
-
-    return token!;
+    final bytes = await _cache.getOrCreateLocked(
+      configCacheName,
+      cacheKey,
+      lockKey: cacheKey,
+      ttl: const Duration(minutes: 8),
+      lockTtl: const Duration(seconds: 30),
+      createFn: () => _generateGithubToken(slug),
+    );
+    return String.fromCharCodes(bytes!);
   }
 
   Future<Uint8List> _generateGithubToken(gh.RepositorySlug slug) async {
-    final appInstallations = await githubAppInstallations;
     final appInstallation =
-        appInstallations[slug.fullName]['installation_id'] as String?;
+        flags.githubAppInstallations[slug.fullName] ??
+        flags.githubAppInstallations[slug.fullName.toLowerCase()];
+    if (appInstallation == null) {
+      throw StateError(
+        'Missing GitHub App installation ID for ${slug.fullName} '
+        'in dynamic config githubAppInstallations',
+      );
+    }
     final jsonWebToken = generateGitHubJws(
       privateKeyPem: await githubPrivateKey,
       githubAppId: await githubAppId,

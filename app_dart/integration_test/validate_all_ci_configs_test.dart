@@ -41,6 +41,7 @@ Future<void> main() async {
           slug: config.slug,
           branch: Config.defaultBranch(config.slug),
           config: currentSchedulerConfig,
+          validate: true,
         );
       } on FormatException catch (e) {
         fail(e.message);

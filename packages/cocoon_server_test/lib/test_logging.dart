@@ -9,17 +9,17 @@ import 'package:test_api/scaffolding.dart';
 
 /// Overrides [internal.log] to use a [BufferedLogger] per-test instance.
 ///
-/// Note that by using this method, [internal.log], the production root logger
+/// Note that by using this method, `Logger.root`, the production root logger
 /// instance (https://github.com/flutter/flutter/issues/164652) is no longer
 /// written to, meaning that assertions against it will need to be re-written.
 ///
-/// To assert against [log2], use `package:cocoon_common_test`:
+/// To assert against [internal.log], use `package:cocoon_common_test`:
 /// ```dart
 /// // Has a single log message with a specific message:
 /// expect(
-///   log2,
+///   log,
 ///   bufferedLoggerOf(equals([
-///     logThat(equals('A big bad thing happened!'))
+///     logThat(message: equals('A big bad thing happened!'))
 ///   ]))
 /// );
 /// ```
@@ -40,7 +40,7 @@ void useTestLoggerPerTest() {
   late BufferedLogger testLogger;
 
   setUp(() {
-    internal.overrideLog2ForTesting(testLogger = BufferedLogger());
+    internal.overrideLogForTesting(testLogger = BufferedLogger());
   });
 
   tearDown(() {

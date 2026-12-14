@@ -6,4 +6,4 @@ analyzer:
 
 linter:
   rules:
-    constant_identifier_names: false # we have all capitalized enums in check_for_waiting_pull_requests_test.dart
+    constant_identifier_names: false # we have all capitalized enums and constants, e.g. in lib/validations/validation.dart

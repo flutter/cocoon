@@ -59,6 +59,26 @@ cron:
   url: /api/check_flaky_builders
   schedule: every wednesday 9:20
 
+- description: detect and flag packages tests with high flaky rates 1
+  url: /api/file_flaky_issue_and_pr?threshold=0.02&repo=flutter/packages
+  schedule: every wednesday 11:30
+
+- description: detect and flag packages tests with high flaky rates 2
+  url: /api/file_flaky_issue_and_pr?threshold=0.02&repo=flutter/packages
+  schedule: every wednesday 12:00
+
+- description: detect and flag packages tests with high flaky rates 3
+  url: /api/file_flaky_issue_and_pr?threshold=0.02&repo=flutter/packages
+  schedule: every wednesday 12:30
+
+- description: update existing packages flake issues with latest statistics
+  url: /api/update_existing_flaky_issues?threshold=0.02&repo=flutter/packages
+  schedule: every wednesday 11:40
+
+- description: check flaky packages builders to deflake
+  url: /api/check_flaky_builders?repo=flutter/packages
+  schedule: every wednesday 11:50
+
 - description: check pull requests in the autosubmit bot
   url: /check-pull-request
   target: auto-submit

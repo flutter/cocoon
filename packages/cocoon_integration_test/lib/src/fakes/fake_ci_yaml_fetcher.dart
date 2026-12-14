@@ -38,7 +38,8 @@ final class FakeCiYamlFetcher implements CiYamlFetcher {
 
   /// The value that should be returned as a canned response for [getCiYamlByCommit].
   ///
-  /// If omitted (`null`) defaults to a configuration with a single target.
+  /// If omitted (`null`) defaults to a configuration with a single target in
+  /// each of [CiType.any] and [CiType.fusionEngine].
   CiYamlSet? ciYaml;
 
   /// Sets [ciYaml] by loading a YAML document.

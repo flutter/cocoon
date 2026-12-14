@@ -163,7 +163,11 @@ class DashboardFirebaseAuthentication implements AuthenticationProvider {
   }
 }
 
-/// Firebase authentication for engprod @google.com
+/// Firebase authentication for administrators, intended for engprod Googlers.
+///
+/// A token is authorized if its email is verified and has an [AdminAccount]
+/// document in the `admin_accounts` Firestore collection. The email's domain
+/// is not checked.
 class DashboardFirebaseAdminAuthentication implements AuthenticationProvider {
   DashboardFirebaseAdminAuthentication({
     required FirebaseJwtValidator validator,
@@ -182,7 +186,8 @@ class DashboardFirebaseAdminAuthentication implements AuthenticationProvider {
   final FirebaseJwtValidator _validator;
   final FirestoreService _firestore;
 
-  /// Attempt to validate a JWT as a Firebase token with email @google.com.
+  /// Attempt to validate a JWT as a Firebase token whose verified email has an
+  /// [AdminAccount].
   @override
   Future<AuthenticatedContext> authenticate(Request request) async {
     try {

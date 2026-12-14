@@ -94,7 +94,7 @@ void main() {
     );
 
     final result = (await decodeHandlerBody<String>())!;
-    expect(result, <String>[commit2.sha, commit1.sha]);
+    expect(result, <String>[commit1.sha, commit2.sha]);
   });
 
   test(
@@ -138,8 +138,8 @@ void main() {
   test('should return commits with both flaky and succeeded tasks', () async {
     buildStatusService = FakeBuildStatusService(
       commitTasksStatuses: [
-        CommitTasksStatus(commit1, [task1Succeed]),
-        CommitTasksStatus(commit2, [task1Succeed, task4SucceedFlaky]),
+        CommitTasksStatus(commit1, [task1Succeed, task4SucceedFlaky]),
+        CommitTasksStatus(commit2, [task1Succeed, task3FailedFlaky]),
       ],
     );
     handler = GetGreenCommits(
@@ -148,7 +148,7 @@ void main() {
     );
 
     final result = (await decodeHandlerBody<String>())!;
-    expect(result, <String>[commit2.sha, commit1.sha]);
+    expect(result, <String>[commit1.sha, commit2.sha]);
   });
 
   test('should return branched commits', () async {

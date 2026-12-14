@@ -83,7 +83,7 @@ final class TreeStatusChange extends AppDocument<TreeStatusChange> {
     return TreeStatusChange.fromDocument(result);
   }
 
-  /// Create [BuildStatusSnapshot] from a GithubBuildStatus Document.
+  /// Create [TreeStatusChange] from a TreeStatusChange Document.
   TreeStatusChange.fromDocument(super.document);
 
   static const _fieldCreateTimestamp = 'createTimestamp';

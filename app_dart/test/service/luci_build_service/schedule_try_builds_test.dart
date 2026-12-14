@@ -18,12 +18,11 @@ import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:cocoon_service/src/service/flags/ordered_presubmit_flags.dart';
-import 'package:cocoon_service/src/service/flags/reset_failed_check_run.dart';
+import 'package:cocoon_service/src/service/github_checks_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service/build_tags.dart';
 import 'package:cocoon_service/src/service/luci_build_service/engine_artifacts.dart';
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
-import 'package:cocoon_service/src/service/scheduler.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:github/github.dart';
 import 'package:mockito/mockito.dart';
@@ -464,15 +463,70 @@ void main() {
         expect(userData.guardCheckRunId, 1234);
         expect(userData.stage, CiStage.fusionTests);
         expect(userData.checkRunId, isNull);
+      },
+    );
 
-        final tags = BuildTags.fromStringPairs(scheduleBuild.tags);
-        expect(
-          tags.buildTags.contains(
-            GuardCheckRunIdBuildTag(guardCheckRunId: 1234),
-          ),
-          isTrue,
-          reason: 'Should have GuardCheckRunIdBuildTag',
+    test(
+      'dual-writes legacy Dashboard Checks alias in PrCheckRuns for Merge Queue Guard',
+      () async {
+        final pullRequest = generatePullRequest(
+          id: 1,
+          repo: 'flutter',
+          headSha: 'headsha123',
         );
+        final buildTarget = generateTarget(
+          1,
+          properties: {'os': 'abc'},
+          slug: RepositorySlug.full('flutter/flutter'),
+          name: 'Linux foo',
+        );
+        luci = LuciBuildService(
+          config: FakeConfig(dynamicConfig: DynamicConfig()),
+          cache: CacheService.inMemory(),
+          buildBucketClient: mockBuildBucketClient,
+          githubChecksUtil: mockGithubChecksUtil,
+          pubsub: pubSub,
+          gerritService: gerritService,
+          firestore: firestore,
+        );
+
+        final mergeQueueGuard = generateCheckRun(
+          1234,
+          name: Config.kMergeQueueLockName,
+        );
+
+        await luci.scheduleTryBuilds(
+          pullRequest: pullRequest,
+          targets: [buildTarget],
+          engineArtifacts: EngineArtifacts.builtFromSource(
+            commitSha: pullRequest.head!.sha!,
+          ),
+          mergeQueueGuard: mergeQueueGuard,
+          stage: CiStage.fusionTests,
+        );
+
+        expect(
+          firestore,
+          existsInStorage(PrCheckRuns.metadata, [
+            isPrCheckRun.hasCheckRuns({
+              Config.kMergeQueueLockName: '1234',
+              Config.kDashboardCheckName: '1234',
+            }),
+          ]),
+        );
+
+        final foundByGuard = await PrCheckRuns.findPullRequestFor(
+          firestore,
+          1234,
+          Config.kMergeQueueLockName,
+        );
+        final foundByLegacy = await PrCheckRuns.findPullRequestFor(
+          firestore,
+          1234,
+          Config.kDashboardCheckName,
+        );
+        expect(foundByGuard.number, pullRequest.number);
+        expect(foundByLegacy.number, pullRequest.number);
       },
     );
 
@@ -635,7 +689,7 @@ void main() {
     );
 
     test(
-      're-creates Presubmit check run on reScheduleTryBuilds when resetFailedCheckRun is enabled and failedJobs == 0',
+      're-creates Presubmit check run on reScheduleTryBuilds for Merge Queue Guard-only PR when failedJobs == 0',
       () async {
         final pullRequest = generatePullRequest(
           id: 1,
@@ -650,23 +704,9 @@ void main() {
           name: 'Linux foo',
         );
 
-        luci = LuciBuildService(
-          config: FakeConfig(
-            dynamicConfig: DynamicConfig(
-              resetFailedCheckRun: ResetFailedCheckRun(useForAll: true),
-            ),
-          ),
-          cache: CacheService.inMemory(),
-          buildBucketClient: mockBuildBucketClient,
-          githubChecksUtil: mockGithubChecksUtil,
-          pubsub: pubSub,
-          gerritService: gerritService,
-          firestore: firestore,
-        );
-
         final checkRunGuard = generateCheckRun(
           1234,
-          name: Config.kDashboardCheckName,
+          name: Config.kMergeQueueLockName,
         );
 
         final guard = PresubmitGuard(
@@ -705,7 +745,7 @@ void main() {
             engineArtifacts: EngineArtifacts.builtFromSource(
               commitSha: pullRequest.head!.sha!,
             ),
-            dashboardChecks: checkRunGuard,
+            mergeQueueGuard: checkRunGuard,
             stage: CiStage.fusionTests,
           ),
           completion([isTarget.hasName('Linux foo')]),
@@ -719,17 +759,18 @@ void main() {
             Config.kPresubmitCheckName,
             output: const CheckRunOutput(
               title: Config.kPresubmitCheckName,
-              summary: Scheduler.kPresubmitCheckDescription,
+              summary: GithubChecksService.kPresubmitCheckDescription,
             ),
             status: CheckRunStatus.inProgress,
-            detailsUrl: checkRunGuard.detailsUrl,
+            detailsUrl:
+                'https://flutter-dashboard.appspot.com/#/presubmit?repo=flutter&sha=headsha123',
           ),
         ).called(1);
       },
     );
 
     test(
-      'does not re-create Presubmit check run on reScheduleTryBuilds when resetFailedCheckRun is enabled and failedJobs > 0',
+      're-creates Presubmit check run on reScheduleTryBuilds for legacy Dashboard Checks PR when failedJobs == 0',
       () async {
         final pullRequest = generatePullRequest(
           id: 1,
@@ -745,11 +786,7 @@ void main() {
         );
 
         luci = LuciBuildService(
-          config: FakeConfig(
-            dynamicConfig: DynamicConfig(
-              resetFailedCheckRun: ResetFailedCheckRun(useForAll: true),
-            ),
-          ),
+          config: FakeConfig(dynamicConfig: DynamicConfig()),
           cache: CacheService.inMemory(),
           buildBucketClient: mockBuildBucketClient,
           githubChecksUtil: mockGithubChecksUtil,
@@ -758,9 +795,96 @@ void main() {
           firestore: firestore,
         );
 
-        final checkRunGuard = generateCheckRun(
+        final dashboardChecks = generateCheckRun(
           1234,
           name: Config.kDashboardCheckName,
+        );
+        final mergeQueueGuard = generateCheckRun(
+          5678,
+          name: Config.kMergeQueueLockName,
+        );
+
+        final guard = PresubmitGuard(
+          checkRun: dashboardChecks,
+          checkRunGuard: mergeQueueGuard,
+          headSha: 'headsha123',
+          slug: RepositorySlug.full('flutter/flutter'),
+          prNum: pullRequest.number!,
+          stage: CiStage.fusionTests,
+          creationTime: 123456789,
+          author: pullRequest.user!.login!,
+          jobs: {'Linux foo': TaskStatus.waitingForBackfill},
+        );
+        await firestore.writeViaTransaction(
+          documentsToWrites([guard], exists: false),
+        );
+
+        when(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            any,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: anyNamed('status'),
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        ).thenAnswer(
+          (_) async => generateCheckRun(999, name: Config.kPresubmitCheckName),
+        );
+
+        await expectLater(
+          luci.reScheduleTryBuilds(
+            pullRequest: pullRequest,
+            targets: {buildTarget: 2},
+            engineArtifacts: EngineArtifacts.builtFromSource(
+              commitSha: pullRequest.head!.sha!,
+            ),
+            dashboardChecks: dashboardChecks,
+            mergeQueueGuard: mergeQueueGuard,
+            stage: CiStage.fusionTests,
+          ),
+          completion([isTarget.hasName('Linux foo')]),
+        );
+
+        verify(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            RepositorySlug.full('flutter/flutter'),
+            'headsha123',
+            Config.kPresubmitCheckName,
+            output: const CheckRunOutput(
+              title: Config.kPresubmitCheckName,
+              summary: GithubChecksService.kPresubmitCheckDescription,
+            ),
+            status: CheckRunStatus.inProgress,
+            detailsUrl:
+                'https://flutter-dashboard.appspot.com/#/presubmit?repo=flutter&sha=headsha123',
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'does not re-create Presubmit check run on reScheduleTryBuilds when failedJobs > 0',
+      () async {
+        final pullRequest = generatePullRequest(
+          id: 1,
+          repo: 'flutter',
+          headSha: 'headsha123',
+        );
+
+        final buildTarget = generateTarget(
+          1,
+          properties: {'os': 'abc'},
+          slug: RepositorySlug.full('flutter/flutter'),
+          name: 'Linux foo',
+        );
+
+        final checkRunGuard = generateCheckRun(
+          1234,
+          name: Config.kMergeQueueLockName,
         );
 
         final guard = PresubmitGuard(
@@ -787,7 +911,7 @@ void main() {
             engineArtifacts: EngineArtifacts.builtFromSource(
               commitSha: pullRequest.head!.sha!,
             ),
-            dashboardChecks: checkRunGuard,
+            mergeQueueGuard: checkRunGuard,
             stage: CiStage.fusionTests,
           ),
           completion([isTarget.hasName('Linux foo')]),

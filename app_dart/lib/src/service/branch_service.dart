@@ -32,17 +32,17 @@ interface class BranchService {
   final RetryOptions _retryOptions;
   final HttpClientProvider _httpClientProvider;
 
-  /// Creates a flutter/recipes branch that aligns to a flutter/engine commit.
+  /// Creates a flutter/recipes branch that aligns to a flutter/flutter commit.
   ///
   /// Take the example repo history:
-  ///   flutter/engine: A -> B -> C -> D -> E
+  ///   flutter/flutter: A -> B -> C -> D -> E
   ///   flutter/recipes: V -> W -> X -> Y -> Z
   ///
-  /// If flutter/engine branches at C, this finds the flutter/recipes commit that should be used for C.
+  /// If flutter/flutter branches at C, this finds the flutter/recipes commit that should be used for C.
   /// The best guess for a flutter/recipes commit that aligns with C is whatever was the most recently committed
   /// before C was committed.
   ///
-  /// Once the flutter/recipes commit is found, it is branched to match flutter/engine.
+  /// Once the flutter/recipes commit is found, it is branched to match flutter/flutter.
   ///
   /// Generally, this should work. However, some edge cases may require CPs. Such as when commits land in a
   /// short timespan, and require the release manager to CP onto the recipes branch (in the case of reverts).
@@ -52,8 +52,8 @@ interface class BranchService {
       '${recipesSlug.owner}-review.googlesource.com',
       recipesSlug.name,
       filterRegex: branch,
-    )).contains(branch)) {
-      // subString is a regex, and can return multiple matches
+    )).contains('refs/heads/$branch')) {
+      // filterRegex is a regex, and can return multiple matches
       log.warn('$branch already exists for $recipesSlug');
       throw BadRequestException('$branch already exists');
     }
@@ -90,10 +90,12 @@ interface class BranchService {
     );
   }
 
-  /// Returns a Map that contains the latest google3 roll, beta, and stable branches.
+  /// Returns an entry for the default branch, followed by one for the release
+  /// candidate branch of each channel in [Config.releaseBranches].
   ///
-  /// Latest beta and stable branches are retrieved based on 'beta' and 'stable' tags. Dev branch is retrived
-  /// as the latest flutter candidate branch.
+  /// Each release candidate branch name is read from
+  /// [Config.releaseCandidateBranchPath] on that channel's branch; channels for
+  /// which the file cannot be fetched are omitted.
   Future<List<rpc_model.Branch>> getReleaseBranches({
     required gh.RepositorySlug slug,
   }) async {

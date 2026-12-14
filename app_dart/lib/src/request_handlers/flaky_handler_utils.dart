@@ -54,7 +54,6 @@ const String kModifyMode =
 const String kModifyType = 'blob';
 
 const int kSuccessBuildNumberLimit = 3;
-const int kFlayRatioBuildNumberList = 10;
 const double kDefaultFlakyRatioThreshold = 0.02;
 const int kGracePeriodForClosedFlake = 15; // days
 const String kRepoKey = 'repo';

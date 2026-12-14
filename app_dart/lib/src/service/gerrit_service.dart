@@ -166,7 +166,7 @@ interface class GerritService {
     final response = await client.get(url);
     if (throwOnError && !_responseIsAcceptable(response)) {
       throw InternalServerError(
-        'Gerrit returned ${response.statusCode} which is not 200 or 202',
+        'Gerrit returned ${response.statusCode} which is not 200, 201 or 202',
       );
     }
     return response;
@@ -181,7 +181,7 @@ interface class GerritService {
     final response = await client.put(url, body: body);
     if (!_responseIsAcceptable(response)) {
       throw InternalServerError(
-        'Gerrit returned ${response.statusCode} which is not 200 or 202',
+        'Gerrit returned ${response.statusCode} which is not 200, 201 or 202',
       );
     }
     log.info('Sent PUT to $url');
@@ -194,5 +194,6 @@ interface class GerritService {
 
   bool _responseIsAcceptable(http.BaseResponse response) =>
       response.statusCode == HttpStatus.ok ||
+      response.statusCode == HttpStatus.created ||
       response.statusCode == HttpStatus.accepted;
 }

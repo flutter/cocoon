@@ -307,7 +307,6 @@ class IosDevice implements Device {
       await eval(fullPathIdevicediagnostics, <String>[
         'restart',
       ], processManager: processManager);
-      // ignore: avoid_catching_errors
     } on BuildFailedException catch (error) {
       stderr.write('device restart fails: $error');
       return false;
@@ -333,7 +332,6 @@ class IosDevice implements Device {
       result = await eval(fullPathIdeviceInstaller, <String>[
         '-l',
       ], processManager: processManager);
-      // ignore: avoid_catching_errors
     } on BuildFailedException catch (error) {
       stderr.write('list applications fails: $error');
       return false;
@@ -359,7 +357,6 @@ class IosDevice implements Device {
           bundleIdentifier,
         ], processManager: processManager);
       }
-      // ignore: avoid_catching_errors
     } on BuildFailedException catch (error) {
       stderr.write('uninstall applications fails: $error');
       return false;

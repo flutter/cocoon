@@ -29,14 +29,13 @@ class DataSeeder {
       return;
     }
 
-    // Use a fixed seed for reproducibility in tests, matching DevelopmentCocoonService
+    // Default to the current time; tests pass a fixed [now] for reproducibility
     now ??= DateTime.now();
-    final random = math.Random(now.millisecondsSinceEpoch);
 
     // Seed Commits and Tasks
     for (final repo in ['flutter', 'cocoon', 'packages']) {
       final branch = defaultBranches[repo]!;
-      _seedCommitStatuses(now, random, repo, branch);
+      _seedCommitStatuses(now, repo, branch);
     }
 
     // Seed Tree Status Changes
@@ -584,7 +583,6 @@ class DataSeeder {
       prCheckRuns.add(_createPrCheckRuns(guard));
     }
 
-    // Add some checks with multiple attempts for testing fetchPresubmitJobDetails
     _server.firestore.putDocuments(guards);
     _server.firestore.putDocuments(checks);
     _server.firestore.putDocuments(prCheckRuns);
@@ -831,12 +829,7 @@ Additionally, if the change to the default padding is intended to be global acro
     )..name = docName;
   }
 
-  void _seedCommitStatuses(
-    DateTime now,
-    math.Random random,
-    String repo,
-    String branch,
-  ) {
+  void _seedCommitStatuses(DateTime now, String repo, String branch) {
     const commitGap = 2 * 60 * 1000; // 2 minutes between commits
     final baseTimestamp = now.millisecondsSinceEpoch;
 
@@ -847,7 +840,7 @@ Additionally, if the change to the default padding is intended to be global acro
 
     for (var index = 0; index < commitCount; index += 1) {
       final commitTimestamp = baseTimestamp - ((index + 1) * commitGap);
-      // Use the same random sequence as DevelopmentCocoonService
+      // Seed the per-commit random sequence from the commit timestamp
       final commitRandom = math.Random(commitTimestamp);
 
       // Generate a stable and unique SHA for each commit
@@ -933,7 +926,7 @@ Additionally, if the change to the default padding is intended to be global acro
           15
         else
           1,
-        if (taskIndex % 20 == 0) 30,
+        if (taskIndex % 20 == 0) 30 else 0, // TaskStatus.skipped
         1, // TaskStatus.cancelled
       ];
 
@@ -943,7 +936,7 @@ Additionally, if the change to the default padding is intended to be global acro
       );
       var weightedIndex = random.nextInt(maxProbability);
       var statusIndex = 0;
-      while (weightedIndex > statusesProbability[statusIndex]) {
+      while (weightedIndex >= statusesProbability[statusIndex]) {
         weightedIndex -= statusesProbability[statusIndex];
         statusIndex += 1;
       }

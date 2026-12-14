@@ -307,7 +307,6 @@ void main() {
     });
 
     test('File issues and suppressions up to issueAndPRLimit', () async {
-      // when gets the content of .ci.yaml
       config = FakeConfig(
         githubService: GithubService(mockGitHubClient),
         githubClient: mockGitHubClient,
@@ -319,6 +318,7 @@ void main() {
         bigQuery: mockBigQueryService,
         testSuppression: suppression,
       );
+      // when gets the content of .ci.yaml
       when(
         mockRepositoriesService.getContents(
           captureAny,

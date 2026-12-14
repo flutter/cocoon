@@ -14,6 +14,7 @@ import 'http_utils.dart';
 /// A response encapsulates:
 /// - the [contentType], if omitted a default is used;
 /// - the [statusCode], if omitted [HttpStatus.ok] is used;
+/// - optional [headers] to write to the HTTP response;
 /// - the [body] contents as `Stream<Uint8List>`.
 ///
 /// To return a response of a different underlying data type, use a constructor:
@@ -23,7 +24,10 @@ import 'http_utils.dart';
 /// - or [Response.emptyOk] for a default (empty) response that is always `200`.
 @immutable
 abstract final class Response {
-  const Response({this.statusCode = HttpStatus.ok});
+  const Response({
+    this.statusCode = HttpStatus.ok,
+    this.headers = const <String, String>{},
+  });
 
   /// Creates an UTF-8 string response of [content].
   ///
@@ -32,6 +36,7 @@ abstract final class Response {
     String content, { //
     MediaType? contentType,
     int statusCode,
+    Map<String, String> headers,
   }) = _StringBody;
 
   /// Creates a byte-encoded stream of [content].
@@ -41,6 +46,7 @@ abstract final class Response {
     Stream<Uint8List> content, { //
     MediaType? contentType,
     int statusCode,
+    Map<String, String> headers,
   }) = _StreamBody;
 
   /// Creates a [Response] that serializes the specified JSON [value].
@@ -50,7 +56,11 @@ abstract final class Response {
   /// [Map] of other JSON types).
   ///
   /// By default, uses [kContentTypeJson] and [HttpStatus.ok].
-  factory Response.json(Object? value, {int statusCode}) = _JsonBody;
+  factory Response.json(
+    Object? value, {
+    int statusCode,
+    Map<String, String> headers,
+  }) = _JsonBody;
 
   /// A [Response] with an _empty_ [body] and [HttpStatus.ok].
   static const Response emptyOk = _EmptyBody();
@@ -60,6 +70,9 @@ abstract final class Response {
 
   /// Status code of the response.
   final int statusCode;
+
+  /// Additional HTTP headers to write to the response.
+  final Map<String, String> headers;
 
   /// Contents of the response body as bytes.
   ///
@@ -82,6 +95,7 @@ final class _StringBody extends Response {
   const _StringBody(
     this._content, { //
     super.statusCode,
+    super.headers,
     MediaType? contentType,
   }) : _contentType = contentType;
 
@@ -103,7 +117,7 @@ final class _StringBody extends Response {
 }
 
 final class _JsonBody extends Response {
-  const _JsonBody(this._content, {super.statusCode});
+  const _JsonBody(this._content, {super.statusCode, super.headers});
   final Object? _content;
 
   @override
@@ -127,6 +141,7 @@ final class _StreamBody extends Response {
   const _StreamBody(
     this._stream, { //
     super.statusCode,
+    super.headers,
     MediaType? contentType,
   }) : _contentType = contentType;
 

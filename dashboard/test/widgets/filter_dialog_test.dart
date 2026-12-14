@@ -173,11 +173,8 @@ void main() {
     await tester.tap(find.text(TaskStatus.succeeded.value));
     await tester.pump();
 
-    expect(
-      find.text('Show 0 jobs'),
-      findsNothing,
-    ); // Should be 0 if unselected, but we have validation to keep at least one.
-    // Actually our validation prevents unselecting the LAST one.
+    expect(find.text('Show 0 jobs'), findsNothing);
+    // Our validation only prevents unselecting the LAST one.
     // If we unselect linux, mac is still there. If we unselect succeeded, failed is still there.
     // 'mac test1' is failed. So it should show 1 job.
     expect(find.text('Show 1 jobs'), findsOneWidget);

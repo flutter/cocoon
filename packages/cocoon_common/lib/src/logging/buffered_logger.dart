@@ -155,7 +155,7 @@ final class StringLogRecord extends LogRecord {
   final String message;
 }
 
-///
+/// A [LogRecord] that was invoked as a result of [BufferedLogger.logJson].
 final class JsonLogRecord extends LogRecord {
   JsonLogRecord._(
     this.message, {
