@@ -8,6 +8,7 @@ import 'package:gql/language.dart' as lang;
 import 'package:graphql/client.dart' hide JsonSerializable;
 import 'package:json_annotation/json_annotation.dart';
 
+import '../config.dart';
 import 'want_lgtm_models.dart';
 
 part 'want_lgtm_graphql.g.dart';
@@ -34,6 +35,9 @@ final class WantLgtmGraphQLClient {
   );
   static final DocumentNode _timelinePageQuery = lang.parseString(
     _kTimelinePageQuery,
+  );
+  static final DocumentNode _openPrsPageQuery = lang.parseString(
+    _kOpenPrsPageQuery,
   );
 
   final GraphQLClient _client;
@@ -85,6 +89,39 @@ final class WantLgtmGraphQLClient {
       reviews: reviews,
       timelineEvents: timelineEvents,
       queryCount: queryCount,
+    );
+  }
+
+  /// Fetches a single page of open pull requests in ascending creation order,
+  /// including whether each head commit already has a `WANT_LGTM` check run
+  /// from [appId].
+  Future<WantLgtmOpenPrsPage> fetchOpenPrsPage(
+    RepositorySlug slug, {
+    required int appId,
+    int pageSize = 100,
+    String? cursor,
+  }) async {
+    final data = await _execute(_openPrsPageQuery, <String, Object?>{
+      'owner': slug.owner,
+      'name': slug.name,
+      'appId': appId,
+      'pageSize': pageSize,
+      'cursor': ?cursor,
+    });
+    final connection = _GraphQLResponse.fromJson(data).repository?.pullRequests;
+    if (connection == null) {
+      throw WantLgtmGraphQLException(
+        'Open pull requests for ${slug.fullName} not found',
+      );
+    }
+    final pullRequests = <WantLgtmOpenPrSummary>[
+      for (final node in connection.nodes) ?node?.toSummary(),
+    ];
+    final pageInfo = connection.pageInfo;
+    return WantLgtmOpenPrsPage(
+      pullRequests: pullRequests,
+      hasNextPage: pageInfo?.hasNextPage ?? false,
+      endCursor: pageInfo?.endCursor,
     );
   }
 
@@ -211,12 +248,13 @@ final class _GraphQLResponse {
 
 @JsonSerializable(anyMap: true, createToJson: false)
 final class _GraphQLRepository {
-  const _GraphQLRepository({this.pullRequest});
+  const _GraphQLRepository({this.pullRequest, this.pullRequests});
 
   factory _GraphQLRepository.fromJson(Map<String, Object?> json) =>
       _$GraphQLRepositoryFromJson(json);
 
   final _GraphQLPullRequest? pullRequest;
+  final _GraphQLConnection<_GraphQLOpenPrNode>? pullRequests;
 }
 
 @JsonSerializable(anyMap: true, createToJson: false)
@@ -352,6 +390,119 @@ final class _GraphQLTimelineNode {
       createdAt: createdAt,
     );
   }
+}
+
+@JsonSerializable(anyMap: true, createToJson: false)
+final class _GraphQLOpenPrNode {
+  const _GraphQLOpenPrNode({
+    this.number,
+    this.headRefOid,
+    this.body,
+    this.author,
+    this.commits,
+  });
+
+  factory _GraphQLOpenPrNode.fromJson(Map<String, Object?> json) =>
+      _$GraphQLOpenPrNodeFromJson(json);
+
+  final int? number;
+  final String? headRefOid;
+  final String? body;
+  final _GraphQLActor? author;
+  final _GraphQLConnection<_GraphQLPrCommitNode>? commits;
+
+  WantLgtmOpenPrSummary? toSummary() {
+    final prNumber = number;
+    if (prNumber == null) {
+      return null;
+    }
+    return WantLgtmOpenPrSummary(
+      number: prNumber,
+      headRefOid: headRefOid ?? '',
+      body: body ?? '',
+      authorLogin: author?.normalizedLogin ?? '',
+      hasWantLgtmCheckRun: _hasWantLgtmCheckRun,
+    );
+  }
+
+  bool get _hasWantLgtmCheckRun {
+    final commitNodes = commits?.nodes;
+    if (commitNodes == null) {
+      return false;
+    }
+    for (final node in commitNodes) {
+      if (node?.commit?.hasWantLgtmCheckRun ?? false) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+@JsonSerializable(anyMap: true, createToJson: false)
+final class _GraphQLPrCommitNode {
+  const _GraphQLPrCommitNode({this.commit});
+
+  factory _GraphQLPrCommitNode.fromJson(Map<String, Object?> json) =>
+      _$GraphQLPrCommitNodeFromJson(json);
+
+  final _GraphQLCommit? commit;
+}
+
+@JsonSerializable(anyMap: true, createToJson: false)
+final class _GraphQLCommit {
+  const _GraphQLCommit({this.checkSuites});
+
+  factory _GraphQLCommit.fromJson(Map<String, Object?> json) =>
+      _$GraphQLCommitFromJson(json);
+
+  final _GraphQLConnection<_GraphQLCheckSuiteNode>? checkSuites;
+
+  bool get hasWantLgtmCheckRun {
+    final suites = checkSuites?.nodes;
+    if (suites == null) {
+      return false;
+    }
+    for (final suite in suites) {
+      if (suite?.hasWantLgtmCheckRun ?? false) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+@JsonSerializable(anyMap: true, createToJson: false)
+final class _GraphQLCheckSuiteNode {
+  const _GraphQLCheckSuiteNode({this.checkRuns});
+
+  factory _GraphQLCheckSuiteNode.fromJson(Map<String, Object?> json) =>
+      _$GraphQLCheckSuiteNodeFromJson(json);
+
+  final _GraphQLConnection<_GraphQLCheckRunNode>? checkRuns;
+
+  bool get hasWantLgtmCheckRun {
+    final runs = checkRuns?.nodes;
+    if (runs == null) {
+      return false;
+    }
+    for (final run in runs) {
+      if (run?.name == Config.kWantLgtmCheckName) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+@JsonSerializable(anyMap: true, createToJson: false)
+final class _GraphQLCheckRunNode {
+  const _GraphQLCheckRunNode({this.name});
+
+  factory _GraphQLCheckRunNode.fromJson(Map<String, Object?> json) =>
+      _$GraphQLCheckRunNodeFromJson(json);
+
+  final String? name;
 }
 
 WantLgtmReviewState? _parseReviewState(Object? value) => switch (value) {
@@ -504,6 +655,47 @@ query WantLgtmTimelinePage($owner: String!, $name: String!, $number: Int!, $curs
             requestedReviewer {
               ... on User {
                 login
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+''';
+
+const String _kOpenPrsPageQuery = r'''
+query WantLgtmOpenPrsPage($owner: String!, $name: String!, $appId: Int!, $pageSize: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(
+      states: OPEN
+      orderBy: { field: CREATED_AT, direction: ASC }
+      first: $pageSize
+      after: $cursor
+    ) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        number
+        headRefOid
+        body
+        author {
+          login
+        }
+        commits(last: 1) {
+          nodes {
+            commit {
+              checkSuites(first: 5, filterBy: { appId: $appId, checkName: "WANT_LGTM" }) {
+                nodes {
+                  checkRuns(first: 5, filterBy: { checkName: "WANT_LGTM" }) {
+                    nodes {
+                      name
+                    }
+                  }
+                }
               }
             }
           }
