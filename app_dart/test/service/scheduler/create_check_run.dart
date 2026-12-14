@@ -70,10 +70,8 @@ String checkRunFor({
   CheckRunStatus status = CheckRunStatus.completed,
   int checkSuiteId = 668083231,
 }) {
-  final externalId = id * 2;
   return '''{
   "id": $id,
-  "external_id": "{$externalId}",
   "head_sha": "$sha",
   "name": "$name",
   "conclusion": "$conclusion",
