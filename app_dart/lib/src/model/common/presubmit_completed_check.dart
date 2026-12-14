@@ -42,7 +42,6 @@ class PresubmitCompletedJob {
   final String? summary;
   final int? buildNumber;
   final Int64? buildId;
-  final String? author;
 
   const PresubmitCompletedJob({
     required this.name,
@@ -61,7 +60,6 @@ class PresubmitCompletedJob {
     this.summary,
     this.buildNumber,
     this.buildId,
-    this.author,
   });
 
   /// Whether a presubmit build belongs to a GitHub merge queue.
@@ -102,7 +100,6 @@ class PresubmitCompletedJob {
       ].join('\n---\n'),
       buildNumber: build.number,
       buildId: build.id,
-      author: tagSet.author,
     );
   }
 
