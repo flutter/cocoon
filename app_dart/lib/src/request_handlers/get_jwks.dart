@@ -2,14 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cocoon_server/logging.dart';
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import '../model/jwks/ed25519_jwk.dart';
+import '../request_handling/exceptions.dart';
 import '../request_handling/http_utils.dart';
 import '../request_handling/public_api_request_handler.dart';
 import '../request_handling/request_handler.dart';
@@ -27,7 +28,7 @@ import '../service/config.dart';
 ///
 /// GET: `/api/v1/jwks`
 ///
-/// Response (`200 OK`):
+/// Response (`200 OK`, `Cache-Control: public, max-age=300`):
 /// ```json
 /// {
 ///   "keys": [
@@ -53,7 +54,17 @@ final class GetJwks extends PublicApiRequestHandler {
   final CacheService _cache;
   final CloudKmsService _cloudKms;
 
-  static final JsonUtf8Encoder _utf8JsonEncoder = JsonUtf8Encoder();
+  static const int _maxConcurrentKmsFetches = 8;
+
+  static final Map<String, String> _okHeaders =
+      Map<String, String>.unmodifiable(<String, String>{
+        HttpHeaders.cacheControlHeader:
+            'public, max-age=${Config.jwksCacheTtl.inSeconds}',
+      });
+
+  static const Map<String, String> _noStoreHeaders = <String, String>{
+    HttpHeaders.cacheControlHeader: 'no-store',
+  };
 
   @visibleForTesting
   static const String subcacheName = 'jwks';
@@ -63,17 +74,22 @@ final class GetJwks extends PublicApiRequestHandler {
       'jwks_response:$cryptoKeyName';
 
   @override
-  Map<String, Object?> createErrorBody(String message) => <String, Object?>{
-    'message': message,
-  };
+  Response createErrorResponse(HttpStatusException error) =>
+      _errorResponse(error.statusCode, error.message);
+
+  Response _errorResponse(int statusCode, String message) => Response.json(
+    <String, Object?>{'message': message},
+    statusCode: statusCode,
+    headers: _noStoreHeaders,
+  );
 
   @override
   Future<Response> get(Request request) async {
-    final cryptoKeyName = config.flags.jwksKmsKeyName?.trim();
-    if (cryptoKeyName == null || cryptoKeyName.isEmpty) {
-      return Response.json(
-        createErrorBody('No active JWKS public keys configured.'),
-        statusCode: HttpStatus.serviceUnavailable,
+    final cryptoKeyName = config.flags.jwksKmsKeyName;
+    if (cryptoKeyName == null) {
+      return _errorResponse(
+        HttpStatus.serviceUnavailable,
+        'No active JWKS public keys configured.',
       );
     }
 
@@ -82,62 +98,30 @@ final class GetJwks extends PublicApiRequestHandler {
     final cacheKey = cacheKeyForCryptoKey(cryptoKeyName);
 
     try {
-      var cachedBytes = await _cache.get(subcacheName, cacheKey);
-      var noEnabledKeys = false;
+      final cachedBytes = await _cache.getOrCreateLocked(
+        subcacheName,
+        cacheKey,
+        lockKey: 'jwks_lock:$cacheKey',
+        ttl: Config.jwksCacheTtl,
+        createFn: () => _buildJwksBytes(cryptoKeyName),
+      );
       if (cachedBytes == null) {
-        await _cache.tryLock('jwks_lock:$cacheKey', () async {
-          cachedBytes = await _cache.get(subcacheName, cacheKey);
-          if (cachedBytes != null) {
-            return;
-          }
-          final generated = await _buildJwksBytes(cryptoKeyName);
-          if (generated == null) {
-            noEnabledKeys = true;
-            return;
-          }
-          await _cache.set(
-            subcacheName,
-            cacheKey,
-            generated,
-            ttl: Config.jwksCacheTtl,
-          );
-          cachedBytes = generated;
-        }, const Duration(seconds: 15));
-
-        if (noEnabledKeys) {
-          return Response.json(
-            createErrorBody('No active JWKS public keys configured.'),
-            statusCode: HttpStatus.serviceUnavailable,
-          );
-        }
-
-        if (cachedBytes == null) {
-          final generated = await _buildJwksBytes(cryptoKeyName);
-          if (generated == null) {
-            return Response.json(
-              createErrorBody('No active JWKS public keys configured.'),
-              statusCode: HttpStatus.serviceUnavailable,
-            );
-          }
-          await _cache.set(
-            subcacheName,
-            cacheKey,
-            generated,
-            ttl: Config.jwksCacheTtl,
-          );
-          cachedBytes = generated;
-        }
+        return _errorResponse(
+          HttpStatus.serviceUnavailable,
+          'No active JWKS public keys configured.',
+        );
       }
 
       return Response.stream(
-        Stream<Uint8List>.value(cachedBytes!),
+        Stream<Uint8List>.value(cachedBytes),
         contentType: kContentTypeJson,
+        headers: _okHeaders,
       );
     } catch (e, s) {
       log.error('Failed to load JWKS public keys from Cloud KMS', e, s);
-      return Response.json(
-        createErrorBody('Failed to load JWKS public keys.'),
-        statusCode: HttpStatus.internalServerError,
+      return _errorResponse(
+        HttpStatus.internalServerError,
+        'Failed to load JWKS public keys.',
       );
     }
   }
@@ -152,7 +136,12 @@ final class GetJwks extends PublicApiRequestHandler {
       return null;
     }
 
-    final pems = await Future.wait(versionNames.map(_cloudKms.getPublicKeyPem));
+    final pems = <String>[
+      for (final batch in versionNames.slices(_maxConcurrentKmsFetches))
+        ...await [
+          for (final name in batch) _cloudKms.getPublicKeyPem(name),
+        ].wait,
+    ];
     final seenKids = <String>{};
     final keys = <Map<String, Object>>[];
     for (final pem in pems) {
@@ -161,7 +150,6 @@ final class GetJwks extends PublicApiRequestHandler {
         keys.add(jwk.toJson());
       }
     }
-    return _utf8JsonEncoder.convert(<String, Object>{'keys': keys})
-        as Uint8List;
+    return utf8.encode(jsonEncode(<String, Object>{'keys': keys}));
   }
 }

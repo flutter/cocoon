@@ -58,18 +58,16 @@ abstract base class RequestHandler {
       if (onError != null) {
         await onError(error);
       }
-      return Response.json(
-        createErrorBody(error.message),
-        statusCode: error.statusCode,
-      );
+      return createErrorResponse(error);
     }
   }
 
-  /// Creates the JSON response body for an [HttpStatusException].
+  /// Creates the [Response] for an [HttpStatusException].
   @protected
-  Map<String, Object?> createErrorBody(String message) => <String, Object?>{
-    'error': message,
-  };
+  Response createErrorResponse(HttpStatusException error) => Response.json(
+    <String, Object?>{'error': error.message},
+    statusCode: error.statusCode,
+  );
 
   /// Responds (using [response]).
   ///
@@ -78,6 +76,9 @@ abstract base class RequestHandler {
   Future<void> respond(RequestResponse response, Response body) async {
     response.contentType = body.contentType;
     response.statusCode = body.statusCode;
+    for (final MapEntry(:key, :value) in body.headers.entries) {
+      response.setHeader(key, value);
+    }
     await response.addStream(body.body);
     await response.flush();
     await response.close();
@@ -153,6 +154,10 @@ abstract interface class RequestResponse {
   set statusCode(int value);
 
   set contentType(MediaType? value);
+
+  /// Sets an HTTP response header [name] to [value], replacing any existing
+  /// values for [name].
+  void setHeader(String name, String value);
 
   Future<void> addStream(Stream<Uint8List> stream);
   Future<void> flush();

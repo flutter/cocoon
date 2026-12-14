@@ -56,12 +56,15 @@ void main() {
     await expectLater(tester.get(cacheRequestHandler), throwsStateError);
   });
 
-  test('stores HTTP status and contentType in cache', () async {
+  test('stores HTTP status, contentType, and headers in cache', () async {
     final fallbackHandler = FakeRequestHandler(
       body: Response.string(
         'hello!',
         statusCode: 400,
         contentType: kContentTypeJson,
+        headers: const <String, String>{
+          HttpHeaders.cacheControlHeader: 'public, max-age=60',
+        },
       ),
       config: FakeConfig(),
     );
@@ -78,6 +81,16 @@ void main() {
       response.contentType,
       isA<MediaType>().having((c) => '$c', 'type', kContentTypeJson.toString()),
     );
+    expect(response.headers, const <String, String>{
+      HttpHeaders.cacheControlHeader: 'public, max-age=60',
+    });
+
+    // Verify cached response preserves headers on cache hit.
+    final cachedResponse = await tester.get(cacheRequestHandler);
+    expect(fallbackHandler.callCount, 1);
+    expect(cachedResponse.headers, const <String, String>{
+      HttpHeaders.cacheControlHeader: 'public, max-age=60',
+    });
   });
 
   test('fallback handler called when cache is empty', () async {

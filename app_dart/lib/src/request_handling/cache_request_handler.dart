@@ -53,40 +53,14 @@ final class CacheRequestHandler extends RequestHandler {
       await _cache.purge(responseSubcacheName, responseKey);
     }
 
-    // 1. Fast path: check cache first without locking
-    var cachedBytes = await _cache.get(responseSubcacheName, responseKey);
-    if (cachedBytes == null) {
-      // 2. Slow path: acquire distributed lock to coalesce concurrent requests
-      await _cache.tryLock('cache_request:$responseKey', () async {
-        // 3. Double-check cache inside the lock
-        cachedBytes = await _cache.get(responseSubcacheName, responseKey);
-        if (cachedBytes != null) {
-          return;
-        }
-        // 4. Generate the response
-        final response = await _createCachedResponse(request, _delegate);
-        cachedBytes = response.toBytes();
-        await _cache.set(
-          responseSubcacheName,
-          responseKey,
-          cachedBytes,
-          ttl: _ttl,
-        );
-      }, const Duration(seconds: 15));
-
-      // Fallback: if we failed to acquire the lock (contention timeout),
-      // we generate the response anyway to prevent request timeout.
-      if (cachedBytes == null) {
-        final response = await _createCachedResponse(request, _delegate);
-        cachedBytes = response.toBytes();
-        await _cache.set(
-          responseSubcacheName,
-          responseKey,
-          cachedBytes,
-          ttl: _ttl,
-        );
-      }
-    }
+    final cachedBytes = await _cache.getOrCreateLocked(
+      responseSubcacheName,
+      responseKey,
+      lockKey: 'cache_request:$responseKey',
+      ttl: _ttl,
+      createFn: () async =>
+          (await _createCachedResponse(request, _delegate)).toBytes(),
+    );
 
     final cachedResponse = _CachedHttpResponse.fromBytes(
       cachedBytes!,
@@ -97,6 +71,7 @@ final class CacheRequestHandler extends RequestHandler {
       Stream.value(cachedResponse.body),
       statusCode: cachedResponse.statusCode,
       contentType: cachedResponse.contentType,
+      headers: cachedResponse.headers,
     );
   }
 
@@ -110,6 +85,7 @@ final class CacheRequestHandler extends RequestHandler {
       response.statusCode,
       await response.body.collectBytes(),
       response.contentType,
+      response.headers,
     );
   }
 }
@@ -142,18 +118,32 @@ final class _CachedHttpResponse {
     );
     final decoded = json.decode(buffer) as Map<String, Object?>;
     final contentType = decoded['contentType'] as String?;
+    final rawHeaders = decoded['headers'] as Map<String, Object?>?;
+    final headers = rawHeaders == null
+        ? const <String, String>{}
+        : <String, String>{
+            for (final MapEntry(:key, :value) in rawHeaders.entries)
+              key: value as String,
+          };
     return _CachedHttpResponse._(
       decoded['statusCode'] as int,
       base64.decode(decoded['body'] as String),
       contentType != null ? MediaType.parse(contentType) : null,
+      headers,
     );
   }
 
-  _CachedHttpResponse._(this.statusCode, this.body, this.contentType);
+  _CachedHttpResponse._(
+    this.statusCode,
+    this.body,
+    this.contentType,
+    this.headers,
+  );
 
   final int statusCode;
   final Uint8List body;
   final MediaType? contentType;
+  final Map<String, String> headers;
 
   /// Returns a binary encoding of the HTTP response.
   Uint8List toBytes() {
@@ -162,6 +152,7 @@ final class _CachedHttpResponse {
         'statusCode': statusCode,
         'body': base64.encode(body),
         if (contentType case final contentType?) 'contentType': '$contentType',
+        if (headers.isNotEmpty) 'headers': headers,
       }),
     );
 
