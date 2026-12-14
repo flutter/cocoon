@@ -326,6 +326,85 @@ backfillerCommitLimit: 75
       );
     },
   );
+
+  test('toggles omitDashboardChecks.useForAll from true back to false', () async {
+    mockHttpFile = '''
+githubAppInstallations:
+  flutter/flutter: 10381585
+omitDashboardChecks:
+  useForAll: true
+  useForUsers:
+    - ievdokdm
+''';
+    updater.startUpdateLoop(config);
+
+    await pollUntil(
+      () => config.flags.omitDashboardChecks.useForAll,
+      interval: const Duration(milliseconds: 10),
+    );
+    expect(
+      config.flags.isOmitDashboardChecksEnabledForUser('otheruser'),
+      isTrue,
+    );
+    expect(
+      config.flags.isOmitDashboardChecksEnabledForUser('ievdokdm'),
+      isTrue,
+    );
+
+    clearTestLogger();
+    mockHttpFile = '''
+githubAppInstallations:
+  flutter/flutter: 10381585
+omitDashboardChecks:
+  useForAll: false
+  useForUsers:
+    - ievdokdm
+''';
+    await pollUntil(
+      () => !config.flags.omitDashboardChecks.useForAll,
+      interval: const Duration(milliseconds: 10),
+    );
+    expect(
+      config.flags.isOmitDashboardChecksEnabledForUser('otheruser'),
+      isFalse,
+    );
+    expect(
+      config.flags.isOmitDashboardChecksEnabledForUser('ievdokdm'),
+      isTrue,
+    );
+    expect(
+      log,
+      bufferedLoggerOf(
+        containsOnce(
+          logThat(
+            message: equals(
+              'ConfigUpdater: flags.omitDashboardChecks.useForAll true -> false',
+            ),
+            severity: atMostInfo,
+          ),
+        ),
+      ),
+    );
+
+    clearTestLogger();
+    mockHttpFile = '''
+githubAppInstallations:
+  flutter/flutter: 10381585
+omitDashboardChecks:
+  useForAll: false
+  useForUsers: []
+''';
+    await pollUntil(
+      () => config.flags.omitDashboardChecks.useForUsers.isEmpty,
+      interval: const Duration(milliseconds: 10),
+    );
+    updater.stopUpdateLoop();
+
+    expect(
+      config.flags.isOmitDashboardChecksEnabledForUser('ievdokdm'),
+      isFalse,
+    );
+  });
 }
 
 final class _FakeRandom extends Fake implements Random {
