@@ -3123,6 +3123,7 @@ targets:
           ).called(1);
         },
       );
+
       test('schedule some work on prod', () async {
         ciYamlFetcher.setCiYamlFrom(singleCiYaml, engine: fusionDualCiYaml);
         final luci = MockLuciBuildService();
@@ -3942,6 +3943,8 @@ targets:
               status: anyNamed('status'),
               conclusion: anyNamed('conclusion'),
               output: anyNamed('output'),
+              actions: anyNamed('actions'),
+              detailsUrl: anyNamed('detailsUrl'),
             ),
           );
         },

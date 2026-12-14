@@ -2,7 +2,7 @@
 
 // ignore_for_file: always_specify_types, implicit_dynamic_parameter
 
-part of 'omit_dashboard_checks.dart';
+part of 'omit_dashboard_checks_flags.dart';
 
 // **************************************************************************
 // JsonSerializableGenerator

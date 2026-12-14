@@ -5,7 +5,7 @@
 import 'package:json_annotation/json_annotation.dart';
 import 'package:meta/meta.dart';
 
-part 'omit_dashboard_checks.g.dart';
+part 'omit_dashboard_checks_flags.g.dart';
 
 /// Flag that controls whether to omit the legacy "Dashboard Checks" check run.
 @JsonSerializable()

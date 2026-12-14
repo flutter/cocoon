@@ -16,7 +16,7 @@ import '../cloud_kms_service.dart';
 import 'ci_yaml_flags.dart';
 import 'content_aware_hashing_flags.dart';
 import 'dynamic_config_updater.dart';
-import 'omit_dashboard_checks.dart';
+import 'omit_dashboard_checks_flags.dart';
 import 'ordered_presubmit_flags.dart';
 import 'want_lgtm_flags.dart';
 
@@ -219,6 +219,8 @@ final class DynamicConfig {
   /// The inverse operation of [DynamicConfig.fromJson].
   Map<String, Object?> toJson() => _$DynamicConfigToJson(this);
 
+  /// Returns whether omitting `Dashboard Checks` is enabled for
+  /// [githubUsername] (matched case-insensitively).
   bool isOmitDashboardChecksEnabledForUser(String githubUsername) {
     if (omitDashboardChecks.useForAll) {
       return true;
