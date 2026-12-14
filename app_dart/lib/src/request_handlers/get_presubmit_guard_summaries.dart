@@ -15,7 +15,7 @@ import '../request_handling/public_api_request_handler.dart';
 import '../service/firestore/unified_check_run.dart';
 
 /// For the Unified Check Run flow, this handler retrieves aggregated execution
-/// details about all 'Dashboard Checks' for a specific pull request.
+/// details about all presubmit checks for a specific pull request.
 ///
 /// GET: /api/public/get-presubmit-guard-summaries
 ///

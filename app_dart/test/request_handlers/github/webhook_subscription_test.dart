@@ -3810,6 +3810,32 @@ void foo() {
     });
 
     test(
+      'checks_requested success for non-fusion repository when omitDashboardChecks is enabled',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          omitDashboardChecks: OmitDashboardChecks(useForAll: true),
+        );
+        tester.message = generateMergeGroupMessage(
+          repository: 'flutter/packages',
+          action: 'checks_requested',
+          message: 'Implement an amazing feature',
+        );
+
+        await tester.post(webhook);
+
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: CheckRunStatus.completed,
+            conclusion: CheckRunConclusion.success,
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
       '<15m merge_group/checks_requested messages are rejected (503) to signal retry',
       () async {
         tester.message = generateMergeGroupMessage(

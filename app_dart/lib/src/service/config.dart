@@ -70,8 +70,8 @@ interface class Config extends DynamicallyUpdatedConfig {
   /// workflow.
   static const String kMergeQueueLockName = 'Merge Queue Guard';
 
-  /// A required check that stays in pending state until all presubmit checks pass
-  /// for users opted into the unified checkrun flow.
+  /// Legacy check run name kept for compatibility with pre-migration
+  /// `presubmit_guards` documents that contain `check_run_guard`.
   static const String kDashboardCheckName = 'Dashboard Checks';
 
   /// A required check that fails if at least one job is failed and reset to
