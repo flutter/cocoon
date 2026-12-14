@@ -5,6 +5,7 @@
 import 'package:github/github.dart' as github;
 
 import '../model/auto_submit_query_result.dart';
+import '../service/config.dart';
 import 'validation.dart';
 
 /// Validates that the list of checks for the PR is not empty.
@@ -26,9 +27,13 @@ class EmptyChecks extends Validation {
     final commit = pullRequest.commits!.nodes!.single.commit!;
     final sha = commit.oid;
     final checkRuns = await gitHubService.getCheckRuns(slug, sha!);
+    // Ignore WANT_LGTM so early neutral runs cannot race CI check creation.
+    final hasCiChecks = checkRuns.any(
+      (checkRun) => checkRun.name != Config.kWantLgtmCheckName,
+    );
     const message =
         '- This commit has no checks. Please check that ci.yaml validation has started'
         ' and there are multiple checks. If not, try uploading an empty commit.';
-    return ValidationResult(checkRuns.isNotEmpty, Action.REMOVE_LABEL, message);
+    return ValidationResult(hasCiChecks, Action.REMOVE_LABEL, message);
   }
 }
