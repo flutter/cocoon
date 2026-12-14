@@ -45,7 +45,7 @@ geminiModel: gemini-3-flash-preview
 
 # Whether to omit the legacy 'Dashboard Checks' check run for specific users or for everyone.
 omitDashboardChecks:
-  useForAll: false
+  useForAll: true
   useForUsers:
     - ievdokdm
     - eyebrowsoffire
