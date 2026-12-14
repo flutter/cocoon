@@ -152,6 +152,18 @@ void main() {
       expect(response.statusCode, HttpStatus.ok);
       expect(log, bufferedLoggerOf(isEmpty));
     });
+
+    test('forwards custom Response headers to HTTP response', () async {
+      handler = CustomHeadersHandler();
+      final response = await issueGet();
+      expect(response.statusCode, HttpStatus.ok);
+      expect(
+        response.headers.value(HttpHeaders.cacheControlHeader),
+        'public, max-age=300',
+      );
+      expect(await decodeBody(response), {'ok': true});
+      expect(log, bufferedLoggerOf(isEmpty));
+    });
   });
 }
 
@@ -215,4 +227,16 @@ final class ImplementsOnlyPost extends RequestHandler {
 
   @override
   Future<Response> post(_) async => Response.emptyOk;
+}
+
+final class CustomHeadersHandler extends RequestHandler {
+  CustomHeadersHandler() : super(config: FakeConfig());
+
+  @override
+  Future<Response> get(_) async => Response.json(
+    const <String, Object?>{'ok': true},
+    headers: const <String, String>{
+      HttpHeaders.cacheControlHeader: 'public, max-age=300',
+    },
+  );
 }

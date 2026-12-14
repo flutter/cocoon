@@ -284,5 +284,163 @@ void main() {
         },
       );
     });
+
+    group('getOrCreateLocked', () {
+      test(
+        'returns cached value without locking or invoking createFn',
+        () async {
+          final expected = Uint8List.fromList('cached'.codeUnits);
+          await cache.set(testSubcacheName, 'k', expected);
+
+          var createCalls = 0;
+          final result = await cache.getOrCreateLocked(
+            testSubcacheName,
+            'k',
+            createFn: () async {
+              createCalls++;
+              return Uint8List.fromList('fresh'.codeUnits);
+            },
+          );
+
+          expect(result, expected);
+          expect(createCalls, 0);
+        },
+      );
+
+      test(
+        'coalesces concurrent cold-cache misses into one createFn call',
+        () async {
+          final enteredCreate = Completer<void>();
+          final releaseCreate = Completer<void>();
+          var createCalls = 0;
+          final expected = Uint8List.fromList('value'.codeUnits);
+
+          Future<Uint8List?> createFn() async {
+            createCalls++;
+            if (!enteredCreate.isCompleted) {
+              enteredCreate.complete();
+            }
+            await releaseCreate.future;
+            return expected;
+          }
+
+          final first = cache.getOrCreateLocked(
+            testSubcacheName,
+            'coalesce',
+            createFn: createFn,
+          );
+          await enteredCreate.future;
+
+          final second = cache.getOrCreateLocked(
+            testSubcacheName,
+            'coalesce',
+            createFn: createFn,
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          releaseCreate.complete();
+
+          final results = await [first, second].wait;
+          expect(results, [expected, expected]);
+          expect(createCalls, 1);
+        },
+      );
+
+      test(
+        'does not cache or retry createFn when createFn returns null',
+        () async {
+          var createCalls = 0;
+          final result = await cache.getOrCreateLocked(
+            testSubcacheName,
+            'empty',
+            createFn: () async {
+              createCalls++;
+              return null;
+            },
+          );
+
+          expect(result, isNull);
+          expect(createCalls, 1);
+          expect(await cache.get(testSubcacheName, 'empty'), isNull);
+        },
+      );
+
+      test(
+        're-checks cache after tryLock contention timeout before invoking createFn',
+        () async {
+          final warm = Uint8List.fromList('warm'.codeUnits);
+          final contendedCache = _ContendedCacheService(
+            onTryLockContended: (c) async {
+              await c.set(testSubcacheName, 'k', warm);
+            },
+          );
+
+          var createCalls = 0;
+          final result = await contendedCache.getOrCreateLocked(
+            testSubcacheName,
+            'k',
+            createFn: () async {
+              createCalls++;
+              return Uint8List.fromList('fallback'.codeUnits);
+            },
+          );
+
+          expect(result, warm);
+          expect(createCalls, 0);
+        },
+      );
+
+      test(
+        'falls back to createFn after tryLock contention timeout when cache stays empty',
+        () async {
+          final contendedCache = _ContendedCacheService();
+          final fallback = Uint8List.fromList('fallback'.codeUnits);
+
+          var createCalls = 0;
+          final result = await contendedCache.getOrCreateLocked(
+            testSubcacheName,
+            'k',
+            createFn: () async {
+              createCalls++;
+              return fallback;
+            },
+          );
+
+          expect(result, fallback);
+          expect(createCalls, 1);
+          expect(await contendedCache.get(testSubcacheName, 'k'), fallback);
+
+          var nullCalls = 0;
+          final nullResult = await contendedCache.getOrCreateLocked(
+            testSubcacheName,
+            'missing',
+            createFn: () async {
+              nullCalls++;
+              return null;
+            },
+          );
+
+          expect(nullResult, isNull);
+          expect(nullCalls, 1);
+          expect(await contendedCache.get(testSubcacheName, 'missing'), isNull);
+        },
+      );
+    });
   });
+}
+
+final class _ContendedCacheService extends InMemoryCacheService {
+  _ContendedCacheService({this.onTryLockContended});
+
+  final Future<void> Function(CacheService cache)? onTryLockContended;
+
+  @override
+  Future<bool> tryLock(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl, [
+    int retries = 5,
+  ]) async {
+    await onTryLockContended?.call(this);
+    return false;
+  }
 }

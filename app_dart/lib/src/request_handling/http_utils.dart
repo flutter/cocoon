@@ -33,6 +33,7 @@ class HttpHeaders {
   static const String contentTypeHeader = 'content-type';
   static const String acceptHeader = 'accept';
   static const String authorizationHeader = 'authorization';
+  static const String cacheControlHeader = 'cache-control';
 }
 
 final MediaType kContentTypeText = MediaType('text', 'plain', {

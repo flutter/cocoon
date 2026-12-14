@@ -88,6 +88,11 @@ final class _HttpResponse implements RequestResponse {
   }
 
   @override
+  void setHeader(String name, String value) {
+    _response.headers.set(name, value);
+  }
+
+  @override
   Future<void> addStream(Stream<Uint8List> stream) =>
       _response.addStream(stream);
 
