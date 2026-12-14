@@ -31,6 +31,8 @@ abstract base class _FakeInMemoryFirestoreService
     _transactions.clear();
     _failOnWriteDocument.clear();
     _failOnWriteCollection.clear();
+    _failOnTransactionCommit = false;
+    _clearAfterTransactionFailure = false;
     rollbacks.clear();
   }
 
@@ -91,7 +93,7 @@ abstract base class _FakeInMemoryFirestoreService
     );
   }
 
-  /// Resolves a full path a [Document.name] by a collection and document ID.
+  /// Resolves a full path (a [Document.name]) by a collection and document ID.
   String resolveDocumentName(String collectionId, String documentId) {
     return p.posix.join(
       'projects',
@@ -134,7 +136,7 @@ abstract base class _FakeInMemoryFirestoreService
     return _clone(document);
   }
 
-  /// Returns the document that ends with [relativePath].
+  /// Returns the document specified by [collectionId]/[documentId].
   ///
   /// The document must exist.
   Document peekDocumentByPath(String collectionId, String documentId) {
@@ -151,7 +153,7 @@ abstract base class _FakeInMemoryFirestoreService
   /// [Document.name] must be set, or this method fails.
   ///
   /// If [created] is set, it is used, otherwise [DateTime.now] is used for
-  /// a new document, and the _prevous_ [Document.createTime] is used for a
+  /// a new document, and the _previous_ [Document.createTime] is used for a
   /// pre-existing document.
   ///
   /// If [updated] is set, it is used, otherwise [DateTime.now] is used.
@@ -249,7 +251,7 @@ abstract base class _FakeInMemoryFirestoreService
   /// [Document.name] must be set, or this method fails.
   ///
   /// If [created] is set, it is used, otherwise [DateTime.now] is used for
-  /// a new document, and the _prevous_ [Document.createTime] is used for a
+  /// a new document, and the _previous_ [Document.createTime] is used for a
   /// pre-existing document.
   ///
   /// If [updated] is set, it is used, otherwise [DateTime.now] is used.
@@ -584,7 +586,9 @@ abstract base class _FakeInMemoryFirestoreService
       for (var key in orderMap.keys) {
         if (!queryKeyValidator.hasMatch(key)) {
           throw ArgumentError.value(
-            'order map key($key) does not match firestore regex',
+            key,
+            'orderMap',
+            'key does not match firestore regex',
           );
         }
       }
@@ -658,11 +662,11 @@ abstract base class _FakeInMemoryFirestoreService
           continue;
         case '@>':
           // ARRAY_CONTAINS check
-          if (fieldValue?.arrayValue == null) return false;
-          return fieldValue?.arrayValue?.values?.any(
-                (test) => _equals(test, value),
-              ) ??
-              false;
+          final array = fieldValue?.arrayValue?.values;
+          if (array == null || !array.any((test) => _equals(test, value))) {
+            return false;
+          }
+          continue;
       }
 
       if (fieldValue == null) {
@@ -744,14 +748,15 @@ abstract base class _FakeInMemoryFirestoreService
 /// A fake implementation of [FirestoreService].
 final class FakeFirestoreService extends _FakeInMemoryFirestoreService {}
 
-/// Checks that the models described by [metadata] match storage of [matcher].
+/// Checks that the models described by [metadata] in storage match
+/// [matcherOrCollection].
 ///
 /// ## Example
 ///
 /// ```dart
 /// expect(
 ///   fakeFirestoreService,
-///   inStorage(Task.metadata, hasLength(1)),
+///   existsInStorage(Task.metadata, hasLength(1)),
 /// );
 /// ```
 Matcher existsInStorage<T extends AppDocument<T>>(
@@ -792,7 +797,7 @@ final class _InStorage<T extends AppDocument<T>> extends Matcher {
   ) {
     if (item is! FakeFirestoreService) {
       return mismatchDescription
-          .add('Expected a FakeFirestoreService, but got a')
+          .add('Expected a FakeFirestoreService, but got a ')
           .addDescriptionOf(item);
     }
     final documentsOfType = [

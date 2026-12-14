@@ -20,7 +20,7 @@ import '../../service/firestore/commit_and_tasks.dart';
 
 /// Vacuum stale tasks.
 ///
-/// Occassionally, a build never gets processed by LUCI. To prevent tasks
+/// Occasionally, a build never gets processed by LUCI. To prevent tasks
 /// being stuck as "In Progress," this will return tasks to "New" if they have
 /// no updates after 3 hours.
 @immutable

@@ -33,7 +33,7 @@ class LatticeCell extends _LatticeCell {
 ///
 /// Only the [cells] that are visible are drawn.
 ///
-/// The cells will be sized according to [cellSize].
+/// The cells are square, sized according to [TaskBox.of].
 class LatticeScrollView extends StatelessWidget {
   const LatticeScrollView({
     super.key,
@@ -294,7 +294,17 @@ class _LatticeBodyElement extends RenderObjectElement
             ),
           ),
         );
-        newElement = updateChild(null, newWidget, slot);
+        // [updateChild] throws either while updating [oldElement] in place, or
+        // after deactivating it, while inflating its replacement. In the first
+        // case it is still an active child and has to be replaced here, or it
+        // would be left behind with its state and render object. In the second
+        // it is already gone, and replacing it again would deactivate it twice.
+        final childToReplace =
+            oldElement != null &&
+                oldElement.renderObject?.parent == renderObject
+            ? oldElement
+            : null;
+        newElement = updateChild(childToReplace, newWidget, coordinate);
       }
     });
     assert(newElement!.slot == coordinate);

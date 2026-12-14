@@ -16,8 +16,14 @@ void main() {
   );
 
   test('implements == and hashCode', () {
-    expect(success, success);
-    expect(failure, failure);
+    final successCopy = BuildStatusResponse(
+      buildStatus: BuildStatus.success,
+      failingTasks: [],
+    );
+
+    expect(success, successCopy);
+    expect(success.hashCode, successCopy.hashCode);
+    expect(success, isNot(failure));
   });
 
   test('encodes and decodes to JSON', () {

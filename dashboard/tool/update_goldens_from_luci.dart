@@ -17,7 +17,7 @@ void main(List<String> args) async {
 
   if (args.length != 1) {
     io.stderr.writeln(
-      'Usage: dart run tool/update_goldens_from_luci.dart <path-to-luci-log>',
+      'Usage: dart run tool/update_goldens_from_luci.dart <url-to-luci-log>',
     );
     io.exitCode = 1;
     return;

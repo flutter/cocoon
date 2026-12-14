@@ -17,8 +17,8 @@ import '../server/request_handler.dart';
 
 /// Handler for processing GitHub webhooks.
 ///
-/// On events where an 'autosubmit' label was added to a pull request,
-/// check if the pull request is mergable and publish to pubsub.
+/// On events whose pull request has the 'autosubmit' label, publish the pull
+/// request to pubsub.
 class GithubWebhook extends RequestHandler {
   const GithubWebhook({required super.config, this.pubsub = const PubSub()});
 

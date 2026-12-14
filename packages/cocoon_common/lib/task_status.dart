@@ -3,10 +3,9 @@
 // found in the LICENSE file.
 
 import 'package:collection/collection.dart';
-
-/// Represents differerent states of a task, or an execution of a build target.
 import 'package:json_annotation/json_annotation.dart';
 
+/// Represents different states of a task, or an execution of a build target.
 @JsonEnum(valueField: 'value')
 enum TaskStatus {
   /// The task was cancelled.
@@ -42,7 +41,7 @@ enum TaskStatus {
     return tryFrom(value) ?? (throw ArgumentError.value(value, 'value'));
   }
 
-  /// Returns the task represented by the provided [value].
+  /// Returns the status represented by the provided [value].
   ///
   /// Returns `null` if [value] is not a valid [TaskStatus.value].
   static TaskStatus? tryFrom(String value) {

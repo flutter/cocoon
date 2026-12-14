@@ -24,13 +24,17 @@ final class ContentAwareHashBuilds extends AppDocument<ContentAwareHashBuilds> {
 
   /// Retrieves the content hash document by hash.
   ///
+  /// If [transaction] is provided, the document is read as part of it.
+  ///
   /// Returns `null` if the document does not exist.
   static Future<ContentAwareHashBuilds?> getByContentHash(
     FirestoreService firestore, {
     required String contentHash,
+    Transaction? transaction,
   }) async {
     final document = await firestore.getDocumentOrNull(
       documentPathFor(contentHash),
+      transaction: transaction,
     );
     return document == null
         ? null

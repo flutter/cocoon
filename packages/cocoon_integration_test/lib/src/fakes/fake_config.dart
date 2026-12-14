@@ -226,10 +226,6 @@ class FakeConfig implements Config {
   Future<String> get githubAppId => throw UnimplementedError();
 
   @override
-  Future<Map<String, dynamic>> get githubAppInstallations =>
-      throw UnimplementedError();
-
-  @override
   Future<String> get githubPrivateKey => throw UnimplementedError();
 
   @override
@@ -257,12 +253,7 @@ class FakeConfig implements Config {
 
   @override
   Set<gh.RepositorySlug> get supportedRepos =>
-      supportedReposValue ??
-      <gh.RepositorySlug>{
-        Config.flutterSlug,
-        Config.cocoonSlug,
-        Config.packagesSlug,
-      };
+      supportedReposValue ?? flags.ciEnabledRepoSlugs;
 
   @override
   Set<gh.RepositorySlug> get postsubmitSupportedRepos =>
@@ -273,7 +264,6 @@ class FakeConfig implements Config {
       'https://discord.com/api/webhooks/1234/abcd';
 
   @override
-  // TODO: implement flags
   DynamicConfig get flags => dynamicConfig;
 
   @override

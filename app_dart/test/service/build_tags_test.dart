@@ -20,25 +20,25 @@ void main() {
     test('creates an initial set', () {
       final set = BuildTags([
         TriggerTypeBuildTag.autoRetry,
-        GitHubCheckRunIdBuildTag(checkRunId: 1234),
+        SchedulerJobIdBuildTag(targetName: 'Linux_foo'),
       ]);
       expect(
         set.buildTags,
         unorderedEquals([
           TriggerTypeBuildTag.autoRetry,
-          GitHubCheckRunIdBuildTag(checkRunId: 1234),
+          SchedulerJobIdBuildTag(targetName: 'Linux_foo'),
         ]),
       );
     });
 
     test('adds a new tag', () {
       final set = BuildTags([TriggerTypeBuildTag.autoRetry]);
-      set.add(GitHubCheckRunIdBuildTag(checkRunId: 1234));
+      set.add(SchedulerJobIdBuildTag(targetName: 'Linux_foo'));
       expect(
         set.buildTags,
         unorderedEquals([
           TriggerTypeBuildTag.autoRetry,
-          GitHubCheckRunIdBuildTag(checkRunId: 1234),
+          SchedulerJobIdBuildTag(targetName: 'Linux_foo'),
         ]),
       );
     });
@@ -93,7 +93,7 @@ void main() {
       expect(
         set.addOrReplace(TriggerTypeBuildTag.manualRetry),
         isTrue,
-        reason: 'Returns the existing tag that was just removed',
+        reason: 'Returns true when an existing tag was replaced',
       );
       expect(set.buildTags, [TriggerTypeBuildTag.manualRetry]);
     });
@@ -138,6 +138,18 @@ void main() {
         reason: 'Was not added',
       );
       expect(set.buildTags, unorderedEquals([TriggerTypeBuildTag.autoRetry]));
+    });
+
+    test('toString lists the tags', () {
+      final set = BuildTags([
+        TriggerTypeBuildTag.autoRetry,
+        CurrentAttemptBuildTag(attemptNumber: 2),
+      ]);
+      expect(
+        set.toString(),
+        'BuildTags <TriggerTypeBuildTag.autoRetry, '
+        'CurrentAttemptBuildTag {current_attempt -> 2}>',
+      );
     });
   });
 
@@ -245,6 +257,12 @@ void main() {
         );
         expect(
           tag,
+          isA<ByCommitMirroredBuildSetBuildTag>()
+              .having((t) => t.commitSha, 'commitSha', 'abc123')
+              .having((t) => t.slugName, 'slugName', 'flutter'),
+        );
+        expect(
+          tag,
           ByCommitMirroredBuildSetBuildTag(
             commitSha: 'abc123',
             slugName: 'flutter',
@@ -311,32 +329,6 @@ void main() {
       expect(
         tag,
         UnknownBuildTag(key: 'github_link', value: 'https:/\\/malformed/1234'),
-      );
-    });
-  });
-
-  group('GitHubCheckRunIdBuildTag', () {
-    test('can be produced', () {
-      expect(
-        GitHubCheckRunIdBuildTag(checkRunId: 1234).toStringPair(),
-        bbv2.StringPair(key: 'github_checkrun', value: '1234'),
-      );
-    });
-
-    test('can be parsed', () {
-      final tag = BuildTag.from(
-        bbv2.StringPair(key: 'github_checkrun', value: '1234'),
-      );
-      expect(tag, GitHubCheckRunIdBuildTag(checkRunId: 1234));
-    });
-
-    test('fallsback to UnknownBuildTag if parsing fails', () {
-      final tag = BuildTag.from(
-        bbv2.StringPair(key: 'github_checkrun', value: 'a-notANumber'),
-      );
-      expect(
-        tag,
-        UnknownBuildTag(key: 'github_checkrun', value: 'a-notANumber'),
       );
     });
   });

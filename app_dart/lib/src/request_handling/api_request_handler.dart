@@ -25,7 +25,7 @@ abstract base class ApiRequestHandler extends PublicApiRequestHandler {
     required this.authenticationProvider,
   });
 
-  /// Service responsible for authenticating this [HttpRequest].
+  /// Service responsible for authenticating this HTTP [Request].
   @protected
   final AuthenticationProvider authenticationProvider;
 

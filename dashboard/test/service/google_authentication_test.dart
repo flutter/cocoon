@@ -47,8 +47,8 @@ void main() {
     final testAccount = FakeFirebaseUser();
 
     // Pushes a change to the userChanged Stream controller that we can await for it to propagate.
-    Future<void> pushUserChanged(User? account) {
-      userChanged.add(testAccount);
+    Future<void> pushUserChanged(User account) {
+      userChanged.add(account);
       // Let the change to the stream propagate to the object...
       return Future<void>.delayed(Duration.zero);
     }

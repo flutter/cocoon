@@ -73,10 +73,11 @@ void main() {
         ..createSync(recursive: true, exclusive: true)
         ..writeAsStringSync('123', mode: FileMode.write, encoding: utf8);
 
-      expect(() async {
-        await codesignVisitor.readPassword(appSpecificPasswordFilePath);
-        await fileSystem.file(appSpecificPasswordFilePath).delete();
-      }, returnsNormally);
+      expect(
+        await codesignVisitor.readPassword(appSpecificPasswordFilePath),
+        '123',
+      );
+      await fileSystem.file(appSpecificPasswordFilePath).delete();
     });
   });
 
@@ -93,7 +94,7 @@ void main() {
     });
   });
 
-  group('test google cloud storage and processRemoteZip workflow', () {
+  group('test processRemoteZip workflow', () {
     setUp(() {
       codesignVisitor = cs.FileCodesignVisitor(
         codesignCertName: randomString,
@@ -116,7 +117,7 @@ void main() {
       codesignVisitor.redactPasswords();
     });
 
-    test('procesRemotezip triggers correct workflow', () async {
+    test('processRemoteZip triggers correct workflow', () async {
       final zipFileName = '${rootDirectory.path}/remote_zip_4/folder_1/zip_1';
       fileSystem.file(zipFileName).createSync(recursive: true);
       processManager.addCommands(<FakeCommand>[
@@ -535,7 +536,7 @@ void main() {
       );
     });
 
-    test('throw exception when the same directory is visited', () async {
+    test('logs a warning when the same directory is visited', () async {
       fileSystem
           .file('${rootDirectory.path}/parent_1/child_1/file_1')
           .createSync(recursive: true);
@@ -645,7 +646,7 @@ void main() {
       expect(
         messages,
         contains(
-          'current file or direcotry ${rootDirectory.path}/remote_zip_5/symlink_dir/file_a is a symlink to '
+          'current file or directory ${rootDirectory.path}/remote_zip_5/symlink_dir/file_a is a symlink to '
           '${rootDirectory.path}/remote_zip_5/target_dir/file_b, codesign is therefore skipped for the current file or directory.',
         ),
       );
@@ -658,7 +659,7 @@ void main() {
       expect(
         messages,
         contains(
-          'current file or direcotry ${rootDirectory.path}/remote_zip_5/symlink_dir_2 is a symlink to '
+          'current file or directory ${rootDirectory.path}/remote_zip_5/symlink_dir_2 is a symlink to '
           '${rootDirectory.path}/remote_zip_5/target_dir, codesign is therefore skipped for the current file or directory.',
         ),
       );
@@ -1021,7 +1022,7 @@ file_c''',
         contains(
           '${rootDirectory.absolute.path}/test_entitlement_2/without_entitlements.txt not found. '
           'by default, system will assume there is no without_entitlements.txt file. '
-          'As a result, no binary will be codesigned.'
+          'As a result, no binary will be codesigned. '
           'if this is not intended, please provide them along with the engine artifacts.',
         ),
       );
@@ -1280,7 +1281,7 @@ status: Invalid''',
       );
     });
 
-    test('upload notary throws exception after 3 default tries', () async {
+    test('upload notary throws exception after 3 tries', () async {
       fileSystem.file('${rootDirectory.absolute.path}/temp').createSync();
       processManager.addCommands(<FakeCommand>[
         FakeCommand(
@@ -1410,39 +1411,9 @@ status: Invalid''',
             '*',
           ],
         ),
-        FakeCommand(
-          command: <String>[
-            'xcrun',
-            'notarytool',
-            'submit',
-            codesignVisitor.outputZipPath,
-            '--apple-id',
-            fakeAppleID,
-            '--password',
-            fakePassword,
-            '--team-id',
-            fakeTeamID,
-            '--verbose',
-          ],
-          stdout: 'id: $uuid',
-        ),
-        const FakeCommand(
-          command: <String>[
-            'xcrun',
-            'notarytool',
-            'info',
-            uuid,
-            '--apple-id',
-            fakeAppleID,
-            '--password',
-            fakePassword,
-            '--team-id',
-            fakeTeamID,
-          ],
-          stdout: 'status: Accepted',
-        ),
       ]);
       await codesignVisitor.validateAll();
+      expect(processManager, hasNoRemainingExpectations);
       final messages = records
           .where((LogRecord record) => record.level == Level.INFO)
           .map((LogRecord record) => record.message)
@@ -1450,7 +1421,7 @@ status: Invalid''',
       expect(
         messages,
         contains(
-          'code signing dry run has completed, this is a quick sanity check without'
+          'code signing dry run has completed, this is a quick sanity check without '
           'going through the notary service. To run the full codesign process, use --no-dryrun flag.',
         ),
       );
@@ -1535,6 +1506,7 @@ status: Invalid''',
       codesignVisitor.codesignTeamId = fakeTeamID;
       codesignVisitor.directoriesVisited.clear();
       await codesignVisitor.validateAll();
+      expect(processManager, hasNoRemainingExpectations);
       final messages = records
           .where((LogRecord record) => record.level == Level.INFO)
           .map((LogRecord record) => record.message)
@@ -1542,7 +1514,7 @@ status: Invalid''',
       expect(
         messages,
         contains(
-          'Codesign completed. Codesigned zip is located at ${codesignVisitor.outputZipPath}.'
+          'Codesign completed. Codesigned zip is located at ${codesignVisitor.outputZipPath}. '
           'If you have uploaded the artifacts back to google cloud storage, please delete'
           ' the folder ${codesignVisitor.outputZipPath} and ${codesignVisitor.inputZipPath}.',
         ),
@@ -1551,7 +1523,7 @@ status: Invalid''',
         messages,
         isNot(
           contains(
-            'code signing dry run has completed, this is a quick sanity check without'
+            'code signing dry run has completed, this is a quick sanity check without '
             'going through the notary service. To run the full codesign process, use --no-dryrun flag.',
           ),
         ),

@@ -12,16 +12,16 @@ import 'package:meta/meta.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../generated_config.dart';
+import '../cloud_kms_service.dart';
 import 'ci_yaml_flags.dart';
 import 'content_aware_hashing_flags.dart';
 import 'dynamic_config_updater.dart';
 import 'ordered_presubmit_flags.dart';
-import 'reset_failed_check_run.dart';
 import 'want_lgtm_flags.dart';
 
 part 'dynamic_config.g.dart';
 
-/// Flags for the service that can be updated dynamically with out a restart.
+/// Flags for the service that can be updated dynamically without a restart.
 ///
 /// Normally, this object is from [Config.flags], and is updated in the
 /// background automatically by [DynamicConfigUpdater], where the latest copy
@@ -35,17 +35,23 @@ part 'dynamic_config.g.dart';
 @immutable
 final class DynamicConfig {
   /// Default configuration for flags.
-  static const defaultInstance = DynamicConfig._(
+  static final defaultInstance = DynamicConfig._(
     backfillerCommitLimit: 50,
+    ciEnabledRepos: const <String>[
+      'flutter/cocoon',
+      'flutter/flutter',
+      'flutter/packages',
+    ],
     ciYaml: CiYamlFlags.defaultInstance,
     contentAwareHashing: ContentAwareHashing.defaultInstance,
     closeMqGuardAfterPresubmit: false,
     enableGeminiLogAnalysis: false,
-    resetFailedCheckRun: ResetFailedCheckRun.defaultInstance,
+    githubAppInstallations: const <String, int>{},
     orderedPresubmit: OrderedPresubmit.defaultInstance,
     dynamicTestSuppression: false,
     geminiModel: 'gemini-3-flash-preview',
     wantLgtm: WantLgtmFlags.defaultInstance,
+    jwksKmsKeyName: null,
   );
 
   /// Upper limit of commit rows to be backfilled in API call.
@@ -55,6 +61,18 @@ final class DynamicConfig {
   @JsonKey()
   final int backfillerCommitLimit;
 
+  /// GitHub repository slugs (`owner/name`) enabled for Flutter CI.
+  @JsonKey()
+  final List<String> ciEnabledRepos;
+
+  /// Precomputed unmodifiable [RepositorySlug] set for [ciEnabledRepos].
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  final Set<RepositorySlug> ciEnabledRepoSlugs;
+
+  /// GitHub App installation IDs keyed by `owner/name` slug.
+  @JsonKey()
+  final Map<String, int> githubAppInstallations;
+
   /// Flags associated with content-aware hashing.
   @JsonKey()
   final ContentAwareHashing contentAwareHashing;
@@ -63,7 +81,7 @@ final class DynamicConfig {
   @JsonKey()
   final CiYamlFlags ciYaml;
 
-  /// Whether to close the MQ guard right after LUCI presubmit compleated
+  /// Whether to close the MQ guard right after LUCI presubmit completed
   /// instead of doing that as part of the `check_run` GitHub event handling.
   @JsonKey()
   final bool closeMqGuardAfterPresubmit;
@@ -71,10 +89,6 @@ final class DynamicConfig {
   /// Whether to enable Gemini log analysis feature.
   @JsonKey()
   final bool enableGeminiLogAnalysis;
-
-  /// Flags related to checks suite flow.
-  @JsonKey()
-  final ResetFailedCheckRun resetFailedCheckRun;
 
   /// Flags related to ordered presubmit configuration.
   @JsonKey()
@@ -92,37 +106,61 @@ final class DynamicConfig {
   @JsonKey()
   final WantLgtmFlags wantLgtm;
 
-  const DynamicConfig._({
+  /// Cloud KMS CryptoKey resource name storing Ed25519 signing keys exposed by `GET /api/v1/jwks`.
+  ///
+  /// Format: `projects/{project}/locations/{location}/keyRings/{keyRing}/cryptoKeys/{cryptoKey}`.
+  @JsonKey()
+  final String? jwksKmsKeyName;
+
+  DynamicConfig._({
     required this.backfillerCommitLimit,
+    required this.ciEnabledRepos,
     required this.ciYaml,
     required this.contentAwareHashing,
     required this.closeMqGuardAfterPresubmit,
     required this.enableGeminiLogAnalysis,
-    required this.resetFailedCheckRun,
+    required this.githubAppInstallations,
     required this.orderedPresubmit,
     required this.dynamicTestSuppression,
     required this.geminiModel,
     required this.wantLgtm,
-  });
+    required this.jwksKmsKeyName,
+  }) : ciEnabledRepoSlugs = Set<RepositorySlug>.unmodifiable(
+         ciEnabledRepos.map(RepositorySlug.full),
+       );
 
-  /// Creates [DynamicConfig] flags from a [json] object.
+  /// Creates [DynamicConfig] flags from the provided fields.
   ///
   /// Any omitted fields default to the values in [defaultInstance].
   factory DynamicConfig({
     int? backfillerCommitLimit,
+    List<String>? ciEnabledRepos,
     CiYamlFlags? ciYaml,
     ContentAwareHashing? contentAwareHashing,
     bool? closeMqGuardAfterPresubmit,
     bool? enableGeminiLogAnalysis,
-    ResetFailedCheckRun? resetFailedCheckRun,
+    Map<String, int>? githubAppInstallations,
     OrderedPresubmit? orderedPresubmit,
     bool? dynamicTestSuppression,
     String? geminiModel,
     WantLgtmFlags? wantLgtm,
+    String? jwksKmsKeyName,
   }) {
+    final resolvedJwksKmsKeyName =
+        jwksKmsKeyName ?? defaultInstance.jwksKmsKeyName;
+    if (resolvedJwksKmsKeyName != null &&
+        !CloudKmsService.isValidCryptoKeyName(resolvedJwksKmsKeyName)) {
+      throw FormatException(
+        'Invalid Cloud KMS CryptoKey resource name for jwksKmsKeyName: '
+        '"$resolvedJwksKmsKeyName".',
+      );
+    }
     return DynamicConfig._(
       backfillerCommitLimit:
           backfillerCommitLimit ?? defaultInstance.backfillerCommitLimit,
+      ciEnabledRepos: ciEnabledRepos != null
+          ? List<String>.unmodifiable(ciEnabledRepos)
+          : defaultInstance.ciEnabledRepos,
       ciYaml: ciYaml ?? defaultInstance.ciYaml,
       contentAwareHashing:
           contentAwareHashing ?? defaultInstance.contentAwareHashing,
@@ -131,13 +169,15 @@ final class DynamicConfig {
           defaultInstance.closeMqGuardAfterPresubmit,
       enableGeminiLogAnalysis:
           enableGeminiLogAnalysis ?? defaultInstance.enableGeminiLogAnalysis,
-      resetFailedCheckRun:
-          resetFailedCheckRun ?? defaultInstance.resetFailedCheckRun,
+      githubAppInstallations: githubAppInstallations != null
+          ? Map<String, int>.unmodifiable(githubAppInstallations)
+          : defaultInstance.githubAppInstallations,
       orderedPresubmit: orderedPresubmit ?? defaultInstance.orderedPresubmit,
       dynamicTestSuppression:
           dynamicTestSuppression ?? defaultInstance.dynamicTestSuppression,
       geminiModel: geminiModel ?? defaultInstance.geminiModel,
       wantLgtm: wantLgtm ?? defaultInstance.wantLgtm,
+      jwksKmsKeyName: resolvedJwksKmsKeyName,
     );
   }
 
@@ -168,16 +208,6 @@ final class DynamicConfig {
 
   /// The inverse operation of [DynamicConfig.fromJson].
   Map<String, Object?> toJson() => _$DynamicConfigToJson(this);
-
-  bool isResetFailedCheckRunEnabledForUser(String githubUsername) {
-    if (resetFailedCheckRun.useForAll) {
-      return true;
-    }
-    final usernameLower = githubUsername.toLowerCase();
-    return resetFailedCheckRun.useForUsers.any(
-      (user) => user.toLowerCase() == usernameLower,
-    );
-  }
 
   bool isOrderedPresubmitEnabledForUser(String githubUsername) {
     if (orderedPresubmit.useForAll) {

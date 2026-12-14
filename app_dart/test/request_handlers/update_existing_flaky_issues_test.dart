@@ -39,7 +39,7 @@ void main() {
     setUp(() {
       final request = FakeHttpRequest(
         queryParametersValue: <String, dynamic>{
-          FileFlakyIssueAndPR.kThresholdKey: kThreshold,
+          UpdateExistingFlakyIssue.kThresholdKey: kThreshold,
         },
       );
 
@@ -294,7 +294,7 @@ void main() {
     );
 
     test(
-      'Can add bot staging and prod stats for a bringup: true builder',
+      'Can add both staging and prod stats for a bringup: true builder',
       () async {
         const existingIssueNumber = 1234;
         final existingLabels = <IssueLabel>[
@@ -448,7 +448,7 @@ void main() {
                   .single
               as Map<String, dynamic>;
 
-      // Verify comment is created correctly.
+      // Verify issue is assigned correctly.
       final captured = verify(
         mockIssuesService.edit(captureAny, captureAny, captureAny),
       ).captured;
@@ -525,7 +525,7 @@ void main() {
                   .single
               as Map<String, dynamic>;
 
-      // Verify issue is created correctly.
+      // Verify comment is created correctly.
       var captured = verify(
         mockIssuesService.createComment(captureAny, captureAny, captureAny),
       ).captured;

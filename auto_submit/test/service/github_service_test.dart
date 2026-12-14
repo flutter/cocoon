@@ -62,7 +62,7 @@ void main() {
     ).thenAnswer((_) => Future.value(mockGitHubComparison));
   });
 
-  test('listReviews retrieves all reviews of the pull request', () async {
+  test('getCommit retrieves the specified commit', () async {
     final commit = await githubService.getCommit(slug, sha);
     expect(commit.author!.login, 'octocat');
     expect(commit.url, 'testUrl');
@@ -81,5 +81,49 @@ void main() {
     final pullRequest = generatePullRequest();
     await githubService.autoMergeBranch(pullRequest);
     verifyNever(mockResponse.statusCode);
+  });
+
+  test('listPullRequests forwards its filters to the GitHub client', () async {
+    final mockPullRequestsService = MockPullRequestsService();
+    when(mockGitHub.pullRequests).thenReturn(mockPullRequestsService);
+    when(
+      mockPullRequestsService.list(
+        any,
+        pages: anyNamed('pages'),
+        base: anyNamed('base'),
+        direction: anyNamed('direction'),
+        head: anyNamed('head'),
+        sort: anyNamed('sort'),
+        state: anyNamed('state'),
+      ),
+    ).thenAnswer(
+      (_) => Stream.fromIterable([
+        generatePullRequest(prNumber: 1),
+        generatePullRequest(prNumber: 2),
+      ]),
+    );
+
+    final pullRequests = await githubService.listPullRequests(
+      slug,
+      pages: 3,
+      base: 'main',
+      direction: 'asc',
+      head: 'octocat:new-topic',
+      sort: 'updated',
+      state: 'closed',
+    );
+
+    expect(pullRequests.map((pr) => pr.number), [1, 2]);
+    verify(
+      mockPullRequestsService.list(
+        slug,
+        pages: 3,
+        base: 'main',
+        direction: 'asc',
+        head: 'octocat:new-topic',
+        sort: 'updated',
+        state: 'closed',
+      ),
+    ).called(1);
   });
 }

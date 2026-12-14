@@ -5,7 +5,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier, debugPrint;
 
-/// Service class for interacting with Google Sign In authentication for Cocoon backend.
+/// Service class for interacting with Firebase Authentication (Google and
+/// GitHub sign in) for Cocoon backend.
 ///
 /// Almost all operations with the plugin can throw an exception and should be caught
 /// to prevent this service from crashing.
@@ -78,7 +79,7 @@ class FirebaseAuthService extends ChangeNotifier {
       final userCredential = await _auth.signInWithPopup(GithubAuthProvider());
       _user = userCredential.user;
     } on FirebaseAuthException catch (error) {
-      // If email of Github account already registered in Frebase but with
+      // If email of GitHub account already registered in Firebase but with
       // Google provider, we need to sign in with Google provider first,
       // then link the GitHub provider to Google provider.
       if (error.code == 'account-exists-with-different-credential') {
@@ -127,8 +128,8 @@ class FirebaseAuthService extends ChangeNotifier {
       notifyListeners();
       await _auth.currentUser?.getIdToken(true);
     } on FirebaseAuthException catch (error) {
-      // If Github account's credential already exists in firebase, we going to
-      // link google account to github.
+      // If the Google account's credential already exists in Firebase, we are
+      // going to relink the GitHub account to that Google account.
       if (error.code == 'credential-already-in-use') {
         await _relinkGithubToGoogle();
         return;
@@ -144,14 +145,14 @@ class FirebaseAuthService extends ChangeNotifier {
   }
 
   Future<void> _relinkGithubToGoogle() async {
-    // We want to have Googole account Primary if present in firestore or linked,
+    // We want to have Google account primary if present in Firestore or linked,
     // so we try to:
     // 1. Delete GitHub account from firebase records, but to avoid
     //    **requires-recent-login** error we need to re-sign-in first;
     try {
       await _signOut();
       await _signInWithGithub();
-      await FirebaseAuth.instance.currentUser?.delete();
+      await _auth.currentUser?.delete();
     } catch (e) {
       debugPrint('delete user failed: $e');
       return;
@@ -169,7 +170,7 @@ class FirebaseAuthService extends ChangeNotifier {
     try {
       await _linkWithGithub();
     } catch (error) {
-      debugPrint('linkWithGoogle failed: $error');
+      debugPrint('linkWithGithub failed: $error');
     }
   }
 
@@ -200,7 +201,7 @@ class FirebaseAuthService extends ChangeNotifier {
   }
 
   Future<void> _unlinkGithub() async {
-    // Since google acount should be primary if linked to github,
+    // Since Google account should be primary if linked to GitHub,
     // but single account should be github, after unlinking github we have to:
     // delete google account and re-signin with github.
     // 1. Unlink github provider
@@ -234,7 +235,7 @@ class FirebaseAuthService extends ChangeNotifier {
 
   /// Unlink the Google provider from the currently signed in user.
   ///
-  /// Only exists for some unxepected cases whend Github acccount appeared to be
+  /// Only exists for some unexpected cases when GitHub account appeared to be
   /// primary.
   Future<void> unlinkGoogle() async {
     await _unlinkGoogle();

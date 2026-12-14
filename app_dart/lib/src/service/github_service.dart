@@ -499,11 +499,6 @@ class GithubService {
     return false;
   }
 
-  /// Retrieves a GitHub [User] by their account ID.
-  Future<User> getUserByAccountId(String accountId) async {
-    return github.users.getUser(accountId);
-  }
-
   /// Checks whether a user has write permissions to a repository.
   Future<bool> hasUserWritePermissions(RepositorySlug slug, String user) async {
     ArgumentError.checkNotNull(slug);

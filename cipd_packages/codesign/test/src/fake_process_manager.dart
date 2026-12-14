@@ -72,8 +72,8 @@ class FakeCommand {
   /// otherwise the test will be artificially slow.
   final Duration duration;
 
-  /// A callback that is run after [duration] expires but before the [exitCode]
-  /// (and output) are passed back.
+  /// A callback that is run when the command is started, before [duration]
+  /// elapses and before the [exitCode] (and output) are passed back.
   final VoidCallback? onRun;
 
   /// The process' exit code.
@@ -213,8 +213,7 @@ abstract class FakeProcessManager implements ProcessManager {
   /// [FakeCommand] must match (otherwise the test fails); its settings are used
   /// to simulate the result of running that command.
   ///
-  /// If no command is found, then one is implied which immediately returns exit
-  /// code 0 with no output.
+  /// If there are no more commands left in the list, the test fails.
   ///
   /// There is no logic to ensure that all the listed commands are run. Use
   /// [FakeCommand.onRun] to set a flag, or specify a sentinel command as your

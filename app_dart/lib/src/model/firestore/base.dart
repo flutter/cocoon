@@ -44,7 +44,10 @@ enum CiStage implements Comparable<CiStage> {
 ///
 /// For simple cases, or for creating an ID from an existing string:
 /// ```dart
-/// AppDocumentId<Commit>.fromDocumentId(commitSha);
+/// AppDocumentId<Commit>.fromDocumentId(
+///   commitSha,
+///   runtimeMetadata: Commit.metadata,
+/// );
 /// ```
 ///
 /// For more complex cases, or deriving the ID from multiple distinct fields:

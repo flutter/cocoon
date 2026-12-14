@@ -153,7 +153,7 @@ void main() {
       expect(buildState.statuses, isEmpty);
 
       void listener() {}
-      // This invokes startFetchUpdates
+      // This invokes _startFetchingStatusUpdates
       buildState.addListener(listener);
 
       // startFetching immediately starts fetching results (and returns fake data)

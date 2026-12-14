@@ -18,7 +18,7 @@ import 'check_request.dart';
 /// Handler for processing pull requests with 'autosubmit' label.
 ///
 /// For pull requests where an 'autosubmit' label was added in pubsub,
-/// check if the pull request is mergable.
+/// check if the pull request is mergeable.
 class CheckPullRequest extends CheckRequest {
   const CheckPullRequest({
     required super.config,
@@ -32,7 +32,7 @@ class CheckPullRequest extends CheckRequest {
     return process(
       config.pubsubPullRequestSubscription,
       config.kPubsubPullNumber,
-      config.kPullMesssageBatchSize,
+      config.kPullMessageBatchSize,
     );
   }
 
@@ -109,7 +109,7 @@ class CheckPullRequest extends CheckRequest {
         // pubsub message. Such batches do not need to be processed individually
         // because PullRequestValidationService will consider the entire state
         // of the PR and decide to submit it or not based on all the labels set
-        // on it. So the message is deduplicated but still ackowledged so it is
+        // on it. So the message is deduplicated but still acknowledged so it is
         // not delivered again.
         log.info('$crumb: deduplicated pull request #${pullRequest.number}');
         await pubsub.acknowledge(pubSubSubscription, message.ackId!);
@@ -131,7 +131,7 @@ class CheckPullRequest extends CheckRequest {
     String pubSubSubscription,
   ) async {
     final crumb =
-        '$CheckPullRequest(${pullRequest.repo?.fullName}/${pullRequest.number})';
+        '$CheckPullRequest(${pullRequest.base?.repo?.fullName}/${pullRequest.number})';
     log.info('$crumb: Processing PR: ${pullRequest.toJson()}');
 
     try {
@@ -153,7 +153,7 @@ class CheckPullRequest extends CheckRequest {
       log.error(
         '''$crumb: failed to process message.
 
-Pull request: https://github.com/${pullRequest.repo?.fullName}/${pullRequest.number}
+Pull request: https://github.com/${pullRequest.base?.repo?.fullName}/pull/${pullRequest.number}
 Parsed pull request: ${pullRequest.toJson()}
 ''',
         e,

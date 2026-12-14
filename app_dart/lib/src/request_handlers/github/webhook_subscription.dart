@@ -31,7 +31,7 @@ import '../../service/scheduler/process_check_run_result.dart';
 /// This endpoint enables Cocoon to recover from outages.
 ///
 /// This endpoint takes in a POST request with the GitHub event JSON.
-// TODO(chillers): There's potential now to split this into seprate subscriptions
+// TODO(chillers): There's potential now to split this into separate subscriptions
 // for various activities (such as infra vs releases). This would mitigate
 // breakages across Cocoon.
 final class GithubWebhookSubscription extends SubscriptionHandler {
@@ -211,11 +211,11 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
   ///
   /// Regarding merged pull request events: the commit must be mirrored to GoB
   /// before we can trigger postsubmit tasks. If the commit is not found, the
-  /// event will be failed so it can be retried. As of Jan 26, 2023, the
-  /// retention policy for Pub/Sub messages is 7 days. This event will be
-  /// retried with exponential backoff within that time period. The GoB mirror
-  /// should be caught up within that time frame via either the internal
-  /// mirroring service or [VacuumGithubCommits].
+  /// event will be failed so it can be retried, but only while the pull
+  /// request was closed less than [_estimatedGitOnBorgMaximumSyncDuration]
+  /// ago. After that, the event fails with a "missing entity" error and is
+  /// not retried. Commits missed this way can still be added later by
+  /// [VacuumGithubCommits].
   Future<Response> _handlePullRequest(String rawRequest) async {
     final pullRequestEvent = _getPullRequestEvent(rawRequest);
     if (pullRequestEvent == null) {
@@ -631,7 +631,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     // 1. Autosubmit bot is notified that a PR is ready (reviewed, all green, has `autosubmit` label).
     // 2. Autosubmit bot puts the PR onto the merge queue.
     // 3. The PR fails some tests in the merge queue.
-    // 4. Github kicks the PR back, removing it fom the merge queue.
+    // 4. GitHub kicks the PR back, removing it from the merge queue.
     // 5. GOTO step 1.
     //
     // Removing the `autosubmit` label will prevent the autosubmit bot from

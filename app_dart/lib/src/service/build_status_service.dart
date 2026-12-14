@@ -44,7 +44,7 @@ interface class BuildStatusService {
   /// This build will fail because of Task `B` only:
   ///
   /// - Task `D` is not included in tip of tree (removed or marked `bringup`);
-  /// - Task `B` fails becuse its last known _completed_ status was failing
+  /// - Task `B` fails because its last known _completed_ status was failing
   Future<BuildStatus> calculateCumulativeStatus(
     RepositorySlug slug, {
     required String branch,
@@ -122,7 +122,7 @@ interface class BuildStatusService {
 
   /// Retrieves the comprehensive status of every task that runs per commit.
   ///
-  /// The returned stream will be ordered by most recent commit first, then
+  /// The returned list will be ordered by most recent commit first, then
   /// the next newest, and so on.
   Future<List<CommitTasksStatus>> retrieveCommitStatusFirestore({
     required RepositorySlug slug,

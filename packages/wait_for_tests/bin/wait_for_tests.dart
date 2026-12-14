@@ -25,8 +25,7 @@ void main(List<String> arguments) async {
     ..addOption(
       'repo',
       abbr: 'r',
-      help:
-          'The repository slug or name (e.g., flutter/flutter or flutter/packages)',
+      help: 'The repository slug (e.g., flutter/flutter or flutter/packages)',
     )
     ..addMultiOption(
       'required-tests',
@@ -37,9 +36,8 @@ void main(List<String> arguments) async {
     ..addOption(
       'wait-interval',
       abbr: 'i',
-      defaultsTo: '60',
       help:
-          'Time in seconds between polling checks (clamped to a range of 30 to 600 seconds)',
+          'Time in seconds between polling checks (clamped to a range of 30 to 600 seconds; defaults to 60)',
     )
     ..addFlag(
       'help',
@@ -73,10 +71,17 @@ void main(List<String> arguments) async {
       Platform.environment['INPUT_REQUIRED_TESTS'] ??
       Platform.environment['INPUT_REQUIRED-TESTS'];
 
+  // GitHub Actions sets the variable of an input that was left empty to an
+  // empty string, which counts as not set.
+  String? nonEmptyEnvironment(String name) {
+    final value = Platform.environment[name];
+    return value == null || value.isEmpty ? null : value;
+  }
+
   final waitIntervalStr =
       argResults['wait-interval'] as String? ??
-      Platform.environment['INPUT_WAIT_INTERVAL'] ??
-      Platform.environment['INPUT_WAIT-INTERVAL'] ??
+      nonEmptyEnvironment('INPUT_WAIT_INTERVAL') ??
+      nonEmptyEnvironment('INPUT_WAIT-INTERVAL') ??
       '60';
 
   if (sha == null || sha.isEmpty) {

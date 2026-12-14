@@ -11,7 +11,7 @@ cannot be submitted, likely signalling a failure in the `.ci.yaml` files or a
 failure in the infrastructure.
 
 What can be noted here is that anyone with commit access can bypass presubmit
-checks as soon as `ci.yaml validation` completes succesfully - and before any
+checks as soon as `ci.yaml validation` completes successfully - and before any
 actual testing completes. The usage of the `autosubmit` label will wait for all
 checks to pass before merging.
 
@@ -55,7 +55,7 @@ created that will block progress.
 
 ```mermaid
 sequenceDiagram
-github --) +cocoon: pr openned
+github --) +cocoon: pr opened
 
 note over cocoon: pubsub loop here
 

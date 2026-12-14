@@ -36,7 +36,8 @@ final class UnifiedCheckRun {
     CheckRun? mergeQueueGuard,
     @visibleForTesting DateTime Function() utcNow = DateTime.timestamp,
   }) async {
-    if (dashboardChecks != null && pullRequest != null) {
+    final primaryCheckRun = dashboardChecks ?? mergeQueueGuard;
+    if (primaryCheckRun != null && pullRequest != null) {
       // Create the presubmit_guard and associated presubmit_job documents.
       log.info(
         'Storing UnifiedCheckRun data for ${slug.fullName}#${pullRequest.number}.',
@@ -46,8 +47,8 @@ final class UnifiedCheckRun {
       // was succeeded so we are interested in a state of the latest one.
       final creationTime = utcNow().millisecondsSinceEpoch;
       final guard = PresubmitGuard(
-        checkRun: dashboardChecks,
-        checkRunGuard: mergeQueueGuard,
+        checkRun: primaryCheckRun,
+        checkRunGuard: dashboardChecks != null ? mergeQueueGuard : null,
         headSha: sha,
         slug: slug,
         prNum: pullRequest.number!,
@@ -61,7 +62,7 @@ final class UnifiedCheckRun {
           PresubmitJob.init(
             slug: slug,
             jobName: task,
-            checkRunId: dashboardChecks.id!,
+            checkRunId: primaryCheckRun.id!,
             creationTime: creationTime,
           ),
       ];
@@ -91,8 +92,6 @@ final class UnifiedCheckRun {
   }) async {
     final guard = await getLatestPresubmitGuardForCheckRun(
       firestoreService: firestoreService,
-      slug: slug,
-      prNum: prNum,
       checkRunId: guardCheckRunId,
     );
 
@@ -101,7 +100,7 @@ final class UnifiedCheckRun {
     }
 
     final logCrumb =
-        'reInitializeFailedChecks(${slug.fullName}, $prNum, $guardCheckRunId)';
+        'reInitializeFailedJobs(${slug.fullName}, $prNum, $guardCheckRunId)';
 
     log.info('$logCrumb Re-Running failed checks.');
     final transaction = await firestoreService.beginTransaction();
@@ -110,8 +109,6 @@ final class UnifiedCheckRun {
     // only in latest guard.
     final latestGuard = await getLatestPresubmitGuardForCheckRun(
       firestoreService: firestoreService,
-      slug: slug,
-      prNum: prNum,
       checkRunId: guardCheckRunId,
       transaction: transaction,
     );
@@ -157,8 +154,12 @@ final class UnifiedCheckRun {
         log.info(
           '$logCrumb: results = ${response.writeResults?.map((e) => e.toJson())}',
         );
+        final (:dashboardChecks, :mergeQueueGuard) = _resolveCheckRuns(
+          latestGuard,
+        );
         return FailedJobsForRerun(
-          dashboardChecks: latestGuard.checkRun,
+          dashboardChecks: dashboardChecks,
+          mergeQueueGuard: mergeQueueGuard,
           jobRetries: checkRetries,
           stage: latestGuard.stage,
         );
@@ -188,8 +189,6 @@ final class UnifiedCheckRun {
 
     final guard = await getLatestPresubmitGuardForCheckRun(
       firestoreService: firestoreService,
-      slug: slug,
-      prNum: prNum,
       checkRunId: guardCheckRunId,
       transaction: transaction,
     );
@@ -227,8 +226,10 @@ final class UnifiedCheckRun {
       log.info(
         '$logCrumb: results = ${response.writeResults?.map((e) => e.toJson())}',
       );
+      final (:dashboardChecks, :mergeQueueGuard) = _resolveCheckRuns(guard);
       return FailedJobsForRerun(
-        dashboardChecks: guard.checkRun,
+        dashboardChecks: dashboardChecks,
+        mergeQueueGuard: mergeQueueGuard,
         jobRetries: {jobName: (latestCheck?.attemptNumber ?? 0) + 1},
         stage: guard.stage,
       );
@@ -361,8 +362,6 @@ final class UnifiedCheckRun {
   /// Returns the latest [PresubmitGuard] for the specified github [checkRunId].
   static Future<PresubmitGuard?> getLatestPresubmitGuardForCheckRun({
     required FirestoreService firestoreService,
-    required RepositorySlug slug,
-    required int prNum,
     required int checkRunId,
     Transaction? transaction,
   }) async {
@@ -380,7 +379,7 @@ final class UnifiedCheckRun {
     required int checkRunId,
   }) async {
     final filterMap = <String, Object>{
-      PresubmitJob.fieldCheckRunId: checkRunId,
+      '${PresubmitJob.fieldCheckRunId} =': checkRunId,
     };
     final docs = await firestoreService.query(
       PresubmitJob.collectionId,
@@ -401,20 +400,6 @@ final class UnifiedCheckRun {
     return latestChecks.values
         .where((check) => check.status.isFailure)
         .toList();
-  }
-
-  /// Returns the latest [PresubmitGuard] for the specified github [checkRunId].
-  static Future<PresubmitGuard?> getLatestPresubmitGuardForCheckRunId({
-    required FirestoreService firestoreService,
-    required int checkRunId,
-    Transaction? transaction,
-  }) async {
-    return (await _queryPresubmitGuards(
-      firestoreService: firestoreService,
-      checkRunId: checkRunId,
-      transaction: transaction,
-      limit: 1,
-    )).firstOrNull;
   }
 
   /// Returns the latest [PresubmitGuard] for the specified [slug] and [prNum].
@@ -542,12 +527,12 @@ final class UnifiedCheckRun {
     return [...documents.map(PresubmitJob.fromDocument)];
   }
 
-  /// Mark a [jobName] for a given [stage] with [conclusion].
+  /// Mark the job in [state] with its status for the stage in [guardId].
   ///
   /// Returns a [PresubmitGuardConclusion] record or throws. If the check_run was
   /// both valid and recorded successfully, the record's `remaining` value
-  /// signals how many more tests are running. Returns the record (valid: false)
-  /// otherwise.
+  /// signals how many more tests are running. Otherwise the record's `result`
+  /// is not [PresubmitGuardConclusionResult.ok].
   static Future<PresubmitGuardConclusion> markConclusion({
     required FirestoreService firestoreService,
     required PresubmitGuardId guardId,
@@ -595,11 +580,14 @@ final class UnifiedCheckRun {
           '$logCrumb: ${state.jobName} with attemptNumber ${state.attemptNumber} not present for $transaction / ${presubmitGuardDocument.fields}',
         );
         await firestoreService.rollback(transaction);
+        final (:dashboardChecks, :mergeQueueGuard) = _resolveCheckRunJsons(
+          presubmitGuard,
+        );
         return PresubmitGuardConclusion(
           result: PresubmitGuardConclusionResult.missing,
           remaining: jobs.values.where((s) => !s.isComplete).length,
-          dashboardChecks: presubmitGuard.checkRunJson,
-          mergeQueueGuard: presubmitGuard.checkRunGuardJson,
+          dashboardChecks: dashboardChecks,
+          mergeQueueGuard: mergeQueueGuard,
           failed: previousFailedCount,
           summary:
               'Check run "${state.jobName}" not present in ${guardId.stage} CI stage',
@@ -627,7 +615,7 @@ final class UnifiedCheckRun {
       if (state.status == TaskStatus.waitingForBackfill) {
         status = state.status;
         valid = true;
-        // If job is in progress, we should update apropriate checks with start
+        // If job is in progress, we should update appropriate checks with start
         // time and their status to that [TaskStatus] only if the job is not
         // completed.
       } else if (state.status == TaskStatus.inProgress) {
@@ -665,7 +653,6 @@ final class UnifiedCheckRun {
         return PresubmitGuardConclusion(
           result: PresubmitGuardConclusionResult.internalError,
           remaining: -1,
-          dashboardChecks: null,
           mergeQueueGuard: null,
           failed: failed,
           summary: 'Internal server error',
@@ -696,13 +683,16 @@ $stack
       log.info(
         '$logCrumb: results = ${response.writeResults?.map((e) => e.toJson())}',
       );
+      final (:dashboardChecks, :mergeQueueGuard) = _resolveCheckRunJsons(
+        presubmitGuard,
+      );
       return PresubmitGuardConclusion(
         result: valid
             ? PresubmitGuardConclusionResult.ok
             : PresubmitGuardConclusionResult.internalError,
         remaining: remaining,
-        dashboardChecks: presubmitGuard.checkRunJson,
-        mergeQueueGuard: presubmitGuard.checkRunGuardJson,
+        dashboardChecks: dashboardChecks,
+        mergeQueueGuard: mergeQueueGuard,
         failed: failed,
         failedCountChanged: valid && failedCountChanged,
         failedJobNames: valid ? presubmitGuard.failedJobNames : const [],
@@ -722,5 +712,31 @@ For CI stage ${guardId.stage}:
       log.info('$logCrumb: failed to update presubmit job', e);
       rethrow;
     }
+  }
+
+  /// Resolves the legacy `Dashboard Checks` and `Merge Queue Guard` check runs
+  /// from [guard].
+  static ({CheckRun? dashboardChecks, CheckRun? mergeQueueGuard})
+  _resolveCheckRuns(PresubmitGuard guard) {
+    if (guard.isMergeQueueGuardPrimary) {
+      return (dashboardChecks: null, mergeQueueGuard: guard.checkRun);
+    }
+    return (
+      dashboardChecks: guard.checkRun,
+      mergeQueueGuard: guard.checkRunGuard,
+    );
+  }
+
+  /// Resolves the raw `Dashboard Checks` and `Merge Queue Guard` JSON strings
+  /// from [guard].
+  static ({String? dashboardChecks, String? mergeQueueGuard})
+  _resolveCheckRunJsons(PresubmitGuard guard) {
+    if (guard.isMergeQueueGuardPrimary) {
+      return (dashboardChecks: null, mergeQueueGuard: guard.checkRunJson);
+    }
+    return (
+      dashboardChecks: guard.checkRunJson,
+      mergeQueueGuard: guard.checkRunGuardJson,
+    );
   }
 }

@@ -57,7 +57,7 @@ class Config {
   static const String flutter = 'flutter';
   static const String flutterGcpProjectId = 'flutter-dashboard';
 
-  // List of environment variable keys related to the Github app authentication.
+  // Names of the secrets that are read from the Secret Manager.
   static const String kGithubKey = 'AUTO_SUBMIT_GITHUB_KEY_PEM';
   static const String kGithubAppId = 'AUTO_SUBMIT_GITHUB_APP_ID';
   static const String kWebHookKey = 'AUTO_SUBMIT_WEBHOOK_TOKEN';
@@ -83,6 +83,13 @@ class Config {
   /// workflow.
   static const String kMergeQueueLockName = 'Merge Queue Guard';
 
+  /// GitHub check run that summarizes presubmit status for pull requests.
+  static const String kPresubmitCheckName = 'Presubmit';
+
+  /// Legacy GitHub check run that summarizes presubmit status for pull
+  /// requests.
+  static const String kDashboardCheckName = 'Dashboard Checks';
+
   /// GitHub check stale threshold.
   static const int kGitHubCheckStaleThreshold = 2; // hours
 
@@ -93,24 +100,11 @@ class Config {
   };
   static RepositorySlug get flutterSlug => RepositorySlug('flutter', 'flutter');
 
-  /// The names of autoroller accounts for the repositories.
-  ///
-  /// These accounts should not need reviews before merging. See
-  /// https://github.com/flutter/flutter/blob/master/docs/infra/Autorollers.md
-  Set<String> get rollerAccounts => const <String>{
-    'engine-flutter-autoroll',
-    // REST API returns dependabot[bot] as author while GraphQL returns dependabot. We need
-    // both as we use graphQL to merge the PR and REST API to approve the PR.
-    'dependabot[bot]',
-    'dependabot',
-    'flutter-pub-roller-bot',
-  };
-
   /// Repository configuration variables
   Duration get repositoryConfigurationTtl => const Duration(minutes: 10);
 
   /// PubSub configs
-  int get kPullMesssageBatchSize => 100;
+  int get kPullMessageBatchSize => 100;
 
   /// Number of Pub/Sub pull calls in each cron job run.
   ///

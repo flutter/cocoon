@@ -146,7 +146,7 @@ final class UpdateExistingFlakyIssue extends ApiRequestHandler {
     }
   }
 
-  /// Updates existing flaky issues based on corrresponding builder stats.
+  /// Updates existing flaky issues based on corresponding builder stats.
   Future<void> _updateExistingFlakyIssue(
     GithubService gitHub,
     RepositorySlug slug,

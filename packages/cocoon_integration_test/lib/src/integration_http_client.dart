@@ -40,10 +40,11 @@ class IntegrationHttpClient extends http.BaseClient {
       responseHeaders[name] = values.join(',');
     });
 
+    final responseBytes = utf8.encode(fakeResponse.body);
     return http.StreamedResponse(
-      Stream.value(utf8.encode(fakeResponse.body)),
+      Stream.value(responseBytes),
       fakeResponse.statusCode,
-      contentLength: fakeResponse.body.length,
+      contentLength: responseBytes.length,
       headers: responseHeaders,
     );
   }

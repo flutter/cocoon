@@ -36,7 +36,7 @@ final class PresubmitJobId extends AppDocumentId<PresubmitJob> {
     }
   }
 
-  /// Parse the inverse of [PresubmitJobId.documentName].
+  /// Parse the inverse of [PresubmitJobId.documentId].
   factory PresubmitJobId.parse(String documentName) {
     final result = tryParse(documentName);
     if (result == null) {
@@ -47,7 +47,7 @@ final class PresubmitJobId extends AppDocumentId<PresubmitJob> {
     return result;
   }
 
-  /// Tries to parse the inverse of [PresubmitJobId.documentName].
+  /// Tries to parse the inverse of [PresubmitJobId.documentId].
   ///
   /// If could not be parsed, returns `null`.
   static PresubmitJobId? tryParse(String documentName) {
@@ -128,14 +128,14 @@ final class PresubmitJob extends AppDocument<PresubmitJob> {
     );
   }
 
-  /// Returns a firebase documentName used in [fromFirestore].
+  /// Returns the Firestore document name for the given parameters.
   static String documentNameFor({
     required RepositorySlug slug,
     required int checkRunId,
     required String jobName,
     required int attemptNumber,
   }) {
-    // Document names cannot cannot have '/' in the document id.
+    // Document names cannot have '/' in the document id.
     final docId = documentIdFor(
       slug: slug,
       checkRunId: checkRunId,

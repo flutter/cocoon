@@ -19,8 +19,10 @@ import 'rerun_validation.dart';
 /// POST: /api/rerun-all-failed-jobs
 ///
 /// Parameters:
-///   owner: (string in body) mandatory. The GitHub repository owner.
-///   repo: (string in body) mandatory. The GitHub repository name.
+///   owner: (string in body) optional. The GitHub repository owner.
+///     Defaults to 'flutter'.
+///   repo: (string in body) optional. The GitHub repository name.
+///     Defaults to 'flutter'.
 ///   pr: (int in body) mandatory. The Pull Request number.
 final class RerunAllFailedJobs extends ApiRequestHandler {
   const RerunAllFailedJobs({
@@ -61,16 +63,20 @@ final class RerunAllFailedJobs extends ApiRequestHandler {
       throw NotFoundException('No PresubmitGuard found for PR $slug/$prNumber');
     }
 
+    final checkRunName = guard.isMergeQueueGuardPrimary
+        ? Config.kMergeQueueLockName
+        : Config.kDashboardCheckName;
+
     final PullRequest pullRequest;
     try {
       pullRequest = await PrCheckRuns.findPullRequestFor(
         _firestore,
         guard.checkRunId,
-        Config.kDashboardCheckName,
+        checkRunName,
       );
     } catch (e) {
       throw NotFoundException(
-        'No pull request found for ${Config.kDashboardCheckName} with ${guard.checkRunId} id',
+        'No pull request found for $checkRunName with ${guard.checkRunId} id',
       );
     }
 
@@ -120,6 +126,7 @@ final class RerunAllFailedJobs extends ApiRequestHandler {
       pullRequest: pullRequest,
       engineArtifacts: artifacts,
       dashboardChecks: failedJobs.dashboardChecks,
+      mergeQueueGuard: failedJobs.mergeQueueGuard,
       stage: failedJobs.stage,
     );
 

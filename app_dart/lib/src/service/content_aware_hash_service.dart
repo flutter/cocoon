@@ -273,12 +273,13 @@ interface class ContentAwareHashService {
     String hash,
     String headSha,
   ) async {
-    // First, see if there's a document that already exits. This can be an old
+    // First, see if there's a document that already exists. This can be an old
     // content hash that already has artifacts, or one that is currently being
     // built.
     final doc = await ContentAwareHashBuilds.getByContentHash(
       _firestore,
       contentHash: hash,
+      transaction: transaction,
     );
 
     // There isn't a doc - so we're the first request. Start one.
@@ -309,11 +310,12 @@ interface class ContentAwareHashService {
       log.info(
         'CAHS(headSha: $headSha, hash: $hash): artifacts already built - would auto-complete merge group here',
       );
+      await _firestore.rollback(transaction);
       return MergeQueueHashStatus.complete;
     }
 
     // Check to see if the artifacts were failed - this can happen if the merge
-    // queue is destroyed because someone jumped the queue or something happned
+    // queue is destroyed because someone jumped the queue or something happened
     // to a PR in front of us.  In this world - we're taking over this.
     if (doc.status == BuildStatus.failure) {
       log.info(
@@ -385,7 +387,7 @@ interface class ContentAwareHashService {
   /// Mark the [commitSha] as having finished building artifacts.
   ///
   /// The commit sha is tracked along with the content hash; but unless we
-  /// ensure the content has is piped through all the different systems -
+  /// ensure the content hash is piped through all the different systems -
   /// Cocoon will not know about it.
   Future<List<String>> completeArtifacts({
     required String commitSha,
@@ -443,7 +445,7 @@ interface class ContentAwareHashService {
     // Do some validation
     if (docs.isEmpty) {
       // For now: this is an "info" because we'll have concurrent artifact
-      // builds finishing which fullfil the "every commit has artifacts"
+      // builds finishing which fulfill the "every commit has artifacts"
       // from the initial monorepo. Once we have a config for this and we switch
       // to CAH - we should switch back to a throw / alert as this is
       // unexpected.

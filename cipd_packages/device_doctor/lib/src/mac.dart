@@ -32,7 +32,6 @@ Future<HealthCheckResult> userAutoLoginCheck({
         'swarming user is not setup for auto login',
       );
     }
-    // ignore: avoid_catching_errors
   } on BuildFailedException catch (error) {
     healthCheckResult = HealthCheckResult.failure(
       kUserAutoLoginCheckKey,

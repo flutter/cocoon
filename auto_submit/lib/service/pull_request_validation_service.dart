@@ -211,7 +211,7 @@ class _PullRequestValidationProcessor {
 
     if (!processed.result) {
       final message =
-          'auto label is removed for ${slug.fullName}/$prNumber, ${processed.message}.';
+          '$kAutosubmitLabel label is removed for ${slug.fullName}/$prNumber, ${processed.message}.';
       await githubService.removeLabel(slug, prNumber, kAutosubmitLabel);
       await githubService.createComment(slug, prNumber, message);
       logInfo(message);

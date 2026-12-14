@@ -7,11 +7,11 @@ import 'package:yaml/yaml.dart';
 import '../exception/configuration_exception.dart';
 
 /// The RepositoryConfiguration stores the pertinent information that autosubmit
-/// will need when submiting and validating pull requests for a particular
+/// will need when submitting and validating pull requests for a particular
 /// repository.
 class RepositoryConfiguration {
-  // Autosubmit configuration keys as found in the both the global and local
-  // yaml configuraiton files.
+  // Autosubmit configuration keys as found in both the global and local
+  // yaml configuration files.
   static const String allowConfigOverrideKey = 'allow_config_override';
   static const String defaultBranchKey = 'default_branch';
   static const String autoApprovalAccountsKey = 'auto_approval_accounts';
@@ -49,13 +49,13 @@ class RepositoryConfiguration {
   /// The accounts that have auto approval on their pull requests.
   Set<String> autoApprovalAccounts;
 
-  /// The number of reviews needed for a pull request. If the reviewer is part
+  /// The number of reviews needed for a pull request. If the author is part
   /// of the approval group they will need ([approvingReviews] - 1) number of
   /// reviews in order to merge the pull request, if they are not part of the
-  /// approval group the will need [approvingReviews] number of reviews.
+  /// approval group they will need [approvingReviews] number of reviews.
   int approvingReviews;
 
-  /// The group that the pull request author will need pull requests from.
+  /// The group that the pull request author will need approving reviews from.
   String approvalGroup;
 
   /// Flag to determine whether or not to wait for all the ci checks to finish

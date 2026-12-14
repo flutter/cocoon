@@ -26,7 +26,7 @@ final class TreeStatusPage extends StatefulWidget {
 
 class _TreeStatusPageState extends State<TreeStatusPage> {
   late List<TreeStatusChange> changes;
-  late String? currentRepo;
+  String? currentRepo;
 
   @override
   void initState() {

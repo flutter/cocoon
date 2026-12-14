@@ -14,7 +14,7 @@ import 'google_auth_provider.dart';
 
 /// Wraps Google Cloud [Secret Manager](https://cloud.google.com/security/products/secret-manager).
 abstract base class SecretManager {
-  /// Returns a [SecretManager] using the access client [provided] provided.
+  /// Returns a [SecretManager] using the access client [provider] provided.
   static Future<SecretManager> create(
     GoogleAuthProvider provider, {
     String? projectId,

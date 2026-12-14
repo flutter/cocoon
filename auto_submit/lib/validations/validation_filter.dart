@@ -13,7 +13,7 @@ import 'mergeable.dart';
 import 'test_exemption.dart';
 import 'validation.dart';
 
-/// The [ValidationFilter] allows us to pick and choose and the validations to
+/// The [ValidationFilter] allows us to pick and choose the validations to
 /// run on a particular type of pull request.
 abstract class ValidationFilter {
   factory ValidationFilter({
@@ -35,7 +35,7 @@ abstract class ValidationFilter {
 }
 
 /// [PullRequestValidationFilter] returns a Set of validations that we run on
-/// all non revert pull requests that will be merged into the mainline branch.
+/// pull requests with the autosubmit label.
 class PullRequestValidationFilter implements ValidationFilter {
   PullRequestValidationFilter(this.config, this.repositoryConfiguration);
 

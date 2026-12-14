@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=./config.schema.json
 # Defines the config options for Flutter CI (Cocoon)
 #
 # The schema for this file is defined in DynamicConfig of
@@ -7,6 +8,20 @@
 allowManualTreeClosures: true
 
 backfillerCommitLimit: 50
+
+# GitHub repositories onboarded to Flutter CI (.ci.yaml, LUCI, GoB).
+ciEnabledRepos:
+  - flutter/cocoon
+  - flutter/flutter
+  - flutter/packages
+
+# GitHub App installation IDs keyed by "owner/name" repository slug.
+githubAppInstallations:
+  flutter/cocoon: 10381585
+  flutter/core-packages: 10381585
+  flutter/flutter: 10381585
+  flutter/packages: 10381585
+  flutter/rfc: 10381585
 
 ciYaml:
 
@@ -28,16 +43,6 @@ dynamicTestSuppression: true
 # The Gemini model to use for log analysis.
 geminiModel: gemini-3-flash-preview
 
-# Whether to allow reset failed check run back to in progress to specific users or to everyone.
-resetFailedCheckRun:
-  useForAll: true
-  useForUsers:
-    - ievdokdm
-    - eyebrowsoffire
-    - vashworth
-    - andywolff
-    - walley892
-
 # Whether to process LUCI notifications of builds progress ordered within check run.
 orderedPresubmit:
   useForAll: true
@@ -49,7 +54,13 @@ wantLgtm:
   enabled: true
   useForAllRepos: false
   enabledRepos:
-    - flutter/rfc
     - flutter/cocoon
-    - flutter/packages
     - flutter/core-packages
+    - flutter/flutter
+    - flutter/packages
+    - flutter/rfc
+
+# Cloud KMS CryptoKey resource storing Ed25519 signing keys exposed by GET /api/v1/jwks.
+# All ENABLED EC_SIGN_ED25519 versions of this key are published in the JWKS response.
+# Uncomment once the endpoint and App Engine Cloud KMS IAM permissions are rolled out:
+# jwksKmsKeyName: projects/flutter-dashboard/locations/global/keyRings/cocoon-jwks/cryptoKeys/pluggable-ci

@@ -402,7 +402,7 @@ void main() {
     );
   });
 
-  test('fallsback to re-run all if non-engine build failed', () async {
+  test('falls back to re-run all if non-engine build failed', () async {
     when(mockBuildBucketClient.getBuild(any)).thenAnswer((_) async {
       return bbv2.Build(
         id: Int64(1001),

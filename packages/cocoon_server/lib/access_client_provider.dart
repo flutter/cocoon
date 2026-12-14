@@ -4,9 +4,9 @@
 
 import 'package:http/http.dart';
 
-/// Creates a Firestore base client for none (default) database.
+/// Creates a Firestore base client for non-(default) database.
 ///
-/// A default header is required for none (default) Firestore API calls.
+/// A default header is required for non-(default) Firestore API calls.
 /// Both `project_id` and `database_id` are required.
 ///
 /// https://firebase.google.com/docs/firestore/manage-databases#access_a_named_database_with_a_client_library

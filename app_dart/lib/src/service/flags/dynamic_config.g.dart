@@ -11,6 +11,9 @@ part of 'dynamic_config.dart';
 DynamicConfig _$DynamicConfigFromJson(Map<String, dynamic> json) =>
     DynamicConfig(
       backfillerCommitLimit: (json['backfillerCommitLimit'] as num?)?.toInt(),
+      ciEnabledRepos: (json['ciEnabledRepos'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList(),
       ciYaml: json['ciYaml'] == null
           ? null
           : CiYamlFlags.fromJson(json['ciYaml'] as Map<String, dynamic>?),
@@ -21,11 +24,10 @@ DynamicConfig _$DynamicConfigFromJson(Map<String, dynamic> json) =>
             ),
       closeMqGuardAfterPresubmit: json['closeMqGuardAfterPresubmit'] as bool?,
       enableGeminiLogAnalysis: json['enableGeminiLogAnalysis'] as bool?,
-      resetFailedCheckRun: json['resetFailedCheckRun'] == null
-          ? null
-          : ResetFailedCheckRun.fromJson(
-              json['resetFailedCheckRun'] as Map<String, dynamic>?,
-            ),
+      githubAppInstallations:
+          (json['githubAppInstallations'] as Map<String, dynamic>?)?.map(
+            (k, e) => MapEntry(k, (e as num).toInt()),
+          ),
       orderedPresubmit: json['orderedPresubmit'] == null
           ? null
           : OrderedPresubmit.fromJson(
@@ -36,18 +38,21 @@ DynamicConfig _$DynamicConfigFromJson(Map<String, dynamic> json) =>
       wantLgtm: json['wantLgtm'] == null
           ? null
           : WantLgtmFlags.fromJson(json['wantLgtm'] as Map<String, dynamic>?),
+      jwksKmsKeyName: json['jwksKmsKeyName'] as String?,
     );
 
 Map<String, dynamic> _$DynamicConfigToJson(DynamicConfig instance) =>
     <String, dynamic>{
       'backfillerCommitLimit': instance.backfillerCommitLimit,
+      'ciEnabledRepos': instance.ciEnabledRepos,
+      'githubAppInstallations': instance.githubAppInstallations,
       'contentAwareHashing': instance.contentAwareHashing.toJson(),
       'ciYaml': instance.ciYaml.toJson(),
       'closeMqGuardAfterPresubmit': instance.closeMqGuardAfterPresubmit,
       'enableGeminiLogAnalysis': instance.enableGeminiLogAnalysis,
-      'resetFailedCheckRun': instance.resetFailedCheckRun.toJson(),
       'orderedPresubmit': instance.orderedPresubmit.toJson(),
       'dynamicTestSuppression': instance.dynamicTestSuppression,
       'geminiModel': instance.geminiModel,
       'wantLgtm': instance.wantLgtm.toJson(),
+      'jwksKmsKeyName': instance.jwksKmsKeyName,
     };

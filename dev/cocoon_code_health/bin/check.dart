@@ -36,6 +36,7 @@ final _checks = {
   p.join('cloud_build'): _anyPackageChecks,
   p.join('dashboard'): _anyPackageChecks,
   p.join('dev', 'githubanalysis'): _anyPackageChecks,
+  p.join('dummy_ci'): _anyPackageChecks,
   p.join('licenses'): _anyPackageChecks,
   p.join('packages', 'buildbucket-dart'): _anyPackageChecks,
   p.join('packages', 'cocoon_common'): _anyPackageChecks,

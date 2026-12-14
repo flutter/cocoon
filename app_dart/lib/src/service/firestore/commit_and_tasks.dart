@@ -19,7 +19,7 @@ final class CommitAndTasks {
 
   /// Tasks where [Task.commitSha] is the same as [Commit.sha].
   ///
-  /// This list is unmodifiable.`
+  /// This list is unmodifiable.
   final List<Task> tasks;
 
   /// Returns a copy of `this` with only the most recent task per builder.

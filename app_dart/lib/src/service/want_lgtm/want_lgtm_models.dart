@@ -29,22 +29,32 @@ final class NoWantLgtmDirective extends ParsedWantLgtmDirective {
 final class ValidWantLgtmDirective extends ParsedWantLgtmDirective {
   const ValidWantLgtmDirective({
     required this.requiresAll,
-    required this.explicitLogins,
+    required this.explicitGroups,
   });
+
+  static const _kGroupsEquality = ListEquality<List<String>>(
+    ListEquality<String>(),
+  );
 
   /// Whether the directive specifies `all`, requiring all sidebar-requested reviewers.
   final bool requiresAll;
 
-  /// Explicit reviewer logins named in the directive, lowercase, '@'-stripped,
-  /// author-excluded, and deduplicated.
-  final List<String> explicitLogins;
+  /// Explicit reviewer clauses named in the directive, each as a non-empty,
+  /// sorted list of lowercase, '@'-stripped, author-excluded, deduplicated
+  /// logins.
+  ///
+  /// Single-login clauses contain one element (e.g. `['carol']`); OR-groups
+  /// contain two or more elements (e.g. `['alice', 'bob']`). Groups are
+  /// deduplicated across set-equivalent clauses and sorted canonically.
+  final List<List<String>> explicitGroups;
 
   /// Returns the canonical representation for Firestore storage.
   String get canonicalStorageValue {
-    if (requiresAll) {
-      return explicitLogins.isEmpty ? 'all' : 'all,${explicitLogins.join(',')}';
-    }
-    return explicitLogins.join(',');
+    final clauses = [
+      if (requiresAll) 'all',
+      for (final group in explicitGroups) group.join('||'),
+    ];
+    return clauses.join(',');
   }
 
   @override
@@ -52,18 +62,16 @@ final class ValidWantLgtmDirective extends ParsedWantLgtmDirective {
     return identical(this, other) ||
         (other is ValidWantLgtmDirective &&
             other.requiresAll == requiresAll &&
-            const ListEquality<String>().equals(
-              other.explicitLogins,
-              explicitLogins,
-            ));
+            _kGroupsEquality.equals(other.explicitGroups, explicitGroups));
   }
 
   @override
-  int get hashCode => Object.hash(requiresAll, Object.hashAll(explicitLogins));
+  int get hashCode =>
+      Object.hash(requiresAll, _kGroupsEquality.hash(explicitGroups));
 
   @override
   String toString() =>
-      'ValidWantLgtmDirective(requiresAll: $requiresAll, explicitLogins: $explicitLogins)';
+      'ValidWantLgtmDirective(requiresAll: $requiresAll, explicitGroups: $explicitGroups)';
 }
 
 /// A syntactically invalid `WANT_LGTM=` directive containing illegal tokens.

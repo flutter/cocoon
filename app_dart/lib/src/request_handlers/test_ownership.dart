@@ -201,8 +201,8 @@ class FirebaseLabTestOwner implements TestOwner {
     String? owner;
     Team? team;
 
-    // The format looks like this for builder `Linux firebase_abstrac_method_smoke_test`:
-    //   /dev/integration_tests/abstrac_method_smoke_test @blasten @flutter/android
+    // The format looks like this for builder `Linux firebase_abstract_method_smoke_test`:
+    //   /dev/integration_tests/abstract_method_smoke_test @blasten @flutter/android
     final match = firebaselabTestOwners.firstMatch(testOwnersContent);
     if (match != null && match.namedGroup(kOwnerGroupName) != null) {
       final lines = match

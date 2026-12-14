@@ -15,12 +15,14 @@ import '../firestore/base.dart';
 ///
 /// See: [UnifiedCheckRun.reInitializeFailedJobs]
 class FailedJobsForRerun {
-  final CheckRun dashboardChecks;
+  final CheckRun? dashboardChecks;
+  final CheckRun? mergeQueueGuard;
   final CiStage stage;
   final Map<String, int> jobRetries;
 
   const FailedJobsForRerun({
-    required this.dashboardChecks,
+    this.dashboardChecks,
+    this.mergeQueueGuard,
     required this.stage,
     required this.jobRetries,
   });
@@ -30,12 +32,14 @@ class FailedJobsForRerun {
       identical(this, other) ||
       (other is FailedJobsForRerun &&
           other.dashboardChecks == dashboardChecks &&
+          other.mergeQueueGuard == mergeQueueGuard &&
           other.stage == stage &&
           const DeepCollectionEquality().equals(other.jobRetries, jobRetries));
 
   @override
   int get hashCode => Object.hashAll([
     dashboardChecks,
+    mergeQueueGuard,
     stage,
     ...jobRetries.keys,
     ...jobRetries.values,
@@ -43,5 +47,5 @@ class FailedJobsForRerun {
 
   @override
   String toString() =>
-      'FailedJobsForRerun("$dashboardChecks", "$stage", "$jobRetries")';
+      'FailedJobsForRerun("$dashboardChecks", "$mergeQueueGuard", "$stage", "$jobRetries")';
 }

@@ -50,7 +50,7 @@ state PR {
   if_priv2 --> Waiting : default: remove(CICD)
 
   state if_draft <<choice>>
-  PR --> if_draft: openned
+  PR --> if_draft: opened
 
   if_draft --> Waiting : isDraft
   if_draft --> Running: isPrivileged

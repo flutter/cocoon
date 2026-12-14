@@ -18,6 +18,7 @@ import 'package:cocoon_service/src/service/github_service.dart';
 import 'package:cocoon_service/src/service/luci_build_service.dart';
 import 'package:cocoon_service/src/service/pull_request_manager.dart';
 import 'package:cocoon_service/src/service/scheduler.dart';
+import 'package:cocoon_service/src/service/scheduler/presubmit_build_completion_service.dart';
 import 'package:github/github.dart';
 import 'package:googleapis/bigquery/v2.dart';
 import 'package:googleapis/firestore/v1.dart';
@@ -57,6 +58,7 @@ export 'mocks.mocks.dart';
     ProjectsDatabasesDocumentsResource,
     BeginTransactionResponse,
     PullRequestLabelProcessor,
+    PresubmitBuildCompletionService,
     Scheduler,
   ],
   customMocks: [

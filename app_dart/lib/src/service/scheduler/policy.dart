@@ -36,7 +36,7 @@ final class GuaranteedPolicy implements SchedulerPolicy {
     );
     if (recentTasks.isEmpty) {
       log.warn(
-        '$taskName is newly added, triggerring builds regardless of policy',
+        '$taskName is newly added, triggering builds regardless of policy',
       );
       return LuciBuildService.kDefaultPriority;
     }

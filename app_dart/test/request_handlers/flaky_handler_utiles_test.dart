@@ -25,7 +25,7 @@ void main() {
 
     group('framework host only', () {
       test(
-        'returns correct owner when no mulitple tests share the same file',
+        'returns correct owner when no multiple tests share the same file',
         () async {
           final target = pb.Target(name: 'Linux abc');
           testOwnersContent = '''
@@ -45,14 +45,14 @@ abc_test.sh @ghi @flutter/engine
       );
 
       test(
-        'returns correct owner when mulitple tests share the same file',
+        'returns correct owner when multiple tests share the same file',
         () async {
           final target1 = pb.Target(name: 'Linux abc');
           final target2 = pb.Target(name: 'Linux def');
           testOwnersContent = '''
 ## Host only framework tests
 # Linux abc
-# Linu def
+# Linux def
 abc_test.sh @ghi @flutter/framework
 ## Firebase tests
 ''';

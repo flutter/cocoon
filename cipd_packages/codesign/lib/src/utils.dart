@@ -14,7 +14,7 @@ enum FileType {
   binary,
   other;
 
-  // Artifact files have many different types. Codesign would be no-op when encoutering non typical types such as application/octet-stream.
+  // Artifact files have many different types. Codesign would be no-op when encountering non typical types such as application/octet-stream.
   factory FileType.fromMimeType(String mimeType) {
     if (mimeType.contains('inode/directory')) {
       return FileType.folder;
@@ -72,12 +72,12 @@ Future<void> zip({
   ], workingDirectory: inputDir.absolute.path);
 }
 
-/// Check mime-type of file at [filePath] to determine if it is a directory.
+/// Check mime-type of file at [filePath] to determine its [FileType].
 FileType getFileType(String filePath, ProcessManager processManager) {
   final result = processManager.runSync(<String>[
     'file',
     '--mime-type',
-    '-b', // is binary
+    '-b', // brief: do not prepend the filename to the output
     filePath,
   ]);
   final output = result.stdout as String;
@@ -112,7 +112,7 @@ String? getValueFromArgs(
     return null;
   }
   throw CodesignException(
-    'Expected either the CLI arg --$name '
+    'Expected the CLI arg --$name '
     'to be provided!',
   );
 }

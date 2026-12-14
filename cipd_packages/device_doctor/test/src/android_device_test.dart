@@ -164,7 +164,7 @@ void main() {
       expect(healthCheckResult.name, kAdbPowerServiceCheckKey);
     });
 
-    test('returns failure when adb returns none 0 code', () async {
+    test('returns failure when adb returns non 0 code', () async {
       process = FakeProcess(1);
       when(
         processManager.start(<Object>[
@@ -187,7 +187,7 @@ void main() {
     });
   });
 
-  group('AndroidDevloperModeCheck', () {
+  group('AndroidDeveloperModeCheck', () {
     late AndroidDeviceDiscovery deviceDiscovery;
     late MockProcessManager processManager;
     Process process;
@@ -286,7 +286,7 @@ void main() {
       expect(healthCheckResult.details, 'Screensaver is on');
     });
 
-    test('returns failure when adb return none 0 code', () async {
+    test('returns failure when adb return non 0 code', () async {
       process = FakeProcess(1);
       when(
         processManager.start(<Object>[
@@ -578,7 +578,7 @@ void main() {
       processManager = MockProcessManager();
     });
 
-    test('returns success when adb power service is killed', () async {
+    test('returns success when adb server is killed', () async {
       process = FakeProcess(0);
       when(
         processManager.start(<Object>[
@@ -679,6 +679,31 @@ void main() {
       expect(healthCheckResult.succeeded, false);
       expect(healthCheckResult.name, kBatteryLevelCheckKey);
       expect(healthCheckResult.details, 'Battery level (10) is below 15');
+    });
+
+    test('returns failure when adb returns non 0 code', () async {
+      process = FakeProcess(1);
+      when(
+        processManager.start(<Object>[
+          'adb',
+          'shell',
+          'dumpsys',
+          'battery',
+          '|',
+          'grep',
+          'level',
+        ], workingDirectory: anyNamed('workingDirectory')),
+      ).thenAnswer((_) => Future.value(process));
+
+      final healthCheckResult = await deviceDiscovery.batteryLevelCheck(
+        processManager: processManager,
+      );
+      expect(healthCheckResult.succeeded, false);
+      expect(healthCheckResult.name, kBatteryLevelCheckKey);
+      expect(
+        healthCheckResult.details,
+        'Executable adb failed with exit code 1.',
+      );
     });
   });
 

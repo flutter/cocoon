@@ -18,7 +18,8 @@ abstract class RequestHandler {
 
   /// Services a request.
   ///
-  /// The default implementation will respond with 405 method not allowed.
+  /// Dispatches `GET` requests to [get] and `POST` requests to [post]; any
+  /// other method throws [MethodNotAllowed].
   @protected
   Future<Response> run(Request request) async {
     try {

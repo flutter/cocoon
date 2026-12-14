@@ -68,7 +68,7 @@ void main() {
       );
     });
 
-    test('verify github App Installation Id ', () async {
+    test('verify github App Installation Id', () async {
       final githubInstallationUri = Uri.https(
         'api.github.com',
         'users/flutter/installation',

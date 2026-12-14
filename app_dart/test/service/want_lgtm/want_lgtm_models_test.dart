@@ -61,27 +61,62 @@ void main() {
     test('ValidWantLgtmDirective equality and canonicalStorageValue', () {
       const d1 = ValidWantLgtmDirective(
         requiresAll: true,
-        explicitLogins: ['alice', 'bob'],
+        explicitGroups: [
+          ['alice'],
+          ['bob'],
+        ],
       );
       const d2 = ValidWantLgtmDirective(
         requiresAll: true,
-        explicitLogins: ['alice', 'bob'],
+        explicitGroups: [
+          ['alice'],
+          ['bob'],
+        ],
       );
       const d3 = ValidWantLgtmDirective(
         requiresAll: false,
-        explicitLogins: ['alice', 'bob'],
+        explicitGroups: [
+          ['alice'],
+          ['bob'],
+        ],
       );
       const dAllOnly = ValidWantLgtmDirective(
         requiresAll: true,
-        explicitLogins: [],
+        explicitGroups: [],
+      );
+      final dOrA = ValidWantLgtmDirective(
+        requiresAll: true,
+        explicitGroups: [
+          List<String>.of(const ['alice', 'bob']),
+          List<String>.of(const ['carol']),
+        ],
+      );
+      final dOrB = ValidWantLgtmDirective(
+        requiresAll: true,
+        explicitGroups: [
+          List<String>.of(const ['alice', 'bob']),
+          List<String>.of(const ['carol']),
+        ],
+      );
+      const dOrOnly = ValidWantLgtmDirective(
+        requiresAll: false,
+        explicitGroups: [
+          ['alice', 'bob'],
+          ['carol'],
+        ],
       );
 
       expect(d1, equals(d2));
       expect(d1.hashCode, equals(d2.hashCode));
       expect(d1, isNot(equals(d3)));
+      expect(dOrA, equals(dOrB));
+      expect(dOrA.hashCode, equals(dOrB.hashCode));
+      expect(dOrA, isNot(equals(d1)));
       expect(d1.canonicalStorageValue, equals('all,alice,bob'));
       expect(dAllOnly.canonicalStorageValue, equals('all'));
       expect(d3.canonicalStorageValue, equals('alice,bob'));
+      expect(dOrA.canonicalStorageValue, equals('all,alice||bob,carol'));
+      expect(dOrOnly.canonicalStorageValue, equals('alice||bob,carol'));
       expect(d1.toString(), contains('ValidWantLgtmDirective'));
     });
 

@@ -172,7 +172,7 @@ void main() {
 
     test('does not create branch that already exists', () async {
       gitCommit = generateGitCommit(1, commitDate: DateTime(2025, 1, 9));
-      gerritService.branchesValue = [branch];
+      gerritService.branchesValue = ['refs/heads/$branch'];
       gerritService.commitsValue = [
         generateGerritCommit('1', DateTime(2025, 1, 10).millisecondsSinceEpoch),
       ];
@@ -262,7 +262,7 @@ void main() {
     );
 
     test('creates branch when there is a similar branch', () async {
-      gerritService.branchesValue = <String>['$branch-similar'];
+      gerritService.branchesValue = <String>['refs/heads/$branch-similar'];
 
       await branchService.branchFlutterRecipes(branch, sha);
     });

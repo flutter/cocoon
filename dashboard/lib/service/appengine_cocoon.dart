@@ -35,29 +35,6 @@ class AppEngineCocoonService implements CocoonService {
   /// This is the base for all API requests to cocoon
   static const String _baseApiUrl = 'flutter-dashboard.appspot.com';
 
-  /// Json keys from response data.
-  static const String kCommitAvatar = 'Avatar';
-  static const String kCommitAuthor = 'Author';
-  static const String kCommitBranch = 'Branch';
-  static const String kCommitCreateTimestamp = 'CreateTimestamp';
-  static const String kCommitDocumentName = 'DocumentName';
-  static const String kCommitMessage = 'Message';
-  static const String kCommitRepositoryPath = 'RepositoryPath';
-  static const String kCommitSha = 'Sha';
-
-  static const String kTaskAttempts = 'Attempts';
-  static const String kTaskBringup = 'Bringup';
-  static const String kTaskBuildList = 'BuildList';
-  static const String kTaskBuildNumber = 'BuildNumber';
-  static const String kTaskCommitSha = 'CommitSha';
-  static const String kTaskCreateTimestamp = 'CreateTimestamp';
-  static const String kTaskDocumentName = 'DocumentName';
-  static const String kTaskEndTimestamp = 'EndTimestamp';
-  static const String kTaskStartTimestamp = 'StartTimestamp';
-  static const String kTaskStatus = 'Status';
-  static const String kTaskTaskName = 'TaskName';
-  static const String kTaskTestFlaky = 'TestFlaky';
-
   final http.Client _client;
 
   @override
@@ -77,7 +54,7 @@ class AppEngineCocoonService implements CocoonService {
       queryParameters: queryParameters,
     );
 
-    /// This endpoint returns JSON [List<Agent>, List<CommitStatus>]
+    /// This endpoint returns JSON {"Commits": List<CommitStatus>}
     final response = await _client.get(getStatusUrl);
 
     if (response.statusCode != HttpStatus.ok) {
@@ -104,7 +81,7 @@ class AppEngineCocoonService implements CocoonService {
   Future<CocoonResponse<List<String>>> fetchRepos() async {
     final getReposUrl = apiEndpoint('/api/public/repos');
 
-    // This endpoint returns a JSON array of strings.1
+    // This endpoint returns a JSON array of strings.
     final response = await _client.get(getReposUrl);
 
     if (response.statusCode != HttpStatus.ok) {
@@ -140,7 +117,8 @@ class AppEngineCocoonService implements CocoonService {
       queryParameters: queryParameters,
     );
 
-    /// This endpoint returns JSON {AnticipatedBuildStatus: [BuildStatus]}
+    /// This endpoint returns a JSON-encoded [BuildStatusResponse]:
+    /// {"buildStatus": "success"|"failure", "failingTasks": List<String>}
     final response = await _client.get(getBuildStatusUrl);
 
     if (response.statusCode != HttpStatus.ok) {
@@ -168,7 +146,7 @@ class AppEngineCocoonService implements CocoonService {
   Future<CocoonResponse<List<Branch>>> fetchFlutterBranches() async {
     final getBranchesUrl = apiEndpoint('/api/public/get-release-branches');
 
-    /// This endpoint returns JSON {"Branches": List<String>}
+    /// This endpoint returns JSON [{"reference": String, "channel": String}]
     final response = await _client.get(getBranchesUrl);
 
     if (response.statusCode != HttpStatus.ok) {
@@ -538,7 +516,7 @@ class AppEngineCocoonService implements CocoonService {
     if (idToken == null || idToken.isEmpty) {
       return const CocoonResponse<bool>.error(
         'Sign in to trigger reruns',
-        statusCode: 401 /* HTTP Unathorized */,
+        statusCode: 401 /* HTTP Unauthorized */,
       );
     }
 
@@ -754,7 +732,7 @@ class AppEngineCocoonService implements CocoonService {
   /// Construct the API endpoint based on the priority of using a local endpoint
   /// before falling back to the production endpoint.
   ///
-  /// This functions resolves the relative url endpoint to the production endpoint
+  /// This function resolves the relative url endpoint to the production endpoint
   /// that can be used on web to the production endpoint if running not on web.
   /// This is because only on web a Cocoon backend can be running from the same
   /// host as this Flutter application, but on mobile we need to ping a separate

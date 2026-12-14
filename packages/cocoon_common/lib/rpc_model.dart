@@ -4,7 +4,7 @@
 
 /// Storage agnostic data models that originate from the Cocoon backend.
 ///
-/// This library contains models that are are deserialized from calls to
+/// This library contains models that are deserialized from calls to
 /// `CocoonService`. While they _may_ be created ephemerally within the app
 /// itself, models that are UI-specific should live elsewhere (closer to the
 /// widgets they define).

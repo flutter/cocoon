@@ -96,7 +96,7 @@ void main() {
     );
   });
 
-  testWidgets('TaskOverlay shows when flaky is true', (
+  testWidgets('TaskOverlay shows when bringup is true', (
     WidgetTester tester,
   ) async {
     await precacheTaskIcons(tester);
@@ -123,7 +123,6 @@ void main() {
               body: _TestGrid(
                 buildState: buildState,
                 task: flakyTask,
-                // Otherwise the task is not rendered at all.
                 filter: TaskGridFilter()..showBringup = true,
               ),
             ),
@@ -278,7 +277,7 @@ void main() {
   testWidgets('TaskOverlay computes durations correctly for queuing task', (
     WidgetTester tester,
   ) async {
-    /// Create a queue time of 2 minutes
+    /// Create a queue time of 11 minutes
     final createTime = utc$2020_9_1_12_30.subtract(const Duration(minutes: 11));
 
     final timeTask = generateTaskForTest(
@@ -484,7 +483,7 @@ void main() {
     await tester.tapAt(const Offset(_cellSize * 1.5, _cellSize * 1.5));
     await tester.pump();
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsNothing);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsNothing);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsNothing);
 
     // Click the rerun task button
@@ -492,14 +491,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 750)); // open animation
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsNothing);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsNothing);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsOneWidget);
 
     // Snackbar message should go away after its duration
     await tester.pump(TaskOverlayContents.rerunSnackBarDuration);
     await tester.pump(const Duration(milliseconds: 1500)); // close animation
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsNothing);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsNothing);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsNothing);
   });
 
@@ -544,7 +543,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 750)); // open animation
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsOneWidget);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsOneWidget);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsNothing);
 
     // Snackbar message should go away after its duration
@@ -554,7 +553,7 @@ void main() {
     await tester.pump(); // schedule animation
     await tester.pump(const Duration(milliseconds: 1500)); // close animation
 
-    expect(find.text(TaskOverlayContents.rerunErrorMessage), findsNothing);
+    expect(find.text(BuildState.errorMessageRerunTasks), findsNothing);
     expect(find.text(TaskOverlayContents.rerunSuccessMessage), findsNothing);
   });
 

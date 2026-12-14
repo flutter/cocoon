@@ -27,7 +27,7 @@ import 'backfill_strategy.dart';
 /// Targets that have a [BatchPolicy] need to have backfilling enabled to ensure that ToT is always being tested.
 @immutable
 final class BatchBackfiller extends ApiRequestHandler {
-  /// Creates a subscription for sending BuildBucket requests.
+  /// Creates a cron request handler that backfills postsubmit targets.
   const BatchBackfiller({
     required super.config,
     required super.authenticationProvider,
@@ -92,15 +92,14 @@ final class BatchBackfiller extends ApiRequestHandler {
 
   Future<void> _doBackfillFrom(
     RepositorySlug slug,
-    List<CommitAndTasks> fsGrid, {
-    bool forceLowPriority = false,
-  }) async {
+    List<CommitAndTasks> fsGrid,
+  ) async {
     if (fsGrid.isEmpty) {
       log.info('No commits to backfill');
       return;
     }
 
-    // Fetch and build a "grid" of List<(OpaqueCommit, List<OpaqueTask>>).
+    // Fetch and build a "grid" of List<(CommitRef, List<TaskRef>)>.
     final BackfillGrid grid;
     {
       log.debug(
@@ -152,15 +151,6 @@ final class BatchBackfiller extends ApiRequestHandler {
     log.debug(
       'Backfilling ${toBackfillTasks.length} tasks (pruned from $beforePruning)',
     );
-
-    if (forceLowPriority) {
-      log.debug('Overriding ${toBackfillTasks.length} tasks to low priority');
-      for (var i = 0; i < toBackfillTasks.length; i++) {
-        toBackfillTasks[i] = toBackfillTasks[i].copyWith(
-          priority: LuciBuildService.kBackfillPriority,
-        );
-      }
-    }
 
     // Update the database first before we schedule builds.
     await _updateFirestore(toBackfillTasks, grid.skippableTasks);
@@ -236,7 +226,7 @@ final class BatchBackfiller extends ApiRequestHandler {
   ///
   /// [tupleLists] maintains the same tuple order as those in [backfill].
   /// Each element from [backfill] is encapsulated as a list in [tupleLists] to prepare for
-  /// [scheduler.luciBuildService.schedulePostsubmitBuilds].
+  /// [LuciBuildService.schedulePostsubmitBuilds].
   List<BackfillTask> _updateBackfill(
     List<BackfillTask> backfill,
     List<List<PendingTask>> tupleLists,

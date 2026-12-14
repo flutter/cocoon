@@ -46,10 +46,10 @@ class OptionalImage extends StatelessWidget {
   /// Widget to fall back to if environment does not support network images.
   final Widget? placeholder;
 
-  /// Height of the image.
+  /// Width of the image.
   final double width;
 
-  /// Width of the image.
+  /// Height of the image.
   final double height;
 
   @override

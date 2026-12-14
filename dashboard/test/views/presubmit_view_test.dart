@@ -1298,9 +1298,11 @@ void main() {
         'succeeded_z',
       ]);
     });
+  });
 
+  group('PreSubmitView Goldens', () {
     testWidgets(
-      'PreSubmitView with default Settings property sheet, light mode',
+      'PreSubmitView matches golden with jobs in mixed statuses, light mode',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1080, 2280);
         tester.view.devicePixelRatio = 1.0;
@@ -1361,7 +1363,7 @@ void main() {
     );
 
     testWidgets(
-      'PreSubmitView with default Settings property sheet, dark mode',
+      'PreSubmitView matches golden with jobs in mixed statuses, dark mode',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1080, 2280);
         tester.view.devicePixelRatio = 1.0;
@@ -1536,7 +1538,9 @@ void main() {
       expect(find.text('Filter jobs'), findsOneWidget);
       expect(find.text('Re-run failed'), findsOneWidget);
     });
+  });
 
+  group('PreSubmitView Job Details', () {
     testWidgets(
       'PreSubmitView displays job dates at top of job details content area for different attempts',
       (WidgetTester tester) async {

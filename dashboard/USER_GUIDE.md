@@ -16,7 +16,7 @@ currently not accepting new commits. Check on Discord [#tree-status](https://dis
 for discussion about tree closures.
 
 Tree closures occur when the latest results for a test have returned as
-failing. Logs are found by clicking a task box then clicking "view logs."
+failing. Logs are found by clicking a task box then clicking "OPEN LOG FOR BUILD".
 
 
 ### Why is a task stuck on "new task" status?
@@ -33,7 +33,7 @@ provided from a more recent commit.
 
 Tasks with exclamation points indicate a task that has been run multiple times.
 This indicates extra capacity used for this task. In some cases, this is an
-infra issues. If it's common for a task column to be filled with green tasks
+infra issue. If it's common for a task column to be filled with green tasks
 with exclamation marks, it indicates that task is flaky.
 
 ### How do I view results for a release branch?

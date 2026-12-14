@@ -588,7 +588,7 @@ void main() {
       test(
         'does not post for stale PRs, does not query Gold, stale comment',
         () async {
-          // New commit, draft PR
+          // New commit, stale PR
           final pr = newPullRequest(
             123,
             'abc',
@@ -643,7 +643,7 @@ void main() {
       );
 
       test('will only comment once on stale PRs', () async {
-        // New commit, draft PR
+        // New commit, stale PR
         final pr = newPullRequest(
           123,
           'abc',
@@ -693,7 +693,7 @@ void main() {
       test(
         'will not fire off stale warning for PRs without Dashboard Checks',
         () async {
-          // New commit, draft PR
+          // New commit, stale PR
           final pr = newPullRequest(
             123,
             'abc',
@@ -713,7 +713,7 @@ void main() {
             },
           ];
 
-          // Already commented to update.
+          // Have not already commented to update.
           when(issuesService.listCommentsByIssue(slug, pr.number!)).thenAnswer(
             (_) => Stream<IssueComment>.value(
               IssueComment()..body = 'some other comment',
@@ -802,7 +802,7 @@ void main() {
           },
         ];
 
-        // Change detected by Gold
+        // No changes detected by Gold
         mockHttpClient = MockClient((http.Request request) async {
           if (request.url.toString() ==
               'https://flutter-gold.skia.org/json/v1/changelist_summary/github/${pr.number}') {
@@ -844,6 +844,50 @@ void main() {
           ),
         );
       });
+
+      test(
+        'new commit, Merge Queue Guard complete without Dashboard Checks, no changes detected',
+        () async {
+          final pr = newPullRequest(123, 'abc', 'master');
+          prsFromGitHub = <PullRequest>[pr];
+
+          firestore.putDocument(newGithubGoldStatus(slug, pr, '', '', ''));
+
+          checkRuns = <dynamic>[
+            <String, String>{
+              'name': Config.kMergeQueueLockName,
+              'status': 'completed',
+              'conclusion': 'success',
+            },
+          ];
+
+          mockHttpClient = MockClient((http.Request request) async {
+            if (request.url.toString() ==
+                'https://flutter-gold.skia.org/json/v1/changelist_summary/github/${pr.number}') {
+              return http.Response(tryjobEmpty(), HttpStatus.ok);
+            }
+            throw const HttpException('Unexpected http request');
+          });
+          handler = PushGoldStatusToGithub(
+            config: config,
+            authenticationProvider: auth,
+            goldClient: mockHttpClient,
+            ingestionDelay: Duration.zero,
+            firestore: firestore,
+          );
+
+          final body = await tester.get(handler);
+          expect(body, same(Response.emptyOk));
+          expect(log, hasNoWarningsOrHigher);
+
+          expect(
+            firestore,
+            existsInStorage(fs.GithubGoldStatus.metadata, [
+              isGithubGoldStatus.hasUpdates(1),
+            ]),
+          );
+        },
+      );
 
       test(
         'new commit, checks complete, change detected, should comment',
@@ -1142,13 +1186,6 @@ void main() {
             argThat(contains(config.flutterGoldInitialAlertValue)),
           ),
         );
-        verifyNever(
-          issuesService.createComment(
-            slug,
-            pr.number!,
-            argThat(contains(config.flutterGoldAlertConstantValue)),
-          ),
-        );
       });
 
       test(
@@ -1230,7 +1267,7 @@ void main() {
       test(
         'will inform contributor of unresolved check for ATF draft status',
         () async {
-          // New commit, draft PR
+          // Same commit, draft PR
           final pr = newPullRequest(123, 'abc', 'master', draft: true);
           prsFromGitHub = <PullRequest>[pr];
 
@@ -1268,7 +1305,7 @@ void main() {
             ]),
           );
 
-          // Should not apply labels or make comments
+          // Should not apply labels, should comment about the draft status
           verifyNever(
             issuesService.addLabelsToIssue(slug, pr.number!, <String>[
               kGoldenFileLabel,
@@ -1288,7 +1325,7 @@ void main() {
       test(
         'will only inform contributor of unresolved check for ATF draft status once',
         () async {
-          // New commit, draft PR
+          // Same commit, draft PR
           final pr = newPullRequest(123, 'abc', 'master', draft: true);
           prsFromGitHub = <PullRequest>[pr];
 

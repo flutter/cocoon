@@ -13,13 +13,13 @@ import 'package:cocoon_common/rpc_model.dart' as _i18;
 import 'package:cocoon_integration_test/src/fakes/fake_entry.dart' as _i24;
 import 'package:cocoon_service/cocoon_service.dart' as _i2;
 import 'package:cocoon_service/src/foundation/github_checks_util.dart' as _i10;
-import 'package:cocoon_service/src/model/ci_yaml/ci_yaml.dart' as _i38;
+import 'package:cocoon_service/src/model/ci_yaml/ci_yaml.dart' as _i39;
 import 'package:cocoon_service/src/model/ci_yaml/target.dart' as _i27;
 import 'package:cocoon_service/src/model/commit_ref.dart' as _i31;
 import 'package:cocoon_service/src/model/common/presubmit_completed_check.dart'
-    as _i39;
+    as _i36;
 import 'package:cocoon_service/src/model/github/checks.dart' as _i30;
-import 'package:cocoon_service/src/model/github/workflow_job.dart' as _i37;
+import 'package:cocoon_service/src/model/github/workflow_job.dart' as _i38;
 import 'package:cocoon_service/src/service/big_query.dart' as _i17;
 import 'package:cocoon_service/src/service/commit_service.dart' as _i20;
 import 'package:cocoon_service/src/service/discord_service.dart' as _i23;
@@ -35,7 +35,7 @@ import 'package:cocoon_service/src/service/luci_build_service/pending_task.dart'
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart'
     as _i29;
 import 'package:cocoon_service/src/service/scheduler/process_check_run_result.dart'
-    as _i36;
+    as _i37;
 import 'package:fixnum/fixnum.dart' as _i32;
 import 'package:github/github.dart' as _i7;
 import 'package:github/hooks.dart' as _i21;
@@ -193,120 +193,120 @@ class _FakeRateLimit_23 extends _i1.SmartFake implements _i7.RateLimit {
     : super(parent, parentInvocation);
 }
 
-class _FakeUser_24 extends _i1.SmartFake implements _i7.User {
-  _FakeUser_24(Object parent, Invocation parentInvocation)
+class _FakeGitBlob_24 extends _i1.SmartFake implements _i7.GitBlob {
+  _FakeGitBlob_24(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeGitBlob_25 extends _i1.SmartFake implements _i7.GitBlob {
-  _FakeGitBlob_25(Object parent, Invocation parentInvocation)
+class _FakeGitCommit_25 extends _i1.SmartFake implements _i7.GitCommit {
+  _FakeGitCommit_25(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeGitCommit_26 extends _i1.SmartFake implements _i7.GitCommit {
-  _FakeGitCommit_26(Object parent, Invocation parentInvocation)
+class _FakeGitTag_26 extends _i1.SmartFake implements _i7.GitTag {
+  _FakeGitTag_26(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeGitTag_27 extends _i1.SmartFake implements _i7.GitTag {
-  _FakeGitTag_27(Object parent, Invocation parentInvocation)
+class _FakeGitTree_27 extends _i1.SmartFake implements _i7.GitTree {
+  _FakeGitTree_27(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeGitTree_28 extends _i1.SmartFake implements _i7.GitTree {
-  _FakeGitTree_28(Object parent, Invocation parentInvocation)
-    : super(parent, parentInvocation);
-}
-
-class _FakeDefaultPolicies_29 extends _i1.SmartFake
+class _FakeDefaultPolicies_28 extends _i1.SmartFake
     implements _i8.DefaultPolicies {
-  _FakeDefaultPolicies_29(Object parent, Invocation parentInvocation)
+  _FakeDefaultPolicies_28(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeLink_30 extends _i1.SmartFake implements _i8.Link {
-  _FakeLink_30(Object parent, Invocation parentInvocation)
+class _FakeLink_29 extends _i1.SmartFake implements _i8.Link {
+  _FakeLink_29(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeGraphQLCache_31 extends _i1.SmartFake implements _i8.GraphQLCache {
-  _FakeGraphQLCache_31(Object parent, Invocation parentInvocation)
+class _FakeGraphQLCache_30 extends _i1.SmartFake implements _i8.GraphQLCache {
+  _FakeGraphQLCache_30(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeQueryManager_32 extends _i1.SmartFake implements _i8.QueryManager {
-  _FakeQueryManager_32(Object parent, Invocation parentInvocation)
+class _FakeQueryManager_31 extends _i1.SmartFake implements _i8.QueryManager {
+  _FakeQueryManager_31(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeObservableQuery_33<TParsed1> extends _i1.SmartFake
+class _FakeObservableQuery_32<TParsed1> extends _i1.SmartFake
     implements _i8.ObservableQuery<TParsed1> {
-  _FakeObservableQuery_33(Object parent, Invocation parentInvocation)
+  _FakeObservableQuery_32(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeQueryResult_34<TParsed1 extends Object?> extends _i1.SmartFake
+class _FakeQueryResult_33<TParsed1 extends Object?> extends _i1.SmartFake
     implements _i8.QueryResult<TParsed1> {
-  _FakeQueryResult_34(Object parent, Invocation parentInvocation)
+  _FakeQueryResult_33(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeHttpClientRequest_35 extends _i1.SmartFake
+class _FakeHttpClientRequest_34 extends _i1.SmartFake
     implements _i11.HttpClientRequest {
-  _FakeHttpClientRequest_35(Object parent, Invocation parentInvocation)
+  _FakeHttpClientRequest_34(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeUri_36 extends _i1.SmartFake implements Uri {
-  _FakeUri_36(Object parent, Invocation parentInvocation)
+class _FakeUri_35 extends _i1.SmartFake implements Uri {
+  _FakeUri_35(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeHttpHeaders_37 extends _i1.SmartFake implements _i11.HttpHeaders {
-  _FakeHttpHeaders_37(Object parent, Invocation parentInvocation)
+class _FakeHttpHeaders_36 extends _i1.SmartFake implements _i11.HttpHeaders {
+  _FakeHttpHeaders_36(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeHttpClientResponse_38 extends _i1.SmartFake
+class _FakeHttpClientResponse_37 extends _i1.SmartFake
     implements _i11.HttpClientResponse {
-  _FakeHttpClientResponse_38(Object parent, Invocation parentInvocation)
+  _FakeHttpClientResponse_37(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeEncoding_39 extends _i1.SmartFake implements _i12.Encoding {
-  _FakeEncoding_39(Object parent, Invocation parentInvocation)
+class _FakeEncoding_38 extends _i1.SmartFake implements _i12.Encoding {
+  _FakeEncoding_38(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeSocket_40 extends _i1.SmartFake implements _i11.Socket {
-  _FakeSocket_40(Object parent, Invocation parentInvocation)
+class _FakeSocket_39 extends _i1.SmartFake implements _i11.Socket {
+  _FakeSocket_39(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeStreamSubscription_41<T> extends _i1.SmartFake
+class _FakeStreamSubscription_40<T> extends _i1.SmartFake
     implements _i13.StreamSubscription<T> {
-  _FakeStreamSubscription_41(Object parent, Invocation parentInvocation)
+  _FakeStreamSubscription_40(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeFuture_42<T> extends _i1.SmartFake implements _i13.Future<T> {
-  _FakeFuture_42(Object parent, Invocation parentInvocation)
+class _FakeFuture_41<T> extends _i1.SmartFake implements _i13.Future<T> {
+  _FakeFuture_41(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeProcess_43 extends _i1.SmartFake implements _i11.Process {
-  _FakeProcess_43(Object parent, Invocation parentInvocation)
+class _FakeProcess_42 extends _i1.SmartFake implements _i11.Process {
+  _FakeProcess_42(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeTableDataInsertAllResponse_44 extends _i1.SmartFake
+class _FakeTableDataInsertAllResponse_43 extends _i1.SmartFake
     implements _i4.TableDataInsertAllResponse {
-  _FakeTableDataInsertAllResponse_44(Object parent, Invocation parentInvocation)
+  _FakeTableDataInsertAllResponse_43(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
-class _FakeTableDataList_45 extends _i1.SmartFake implements _i4.TableDataList {
-  _FakeTableDataList_45(Object parent, Invocation parentInvocation)
+class _FakeTableDataList_44 extends _i1.SmartFake implements _i4.TableDataList {
+  _FakeTableDataList_44(Object parent, Invocation parentInvocation)
+    : super(parent, parentInvocation);
+}
+
+class _FakeUser_45 extends _i1.SmartFake implements _i7.User {
+  _FakeUser_45(Object parent, Invocation parentInvocation)
     : super(parent, parentInvocation);
 }
 
@@ -834,16 +834,6 @@ class MockConfig extends _i1.Mock implements _i2.Config {
             ),
           )
           as _i13.Future<String>);
-
-  @override
-  _i13.Future<Map<String, dynamic>> get githubAppInstallations =>
-      (super.noSuchMethod(
-            Invocation.getter(#githubAppInstallations),
-            returnValue: _i13.Future<Map<String, dynamic>>.value(
-              <String, dynamic>{},
-            ),
-          )
-          as _i13.Future<Map<String, dynamic>>);
 
   @override
   _i22.CipdVersion get defaultRecipeBundleRef =>
@@ -2007,6 +1997,65 @@ class MockGithubChecksService extends _i1.Mock
             returnValue: _i13.Future<_i7.PullRequest?>.value(),
           )
           as _i13.Future<_i7.PullRequest?>);
+
+  @override
+  _i13.Future<void> unlockCheckRun(
+    _i7.RepositorySlug? slug,
+    String? headSha,
+    _i7.CheckRun? lock,
+  ) =>
+      (super.noSuchMethod(
+            Invocation.method(#unlockCheckRun, [slug, headSha, lock]),
+            returnValue: _i13.Future<void>.value(),
+            returnValueForMissingStub: _i13.Future<void>.value(),
+          )
+          as _i13.Future<void>);
+
+  @override
+  _i13.Future<void> failGuardForMergeGroup({
+    required _i7.RepositorySlug? slug,
+    required _i7.CheckRun? lock,
+    required String? headSha,
+    required String? summary,
+    required String? details,
+    String? detailsUrl,
+  }) =>
+      (super.noSuchMethod(
+            Invocation.method(#failGuardForMergeGroup, [], {
+              #slug: slug,
+              #lock: lock,
+              #headSha: headSha,
+              #summary: summary,
+              #details: details,
+              #detailsUrl: detailsUrl,
+            }),
+            returnValue: _i13.Future<void>.value(),
+            returnValueForMissingStub: _i13.Future<void>.value(),
+          )
+          as _i13.Future<void>);
+
+  @override
+  _i13.Future<void> requireActionForPresubmit({
+    required _i7.RepositorySlug? slug,
+    required int? checkSuiteId,
+    required String? headSha,
+    required String? summary,
+    required String? details,
+    String? detailsUrl,
+  }) =>
+      (super.noSuchMethod(
+            Invocation.method(#requireActionForPresubmit, [], {
+              #slug: slug,
+              #checkSuiteId: checkSuiteId,
+              #headSha: headSha,
+              #summary: summary,
+              #details: details,
+              #detailsUrl: detailsUrl,
+            }),
+            returnValue: _i13.Future<void>.value(),
+            returnValueForMissingStub: _i13.Future<void>.value(),
+          )
+          as _i13.Future<void>);
 }
 
 /// A class which mocks [GithubChecksUtil].
@@ -2634,19 +2683,6 @@ class MockGithubService extends _i1.Mock implements _i9.GithubService {
           as _i13.Future<bool>);
 
   @override
-  _i13.Future<_i7.User> getUserByAccountId(String? accountId) =>
-      (super.noSuchMethod(
-            Invocation.method(#getUserByAccountId, [accountId]),
-            returnValue: _i13.Future<_i7.User>.value(
-              _FakeUser_24(
-                this,
-                Invocation.method(#getUserByAccountId, [accountId]),
-              ),
-            ),
-          )
-          as _i13.Future<_i7.User>);
-
-  @override
   _i13.Future<bool> hasUserWritePermissions(
     _i7.RepositorySlug? slug,
     String? user,
@@ -2679,7 +2715,7 @@ class MockGitService extends _i1.Mock implements _i7.GitService {
       (super.noSuchMethod(
             Invocation.method(#getBlob, [slug, sha]),
             returnValue: _i13.Future<_i7.GitBlob>.value(
-              _FakeGitBlob_25(this, Invocation.method(#getBlob, [slug, sha])),
+              _FakeGitBlob_24(this, Invocation.method(#getBlob, [slug, sha])),
             ),
           )
           as _i13.Future<_i7.GitBlob>);
@@ -2692,7 +2728,7 @@ class MockGitService extends _i1.Mock implements _i7.GitService {
       (super.noSuchMethod(
             Invocation.method(#createBlob, [slug, blob]),
             returnValue: _i13.Future<_i7.GitBlob>.value(
-              _FakeGitBlob_25(
+              _FakeGitBlob_24(
                 this,
                 Invocation.method(#createBlob, [slug, blob]),
               ),
@@ -2705,7 +2741,7 @@ class MockGitService extends _i1.Mock implements _i7.GitService {
       (super.noSuchMethod(
             Invocation.method(#getCommit, [slug, sha]),
             returnValue: _i13.Future<_i7.GitCommit>.value(
-              _FakeGitCommit_26(
+              _FakeGitCommit_25(
                 this,
                 Invocation.method(#getCommit, [slug, sha]),
               ),
@@ -2721,7 +2757,7 @@ class MockGitService extends _i1.Mock implements _i7.GitService {
       (super.noSuchMethod(
             Invocation.method(#createCommit, [slug, commit]),
             returnValue: _i13.Future<_i7.GitCommit>.value(
-              _FakeGitCommit_26(
+              _FakeGitCommit_25(
                 this,
                 Invocation.method(#createCommit, [slug, commit]),
               ),
@@ -2812,7 +2848,7 @@ class MockGitService extends _i1.Mock implements _i7.GitService {
       (super.noSuchMethod(
             Invocation.method(#getTag, [slug, sha]),
             returnValue: _i13.Future<_i7.GitTag>.value(
-              _FakeGitTag_27(this, Invocation.method(#getTag, [slug, sha])),
+              _FakeGitTag_26(this, Invocation.method(#getTag, [slug, sha])),
             ),
           )
           as _i13.Future<_i7.GitTag>);
@@ -2825,7 +2861,7 @@ class MockGitService extends _i1.Mock implements _i7.GitService {
       (super.noSuchMethod(
             Invocation.method(#createTag, [slug, tag]),
             returnValue: _i13.Future<_i7.GitTag>.value(
-              _FakeGitTag_27(this, Invocation.method(#createTag, [slug, tag])),
+              _FakeGitTag_26(this, Invocation.method(#createTag, [slug, tag])),
             ),
           )
           as _i13.Future<_i7.GitTag>);
@@ -2839,7 +2875,7 @@ class MockGitService extends _i1.Mock implements _i7.GitService {
       (super.noSuchMethod(
             Invocation.method(#getTree, [slug, sha], {#recursive: recursive}),
             returnValue: _i13.Future<_i7.GitTree>.value(
-              _FakeGitTree_28(
+              _FakeGitTree_27(
                 this,
                 Invocation.method(
                   #getTree,
@@ -2859,7 +2895,7 @@ class MockGitService extends _i1.Mock implements _i7.GitService {
       (super.noSuchMethod(
             Invocation.method(#createTree, [slug, tree]),
             returnValue: _i13.Future<_i7.GitTree>.value(
-              _FakeGitTree_28(
+              _FakeGitTree_27(
                 this,
                 Invocation.method(#createTree, [slug, tree]),
               ),
@@ -2880,7 +2916,7 @@ class MockGraphQLClient extends _i1.Mock implements _i8.GraphQLClient {
   _i8.DefaultPolicies get defaultPolicies =>
       (super.noSuchMethod(
             Invocation.getter(#defaultPolicies),
-            returnValue: _FakeDefaultPolicies_29(
+            returnValue: _FakeDefaultPolicies_28(
               this,
               Invocation.getter(#defaultPolicies),
             ),
@@ -2891,7 +2927,7 @@ class MockGraphQLClient extends _i1.Mock implements _i8.GraphQLClient {
   _i8.Link get link =>
       (super.noSuchMethod(
             Invocation.getter(#link),
-            returnValue: _FakeLink_30(this, Invocation.getter(#link)),
+            returnValue: _FakeLink_29(this, Invocation.getter(#link)),
           )
           as _i8.Link);
 
@@ -2899,7 +2935,7 @@ class MockGraphQLClient extends _i1.Mock implements _i8.GraphQLClient {
   _i8.GraphQLCache get cache =>
       (super.noSuchMethod(
             Invocation.getter(#cache),
-            returnValue: _FakeGraphQLCache_31(this, Invocation.getter(#cache)),
+            returnValue: _FakeGraphQLCache_30(this, Invocation.getter(#cache)),
           )
           as _i8.GraphQLCache);
 
@@ -2907,7 +2943,7 @@ class MockGraphQLClient extends _i1.Mock implements _i8.GraphQLClient {
   _i8.QueryManager get queryManager =>
       (super.noSuchMethod(
             Invocation.getter(#queryManager),
-            returnValue: _FakeQueryManager_32(
+            returnValue: _FakeQueryManager_31(
               this,
               Invocation.getter(#queryManager),
             ),
@@ -2970,7 +3006,7 @@ class MockGraphQLClient extends _i1.Mock implements _i8.GraphQLClient {
   ) =>
       (super.noSuchMethod(
             Invocation.method(#watchQuery, [options]),
-            returnValue: _FakeObservableQuery_33<TParsed>(
+            returnValue: _FakeObservableQuery_32<TParsed>(
               this,
               Invocation.method(#watchQuery, [options]),
             ),
@@ -2983,7 +3019,7 @@ class MockGraphQLClient extends _i1.Mock implements _i8.GraphQLClient {
   ) =>
       (super.noSuchMethod(
             Invocation.method(#watchMutation, [options]),
-            returnValue: _FakeObservableQuery_33<TParsed>(
+            returnValue: _FakeObservableQuery_32<TParsed>(
               this,
               Invocation.method(#watchMutation, [options]),
             ),
@@ -2997,7 +3033,7 @@ class MockGraphQLClient extends _i1.Mock implements _i8.GraphQLClient {
       (super.noSuchMethod(
             Invocation.method(#query, [options]),
             returnValue: _i13.Future<_i8.QueryResult<TParsed>>.value(
-              _FakeQueryResult_34<TParsed>(
+              _FakeQueryResult_33<TParsed>(
                 this,
                 Invocation.method(#query, [options]),
               ),
@@ -3012,7 +3048,7 @@ class MockGraphQLClient extends _i1.Mock implements _i8.GraphQLClient {
       (super.noSuchMethod(
             Invocation.method(#mutate, [options]),
             returnValue: _i13.Future<_i8.QueryResult<TParsed>>.value(
-              _FakeQueryResult_34<TParsed>(
+              _FakeQueryResult_33<TParsed>(
                 this,
                 Invocation.method(#mutate, [options]),
               ),
@@ -3046,7 +3082,7 @@ class MockGraphQLClient extends _i1.Mock implements _i8.GraphQLClient {
               },
             ),
             returnValue: _i13.Future<_i8.QueryResult<TParsed>>.value(
-              _FakeQueryResult_34<TParsed>(
+              _FakeQueryResult_33<TParsed>(
                 this,
                 Invocation.method(
                   #fetchMore,
@@ -3233,7 +3269,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#open, [method, host, port, path]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#open, [method, host, port, path]),
               ),
@@ -3246,7 +3282,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#openUrl, [method, url]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#openUrl, [method, url]),
               ),
@@ -3263,7 +3299,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#get, [host, port, path]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#get, [host, port, path]),
               ),
@@ -3276,7 +3312,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#getUrl, [url]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#getUrl, [url]),
               ),
@@ -3293,7 +3329,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#post, [host, port, path]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#post, [host, port, path]),
               ),
@@ -3306,7 +3342,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#postUrl, [url]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#postUrl, [url]),
               ),
@@ -3323,7 +3359,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#put, [host, port, path]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#put, [host, port, path]),
               ),
@@ -3336,7 +3372,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#putUrl, [url]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#putUrl, [url]),
               ),
@@ -3353,7 +3389,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#delete, [host, port, path]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#delete, [host, port, path]),
               ),
@@ -3366,7 +3402,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#deleteUrl, [url]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#deleteUrl, [url]),
               ),
@@ -3383,7 +3419,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#patch, [host, port, path]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#patch, [host, port, path]),
               ),
@@ -3396,7 +3432,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#patchUrl, [url]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#patchUrl, [url]),
               ),
@@ -3413,7 +3449,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#head, [host, port, path]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#head, [host, port, path]),
               ),
@@ -3426,7 +3462,7 @@ class MockHttpClient extends _i1.Mock implements _i11.HttpClient {
       (super.noSuchMethod(
             Invocation.method(#headUrl, [url]),
             returnValue: _i13.Future<_i11.HttpClientRequest>.value(
-              _FakeHttpClientRequest_35(
+              _FakeHttpClientRequest_34(
                 this,
                 Invocation.method(#headUrl, [url]),
               ),
@@ -3506,7 +3542,7 @@ class MockHttpClientRequest extends _i1.Mock implements _i11.HttpClientRequest {
   Uri get uri =>
       (super.noSuchMethod(
             Invocation.getter(#uri),
-            returnValue: _FakeUri_36(this, Invocation.getter(#uri)),
+            returnValue: _FakeUri_35(this, Invocation.getter(#uri)),
           )
           as Uri);
 
@@ -3524,7 +3560,7 @@ class MockHttpClientRequest extends _i1.Mock implements _i11.HttpClientRequest {
   _i11.HttpHeaders get headers =>
       (super.noSuchMethod(
             Invocation.getter(#headers),
-            returnValue: _FakeHttpHeaders_37(this, Invocation.getter(#headers)),
+            returnValue: _FakeHttpHeaders_36(this, Invocation.getter(#headers)),
           )
           as _i11.HttpHeaders);
 
@@ -3541,7 +3577,7 @@ class MockHttpClientRequest extends _i1.Mock implements _i11.HttpClientRequest {
       (super.noSuchMethod(
             Invocation.getter(#done),
             returnValue: _i13.Future<_i11.HttpClientResponse>.value(
-              _FakeHttpClientResponse_38(this, Invocation.getter(#done)),
+              _FakeHttpClientResponse_37(this, Invocation.getter(#done)),
             ),
           )
           as _i13.Future<_i11.HttpClientResponse>);
@@ -3580,7 +3616,7 @@ class MockHttpClientRequest extends _i1.Mock implements _i11.HttpClientRequest {
   _i12.Encoding get encoding =>
       (super.noSuchMethod(
             Invocation.getter(#encoding),
-            returnValue: _FakeEncoding_39(this, Invocation.getter(#encoding)),
+            returnValue: _FakeEncoding_38(this, Invocation.getter(#encoding)),
           )
           as _i12.Encoding);
 
@@ -3595,7 +3631,7 @@ class MockHttpClientRequest extends _i1.Mock implements _i11.HttpClientRequest {
       (super.noSuchMethod(
             Invocation.method(#close, []),
             returnValue: _i13.Future<_i11.HttpClientResponse>.value(
-              _FakeHttpClientResponse_38(this, Invocation.method(#close, [])),
+              _FakeHttpClientResponse_37(this, Invocation.method(#close, [])),
             ),
           )
           as _i13.Future<_i11.HttpClientResponse>);
@@ -3723,7 +3759,7 @@ class MockHttpClientResponse extends _i1.Mock
   _i11.HttpHeaders get headers =>
       (super.noSuchMethod(
             Invocation.getter(#headers),
-            returnValue: _FakeHttpHeaders_37(this, Invocation.getter(#headers)),
+            returnValue: _FakeHttpHeaders_36(this, Invocation.getter(#headers)),
           )
           as _i11.HttpHeaders);
 
@@ -3789,7 +3825,7 @@ class MockHttpClientResponse extends _i1.Mock
       (super.noSuchMethod(
             Invocation.method(#redirect, [method, url, followLoops]),
             returnValue: _i13.Future<_i11.HttpClientResponse>.value(
-              _FakeHttpClientResponse_38(
+              _FakeHttpClientResponse_37(
                 this,
                 Invocation.method(#redirect, [method, url, followLoops]),
               ),
@@ -3802,7 +3838,7 @@ class MockHttpClientResponse extends _i1.Mock
       (super.noSuchMethod(
             Invocation.method(#detachSocket, []),
             returnValue: _i13.Future<_i11.Socket>.value(
-              _FakeSocket_40(this, Invocation.method(#detachSocket, [])),
+              _FakeSocket_39(this, Invocation.method(#detachSocket, [])),
             ),
           )
           as _i13.Future<_i11.Socket>);
@@ -3838,7 +3874,7 @@ class MockHttpClientResponse extends _i1.Mock
                 #cancelOnError: cancelOnError,
               },
             ),
-            returnValue: _FakeStreamSubscription_41<List<int>>(
+            returnValue: _FakeStreamSubscription_40<List<int>>(
               this,
               Invocation.method(
                 #listen,
@@ -3944,7 +3980,7 @@ class MockHttpClientResponse extends _i1.Mock
                   ),
                   (S v) => _i13.Future<S>.value(v),
                 ) ??
-                _FakeFuture_42<S>(
+                _FakeFuture_41<S>(
                   this,
                   Invocation.method(#fold, [initialValue, combine]),
                 ),
@@ -4033,7 +4069,7 @@ class MockHttpClientResponse extends _i1.Mock
                   ),
                   (E v) => _i13.Future<E>.value(v),
                 ) ??
-                _FakeFuture_42<E>(
+                _FakeFuture_41<E>(
                   this,
                   Invocation.method(#drain, [futureValue]),
                 ),
@@ -4489,7 +4525,7 @@ class MockProcessManager extends _i1.Mock implements _i35.ProcessManager {
               },
             ),
             returnValue: _i13.Future<_i11.Process>.value(
-              _FakeProcess_43(
+              _FakeProcess_42(
                 this,
                 Invocation.method(
                   #start,
@@ -4741,7 +4777,7 @@ class MockTabledataResource extends _i1.Mock implements _i4.TabledataResource {
               {#$fields: $fields},
             ),
             returnValue: _i13.Future<_i4.TableDataInsertAllResponse>.value(
-              _FakeTableDataInsertAllResponse_44(
+              _FakeTableDataInsertAllResponse_43(
                 this,
                 Invocation.method(
                   #insertAll,
@@ -4783,7 +4819,7 @@ class MockTabledataResource extends _i1.Mock implements _i4.TabledataResource {
               },
             ),
             returnValue: _i13.Future<_i4.TableDataList>.value(
-              _FakeTableDataList_45(
+              _FakeTableDataList_44(
                 this,
                 Invocation.method(
                   #list,
@@ -4827,7 +4863,7 @@ class MockUsersService extends _i1.Mock implements _i7.UsersService {
       (super.noSuchMethod(
             Invocation.method(#getUser, [name]),
             returnValue: _i13.Future<_i7.User>.value(
-              _FakeUser_24(this, Invocation.method(#getUser, [name])),
+              _FakeUser_45(this, Invocation.method(#getUser, [name])),
             ),
           )
           as _i13.Future<_i7.User>);
@@ -5618,6 +5654,24 @@ class MockPullRequestLabelProcessor extends _i1.Mock
           as _i13.Future<void>);
 }
 
+/// A class which mocks [PresubmitBuildCompletionService].
+///
+/// See the documentation for Mockito's code generation for more information.
+class MockPresubmitBuildCompletionService extends _i1.Mock
+    implements _i2.PresubmitBuildCompletionService {
+  MockPresubmitBuildCompletionService() {
+    _i1.throwOnMissingStub(this);
+  }
+
+  @override
+  _i13.Future<bool> processBuildCompleted(_i36.PresubmitCompletedJob? check) =>
+      (super.noSuchMethod(
+            Invocation.method(#processBuildCompleted, [check]),
+            returnValue: _i13.Future<bool>.value(false),
+          )
+          as _i13.Future<bool>);
+}
+
 /// A class which mocks [Scheduler].
 ///
 /// See the documentation for Mockito's code generation for more information.
@@ -5730,19 +5784,19 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
           as _i13.Future<void>);
 
   @override
-  _i13.Future<_i36.ProcessCheckRunResult> processWorkflowJob(
-    _i37.WorkflowJobEvent? event,
+  _i13.Future<_i37.ProcessCheckRunResult> processWorkflowJob(
+    _i38.WorkflowJobEvent? event,
   ) =>
       (super.noSuchMethod(
             Invocation.method(#processWorkflowJob, [event]),
-            returnValue: _i13.Future<_i36.ProcessCheckRunResult>.value(
-              _i19.dummyValue<_i36.ProcessCheckRunResult>(
+            returnValue: _i13.Future<_i37.ProcessCheckRunResult>.value(
+              _i19.dummyValue<_i37.ProcessCheckRunResult>(
                 this,
                 Invocation.method(#processWorkflowJob, [event]),
               ),
             ),
           )
-          as _i13.Future<_i36.ProcessCheckRunResult>);
+          as _i13.Future<_i37.ProcessCheckRunResult>);
 
   @override
   _i13.Future<List<_i27.Target>> getMergeGroupTargetsForStage(
@@ -5767,7 +5821,7 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
     String? baseRef,
     _i7.RepositorySlug? slug,
     String? headSha, {
-    _i38.CiType? type = _i38.CiType.any,
+    _i39.CiType? type = _i39.CiType.any,
   }) =>
       (super.noSuchMethod(
             Invocation.method(
@@ -5798,17 +5852,12 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
     String? headSha, {
     String? detailsUrl,
     required bool? isMergeQueue,
-    required bool? isResetFailedCheckRunEnabled,
   }) =>
       (super.noSuchMethod(
             Invocation.method(
               #lockMergeGroupChecks,
               [slug, headSha],
-              {
-                #detailsUrl: detailsUrl,
-                #isMergeQueue: isMergeQueue,
-                #isResetFailedCheckRunEnabled: isResetFailedCheckRunEnabled,
-              },
+              {#detailsUrl: detailsUrl, #isMergeQueue: isMergeQueue},
             ),
             returnValue: _i13.Future<_i2.CheckRunLockResult>.value(
               _FakeCheckRunLockResult_58(
@@ -5816,11 +5865,7 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
                 Invocation.method(
                   #lockMergeGroupChecks,
                   [slug, headSha],
-                  {
-                    #detailsUrl: detailsUrl,
-                    #isMergeQueue: isMergeQueue,
-                    #isResetFailedCheckRunEnabled: isResetFailedCheckRunEnabled,
-                  },
+                  {#detailsUrl: detailsUrl, #isMergeQueue: isMergeQueue},
                 ),
               ),
             ),
@@ -5857,42 +5902,6 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
           as _i13.Future<void>);
 
   @override
-  _i13.Future<void> unlockCheckRun(
-    _i7.RepositorySlug? slug,
-    String? headSha,
-    _i7.CheckRun? lock,
-  ) =>
-      (super.noSuchMethod(
-            Invocation.method(#unlockCheckRun, [slug, headSha, lock]),
-            returnValue: _i13.Future<void>.value(),
-            returnValueForMissingStub: _i13.Future<void>.value(),
-          )
-          as _i13.Future<void>);
-
-  @override
-  _i13.Future<void> failGuardForMergeGroup({
-    required _i7.RepositorySlug? slug,
-    required _i7.CheckRun? lock,
-    required String? headSha,
-    required String? summary,
-    required String? details,
-    String? detailsUrl,
-  }) =>
-      (super.noSuchMethod(
-            Invocation.method(#failGuardForMergeGroup, [], {
-              #slug: slug,
-              #lock: lock,
-              #headSha: headSha,
-              #summary: summary,
-              #details: details,
-              #detailsUrl: detailsUrl,
-            }),
-            returnValue: _i13.Future<void>.value(),
-            returnValueForMissingStub: _i13.Future<void>.value(),
-          )
-          as _i13.Future<void>);
-
-  @override
   List<_i27.Target> filterTargets(
     List<_i27.Target>? presubmitTarget,
     List<String>? builderTriggerList,
@@ -5909,7 +5918,7 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
   @override
   _i13.Future<List<_i27.Target>> getPresubmitTargets(
     _i7.PullRequest? pullRequest, {
-    _i38.CiType? type = _i38.CiType.any,
+    _i39.CiType? type = _i39.CiType.any,
   }) =>
       (super.noSuchMethod(
             Invocation.method(
@@ -5920,14 +5929,6 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
             returnValue: _i13.Future<List<_i27.Target>>.value(<_i27.Target>[]),
           )
           as _i13.Future<List<_i27.Target>>);
-
-  @override
-  _i13.Future<bool> processBuildCompleted(_i39.PresubmitCompletedJob? check) =>
-      (super.noSuchMethod(
-            Invocation.method(#processBuildCompleted, [check]),
-            returnValue: _i13.Future<bool>.value(false),
-          )
-          as _i13.Future<bool>);
 
   @override
   bool detectMergeGroup(_i30.CheckRun? checkRun) =>
@@ -5961,36 +5962,36 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
           as _i13.Future<void>);
 
   @override
-  _i13.Future<_i36.ProcessCheckRunResult> processCheckRun(
+  _i13.Future<_i37.ProcessCheckRunResult> processCheckRun(
     _i30.CheckRunEvent? checkRunEvent,
   ) =>
       (super.noSuchMethod(
             Invocation.method(#processCheckRun, [checkRunEvent]),
-            returnValue: _i13.Future<_i36.ProcessCheckRunResult>.value(
-              _i19.dummyValue<_i36.ProcessCheckRunResult>(
+            returnValue: _i13.Future<_i37.ProcessCheckRunResult>.value(
+              _i19.dummyValue<_i37.ProcessCheckRunResult>(
                 this,
                 Invocation.method(#processCheckRun, [checkRunEvent]),
               ),
             ),
           )
-          as _i13.Future<_i36.ProcessCheckRunResult>);
+          as _i13.Future<_i37.ProcessCheckRunResult>);
 
   @override
-  _i13.Future<_i36.ProcessCheckRunResult> reRunTargets(
+  _i13.Future<_i37.ProcessCheckRunResult> reRunTargets(
     _i7.RepositorySlug? slug,
     _i7.PullRequest? pullRequest,
     List<String>? names,
   ) =>
       (super.noSuchMethod(
             Invocation.method(#reRunTargets, [slug, pullRequest, names]),
-            returnValue: _i13.Future<_i36.ProcessCheckRunResult>.value(
-              _i19.dummyValue<_i36.ProcessCheckRunResult>(
+            returnValue: _i13.Future<_i37.ProcessCheckRunResult>.value(
+              _i19.dummyValue<_i37.ProcessCheckRunResult>(
                 this,
                 Invocation.method(#reRunTargets, [slug, pullRequest, names]),
               ),
             ),
           )
-          as _i13.Future<_i36.ProcessCheckRunResult>);
+          as _i13.Future<_i37.ProcessCheckRunResult>);
 
   @override
   _i13.Future<_i7.PullRequest?> findPullRequestCached(
@@ -6036,17 +6037,6 @@ class MockScheduler extends _i1.Mock implements _i2.Scheduler {
                 )),
           )
           as _i13.Future<(List<_i27.Target>, _i28.EngineArtifacts)>);
-
-  @override
-  _i7.CheckRun checkRunFromString(String? input) =>
-      (super.noSuchMethod(
-            Invocation.method(#checkRunFromString, [input]),
-            returnValue: _FakeCheckRun_20(
-              this,
-              Invocation.method(#checkRunFromString, [input]),
-            ),
-          )
-          as _i7.CheckRun);
 }
 
 /// A class which mocks [Cache].

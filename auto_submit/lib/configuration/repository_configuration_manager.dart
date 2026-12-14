@@ -14,7 +14,7 @@ import 'repository_configuration.dart';
 /// the autosubmit configuration from the Org level repository and if needed
 /// fetching the override configuration from the pull request repository.
 ///
-/// It will attempt to access the cache first before repulling the configuraiton
+/// It will attempt to access the cache first before repulling the configuration
 /// from the repositories. This is currently set at a 10 minute TTL.
 class RepositoryConfigurationManager {
   RepositoryConfigurationManager(this.config, this.cache);
@@ -59,7 +59,7 @@ class RepositoryConfigurationManager {
   /// Collect the configuration from github and handle the cache conversion to
   /// bytes.
   Future<List<int>> _getConfiguration(RepositorySlug slug) async {
-    // Read the org level configuraiton file first.
+    // Read the org level configuration file first.
     log.info('Getting org level configuration.');
     // Get the Org level configuration.
     final orgSlug = RepositorySlug(slug.owner, orgRepository);

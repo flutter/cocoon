@@ -20,7 +20,7 @@ import 'http_utils.dart';
 /// - [Response.string] for UTF-8 strings;
 /// - [Response.stream] for a stream of bytes;
 /// - [Response.json] for a JSON-encodable object;
-/// - or [Response.emptyOk] for a default (empty) resposne that is always `200`.
+/// - or [Response.emptyOk] for a default (empty) response that is always `200`.
 @immutable
 abstract final class Response {
   const Response({this.statusCode = HttpStatus.ok});
@@ -45,7 +45,7 @@ abstract final class Response {
 
   /// Creates a [Response] that serializes the specified JSON [value].
   ///
-  /// The [value] argument may be any JSON tyope (any scalar value, any object
+  /// The [value] argument may be any JSON type (any scalar value, any object
   /// that defines a `toJson()` method that returns a JSON type, or a [List] or
   /// [Map] of other JSON types).
   ///

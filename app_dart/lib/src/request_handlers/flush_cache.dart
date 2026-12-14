@@ -29,7 +29,8 @@ final class FlushCache extends ApiRequestHandler {
 
   /// Name of the query parameter passed to the endpoint.
   ///
-  /// The value is expected to be an existing value from [CocoonConfig].
+  /// The value is expected to be an existing key in the
+  /// [Config.configCacheName] cache.
   @visibleForTesting
   static const String cacheKeyParam = 'key';
 
