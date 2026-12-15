@@ -158,6 +158,14 @@ class _FakeRequestResponse implements RequestResponse {
   @override
   MediaType? contentType;
 
+  /// Response headers set by the handler, keyed by header name.
+  final Map<String, String> headers = {};
+
+  @override
+  void setHeader(String name, String value) {
+    headers[name] = value;
+  }
+
   String get bodyString => utf8.decode(_chunks.expand((x) => x).toList());
 
   @override
