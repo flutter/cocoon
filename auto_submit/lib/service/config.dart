@@ -86,6 +86,9 @@ class Config {
   /// GitHub check run that summarizes presubmit status for pull requests.
   static const String kPresubmitCheckName = 'Presubmit';
 
+  /// GitHub check run that enforces WANT_LGTM reviewer directives.
+  static const String kWantLgtmCheckName = 'WANT_LGTM';
+
   /// Legacy GitHub check run that summarizes presubmit status for pull
   /// requests when `omitDashboardChecks` is disabled.
   static const String kDashboardCheckName = 'Dashboard Checks';
