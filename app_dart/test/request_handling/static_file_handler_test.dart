@@ -10,6 +10,7 @@ import 'package:cocoon_service/cocoon_service.dart';
 import 'package:cocoon_service/src/request_handling/exceptions.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
+import 'package:http_parser/http_parser.dart';
 import 'package:test/test.dart';
 
 import '../src/request_handling/request_handler_tester.dart';
@@ -141,6 +142,210 @@ void main() {
       expect(response, 'abc');
       expect(body.contentType, isNotNull);
       expect(body.contentType!.mimeType, 'application/json');
+    });
+
+    group('caching', () {
+      const mainJs = 'main.dart.js';
+      const mainJsContent = 'console.log("the dashboard");';
+
+      setUp(() {
+        // This file system's clock moves on every time it is read, so that
+        // files written one after the other have different modification times.
+        fs = MemoryFileSystem.test();
+        fs.file('build/web/$mainJs')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(mainJsContent);
+      });
+
+      Future<Response> getFile(
+        String name, {
+        Map<String, String> headers = const {},
+      }) {
+        tester = RequestHandlerTester();
+        headers.forEach(tester.request.headers.set);
+        return tester.get(StaticFileHandler('/$name', config: config, fs: fs));
+      }
+
+      Future<void> expectNotModified(Response response) async {
+        expect(response.statusCode, HttpStatus.notModified);
+        expect(await response.body.toList(), isEmpty);
+      }
+
+      Future<void> expectFile(Response response, String content) async {
+        expect(response.statusCode, HttpStatus.ok);
+        expect(await decodeHandlerBody(response), content);
+      }
+
+      test('responses can be stored but must be revalidated', () async {
+        final response = await getFile(mainJs);
+
+        await expectFile(response, mainJsContent);
+        expect(response.headers[HttpHeaders.cacheControlHeader], 'no-cache');
+        expect(
+          response.headers[HttpHeaders.etagHeader],
+          matches(RegExp(r'^"[0-9a-f]{32}"$')),
+        );
+        expect(
+          parseHttpDate(response.headers[HttpHeaders.lastModifiedHeader]!),
+          // HTTP dates are in whole seconds.
+          DateTime.fromMillisecondsSinceEpoch(
+            fs
+                    .file('build/web/$mainJs')
+                    .statSync()
+                    .modified
+                    .millisecondsSinceEpoch ~/
+                1000 *
+                1000,
+            isUtc: true,
+          ),
+        );
+      });
+
+      test('ETag identifies the contents of the file', () async {
+        fs.file('build/web/copy.js').writeAsStringSync(mainJsContent);
+        fs
+            .file('build/web/other.js')
+            .writeAsStringSync(
+              // Same length, to make sure it is not just the size that counts.
+              mainJsContent.replaceFirst('the', 'thy'),
+            );
+
+        final etag = (await getFile(mainJs)).headers[HttpHeaders.etagHeader];
+        expect(
+          (await getFile('copy.js')).headers[HttpHeaders.etagHeader],
+          etag,
+        );
+        expect(
+          (await getFile('other.js')).headers[HttpHeaders.etagHeader],
+          isNot(etag),
+        );
+      });
+
+      test('ETag survives the file being written again unchanged', () async {
+        // What a deployment without changes to the dashboard does.
+        final before = await getFile(mainJs);
+        fs.file('build/web/$mainJs').writeAsStringSync(mainJsContent);
+        final after = await getFile(mainJs);
+
+        expect(
+          after.headers[HttpHeaders.lastModifiedHeader],
+          isNot(before.headers[HttpHeaders.lastModifiedHeader]),
+        );
+        expect(
+          after.headers[HttpHeaders.etagHeader],
+          before.headers[HttpHeaders.etagHeader],
+        );
+      });
+
+      test('ETag changes when the file changes', () async {
+        final before = await getFile(mainJs);
+        const newContent = 'console.log("thy dashboard");';
+        expect(newContent, hasLength(mainJsContent.length));
+        fs.file('build/web/$mainJs').writeAsStringSync(newContent);
+        final after = await getFile(mainJs);
+
+        await expectFile(after, newContent);
+        expect(
+          after.headers[HttpHeaders.etagHeader],
+          isNot(before.headers[HttpHeaders.etagHeader]),
+        );
+      });
+
+      test('304 when If-None-Match has the current ETag', () async {
+        final first = await getFile(mainJs);
+        final etag = first.headers[HttpHeaders.etagHeader]!;
+
+        for (final ifNoneMatch in [
+          etag,
+          // As rewritten by a proxy that compressed the response.
+          'W/$etag',
+          '"something-else", $etag',
+          '"something-else",W/$etag',
+          '*',
+        ]) {
+          final response = await getFile(
+            mainJs,
+            headers: {HttpHeaders.ifNoneMatchHeader: ifNoneMatch},
+          );
+          await expectNotModified(response);
+          // A 304 repeats the headers that describe the file.
+          expect(response.headers, first.headers, reason: ifNoneMatch);
+          expect(response.contentType!.mimeType, 'text/javascript');
+        }
+      });
+
+      test('serves the file when If-None-Match has another ETag', () async {
+        final etag = (await getFile(mainJs)).headers[HttpHeaders.etagHeader]!;
+        fs.file('build/web/$mainJs').writeAsStringSync('console.log("v2");');
+
+        for (final ifNoneMatch in [etag, 'W/$etag', '"a", "b"', '']) {
+          final response = await getFile(
+            mainJs,
+            headers: {HttpHeaders.ifNoneMatchHeader: ifNoneMatch},
+          );
+          await expectFile(response, 'console.log("v2");');
+        }
+      });
+
+      test('304 when not modified since If-Modified-Since', () async {
+        final lastModified = (await getFile(
+          mainJs,
+        )).headers[HttpHeaders.lastModifiedHeader]!;
+        final later = formatHttpDate(
+          parseHttpDate(lastModified).add(const Duration(days: 1)),
+        );
+
+        for (final ifModifiedSince in [lastModified, later]) {
+          await expectNotModified(
+            await getFile(
+              mainJs,
+              headers: {HttpHeaders.ifModifiedSinceHeader: ifModifiedSince},
+            ),
+          );
+        }
+      });
+
+      test('serves the file when modified after If-Modified-Since', () async {
+        final lastModified = (await getFile(
+          mainJs,
+        )).headers[HttpHeaders.lastModifiedHeader]!;
+        final earlier = formatHttpDate(
+          parseHttpDate(lastModified).subtract(const Duration(seconds: 1)),
+        );
+
+        for (final ifModifiedSince in [earlier, 'yesterday']) {
+          await expectFile(
+            await getFile(
+              mainJs,
+              headers: {HttpHeaders.ifModifiedSinceHeader: ifModifiedSince},
+            ),
+            mainJsContent,
+          );
+        }
+      });
+
+      test('If-None-Match takes precedence over If-Modified-Since', () async {
+        final first = await getFile(mainJs);
+
+        await expectFile(
+          await getFile(
+            mainJs,
+            headers: {
+              HttpHeaders.ifNoneMatchHeader: '"an-older-version"',
+              HttpHeaders.ifModifiedSinceHeader:
+                  first.headers[HttpHeaders.lastModifiedHeader]!,
+            },
+          ),
+          mainJsContent,
+        );
+      });
+
+      test('a missing file is still not found', () async {
+        expect(
+          getFile('nope.js', headers: {HttpHeaders.ifNoneMatchHeader: '*'}),
+          throwsA(const TypeMatcher<NotFoundException>()),
+        );
+      });
     });
   });
 }
