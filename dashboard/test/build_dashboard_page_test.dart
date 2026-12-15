@@ -8,6 +8,7 @@ import 'package:cocoon_common/rpc_model.dart';
 import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/cocoon_integration_test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_app_icons/flutter_app_icons_platform_interface.dart';
 import 'package:flutter_dashboard/service/cocoon.dart';
 import 'package:flutter_dashboard/service/firebase_auth.dart';
@@ -626,6 +627,76 @@ void main() {
     },
   );
 
+  testWidgets('only the page being shown says which repository to track', (
+    WidgetTester tester,
+  ) async {
+    configureView(tester.view);
+    final buildState = _RecordingBuildState()..authService = fakeAuthService;
+
+    // The pages show a progress indicator for as long as there are no
+    // statuses, so the tester never settles; pump past the page transition.
+    Future<void> pumpPageTransition() async {
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    // Set up like main.dart: the state is above the navigator, and switching
+    // repository pushes a new page for the new repository.
+    await tester.pumpWidget(
+      ValueProvider<BuildState>(
+        value: buildState,
+        child: ValueProvider<FirebaseAuthService>(
+          value: buildState.authService,
+          child: MaterialApp(
+            theme: ThemeData(useMaterial3: false),
+            initialRoute: BuildDashboardPage.routeName,
+            onGenerateRoute: (RouteSettings settings) {
+              final uri = Uri.parse(settings.name!);
+              if (uri.pathSegments.isEmpty) {
+                // As in main.dart, there is no page for "/".
+                return null;
+              }
+              return MaterialPageRoute<void>(
+                settings: settings,
+                builder: (_) =>
+                    BuildDashboardPage(queryParameters: uri.queryParameters),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await pumpPageTransition();
+    expect(buildState.currentRepo, 'flutter');
+
+    // flutter -> cocoon -> flutter, leaving three pages on the navigator.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await pumpPageTransition();
+    expect(
+      (buildState.currentRepo, buildState.currentBranch),
+      ('cocoon', 'main'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await pumpPageTransition();
+    expect(
+      (buildState.currentRepo, buildState.currentBranch),
+      ('flutter', 'master'),
+    );
+    expect(
+      find.byType(BuildDashboardPage, skipOffstage: false),
+      findsNWidgets(3),
+    );
+
+    // Resizing the window rebuilds every page, including the covered ones.
+    // Those must not point the state back at the repositories they were for.
+    buildState.repoBranchUpdates.clear();
+    tester.view.physicalSize = const Size(1200, 2280);
+    await pumpPageTransition();
+    expect(buildState.repoBranchUpdates, isNotEmpty);
+    expect(buildState.repoBranchUpdates.toSet(), {('flutter', 'master')});
+    expect(buildState.currentRepo, 'flutter');
+  });
+
   testWidgets('ensure smooth transition between invalid states', (
     WidgetTester tester,
   ) async {
@@ -928,4 +999,15 @@ void main() {
       await tester.tap(find.byWidget(tooltip.child!));
     });
   });
+}
+
+/// A [FakeBuildState] that records what it is told to track.
+class _RecordingBuildState extends FakeBuildState {
+  final List<(String, String)> repoBranchUpdates = <(String, String)>[];
+
+  @override
+  Future<void> updateCurrentRepoBranch(String repo, String branch) {
+    repoBranchUpdates.add((repo, branch));
+    return super.updateCurrentRepoBranch(repo, branch);
+  }
 }
