@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cocoon_server_test/test_logging.dart';
@@ -426,6 +428,262 @@ void main() {
       );
     });
   });
+
+  group('RedisCacheService', () {
+    late _FakeRedis redis;
+    late Uri memorystoreUri;
+    late CacheService cache;
+
+    Uint8List bytes(String value) => utf8.encode(value);
+
+    setUp(() async {
+      redis = await _FakeRedis.start();
+      memorystoreUri = CacheService.memorystoreUri;
+      CacheService.memorystoreUri = Uri.parse(
+        'redis://${redis.host}:${redis.port}',
+      );
+      cache = CacheService.redis();
+    });
+
+    tearDown(() async {
+      CacheService.memorystoreUri = memorystoreUri;
+      await cache.dispose();
+      await redis.stop();
+    });
+
+    test('keeps what it is given', () async {
+      expect(await cache.get('test', 'key'), isNull);
+
+      expect(await cache.set('test', 'key', bytes('value')), bytes('value'));
+      expect(await cache.get('test', 'key'), bytes('value'));
+      expect(await cache.get('other', 'key'), isNull);
+
+      expect(await cache.setIfNotExists('test', 'key', bytes('other')), false);
+      expect(await cache.get('test', 'key'), bytes('value'));
+      expect(await cache.setIfNotExists('test', 'new', bytes('other')), true);
+      expect(await cache.get('test', 'new'), bytes('other'));
+
+      await cache.purge('test', 'key');
+      expect(await cache.get('test', 'key'), isNull);
+      expect(redis.connections, 1);
+    });
+
+    test('answers commands that are sent together, each with its own '
+        'answer, over one connection', () async {
+      await Future.wait([
+        for (var i = 0; i < 50; i++) cache.set('test', 'key$i', bytes('$i')),
+      ]);
+
+      final values = await Future.wait([
+        for (var i = 0; i < 50; i++) cache.get('test', 'key$i'),
+      ]);
+
+      expect(values, [for (var i = 0; i < 50; i++) bytes('$i')]);
+      expect(redis.connections, 1);
+    });
+
+    test('makes one connection again when commands that are sent together '
+        'find it broken', () async {
+      await cache.set('test', 'key', bytes('value'));
+      expect(redis.connections, 1);
+
+      await redis.dropConnections();
+      final values = await Future.wait([
+        for (var i = 0; i < 50; i++) cache.get('test', 'key'),
+      ]);
+
+      expect(values, everyElement(bytes('value')));
+      expect(redis.connections, 2);
+
+      // And the connection it made is the one it goes on using.
+      expect(await cache.get('test', 'key'), bytes('value'));
+      expect(redis.connections, 2);
+    });
+
+    test('tries again to connect after it could not', () async {
+      final port = redis.port;
+      await redis.stop();
+
+      expect(await cache.get('test', 'key'), isNull);
+      expect(await cache.set('test', 'key', bytes('value')), isNull);
+
+      redis = await _FakeRedis.start(port: port);
+      expect(await cache.set('test', 'key', bytes('value')), bytes('value'));
+      expect(await cache.get('test', 'key'), bytes('value'));
+      expect(redis.connections, 1);
+    });
+
+    test('keeps the connection it made when a command fails late on the '
+        'one before', () async {
+      // Two commands that Redis refuses, sent together. It is slow to
+      // refuse the second.
+      redis.refused.addAll(['test/first', 'test/second']);
+      redis.held.add('test/second');
+      final first = cache.get('test', 'first');
+      final second = cache.get('test', 'second');
+
+      // A command that fails has the connection replaced, whatever it
+      // failed of.
+      expect(await first, isNull);
+      expect(redis.connections, 2);
+
+      // The second fails on the connection that is no longer in use. That
+      // says nothing about the one that is.
+      redis.release();
+      expect(await second, isNull);
+      expect(redis.connections, 2);
+    });
+  });
+}
+
+/// Enough of a Redis server for what [RedisCacheService] asks of one.
+final class _FakeRedis {
+  _FakeRedis._(this._server) {
+    _server.listen(_serve);
+  }
+
+  static Future<_FakeRedis> start({int port = 0}) async {
+    return _FakeRedis._(
+      await ServerSocket.bind(InternetAddress.loopbackIPv4, port),
+    );
+  }
+
+  final ServerSocket _server;
+  final _sockets = <Socket>{};
+  final _values = <String, List<int>>{};
+
+  String get host => _server.address.address;
+  int get port => _server.port;
+
+  /// How many connections were made to the server since it started.
+  int connections = 0;
+
+  /// The keys that every command is refused for.
+  final refused = <String>{};
+
+  /// The keys whose commands are not answered until [release], the first
+  /// time they are asked.
+  final held = <String>{};
+  final _heldAnswers = <void Function()>[];
+
+  /// Answers what was [held].
+  void release() {
+    for (final answer in _heldAnswers) {
+      answer();
+    }
+    _heldAnswers.clear();
+  }
+
+  /// Closes every connection, as Redis does when it restarts.
+  Future<void> dropConnections() async {
+    final dropped = [..._sockets];
+    _sockets.clear();
+    for (final socket in dropped) {
+      socket.destroy();
+    }
+    // Long enough for the other end to notice.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+
+  Future<void> stop() async {
+    await _server.close();
+    await dropConnections();
+  }
+
+  void _serve(Socket socket) {
+    connections++;
+    _sockets.add(socket);
+    var pending = <int>[];
+    socket.listen(
+      (chunk) {
+        pending.addAll(chunk);
+        // A command is an array of bulk strings: *<n> and then, n times,
+        // $<length> and the bytes, each ended by CR LF.
+        while (true) {
+          final command = _Reader(pending).command();
+          if (command == null) {
+            break;
+          }
+          pending = pending.sublist(command.length);
+          final answer = _answer(command.arguments);
+          if (held.remove(latin1.decode(command.arguments[1]))) {
+            _heldAnswers.add(() => socket.add(answer));
+          } else {
+            socket.add(answer);
+          }
+        }
+      },
+      onError: (Object _) {},
+      onDone: () => _sockets.remove(socket),
+    );
+  }
+
+  List<int> _answer(List<List<int>> arguments) {
+    final [name, ...rest] = [for (final a in arguments) latin1.decode(a)];
+    if (refused.contains(rest.first)) {
+      return latin1.encode('-ERR refused\r\n');
+    }
+    switch (name.toUpperCase()) {
+      case 'GET':
+        final value = _values[rest.first];
+        return value == null
+            ? latin1.encode('\$-1\r\n')
+            : [...latin1.encode('\$${value.length}\r\n'), ...value, 13, 10];
+      case 'SET':
+        if (rest.contains('NX') && _values.containsKey(rest.first)) {
+          return latin1.encode('\$-1\r\n');
+        }
+        _values[rest.first] = arguments[2];
+        return latin1.encode('+OK\r\n');
+      case 'DEL':
+        return latin1.encode(
+          ':${_values.remove(rest.first) == null ? 0 : 1}\r\n',
+        );
+      default:
+        return latin1.encode('-ERR unknown command \'$name\'\r\n');
+    }
+  }
+}
+
+/// Reads one command from the start of what a client has sent.
+final class _Reader {
+  _Reader(this._bytes);
+
+  final List<int> _bytes;
+  int _offset = 0;
+
+  /// The arguments of the command and how many bytes it took, or `null` if
+  /// the whole of it has not arrived yet.
+  ({List<List<int>> arguments, int length})? command() {
+    final count = _number('*');
+    if (count == null) {
+      return null;
+    }
+    final arguments = <List<int>>[];
+    for (var i = 0; i < count; i++) {
+      final length = _number(r'$');
+      if (length == null || _offset + length + 2 > _bytes.length) {
+        return null;
+      }
+      arguments.add(_bytes.sublist(_offset, _offset + length));
+      _offset += length + 2;
+    }
+    return (arguments: arguments, length: _offset);
+  }
+
+  /// The number after [prefix], up to the end of the line.
+  int? _number(String prefix) {
+    final end = _bytes.indexOf(13, _offset);
+    if (end < 0 || end + 1 >= _bytes.length) {
+      return null;
+    }
+    final line = latin1.decode(_bytes.sublist(_offset, end));
+    if (!line.startsWith(prefix)) {
+      throw FormatException('Expected "$prefix"', line);
+    }
+    _offset = end + 2;
+    return int.parse(line.substring(1));
+  }
 }
 
 final class _ContendedCacheService extends InMemoryCacheService {

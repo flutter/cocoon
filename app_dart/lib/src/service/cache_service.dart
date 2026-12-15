@@ -200,17 +200,23 @@ class RedisCacheService extends CacheService {
 
   Command? _client;
 
+  /// The connection that is being made, while one is.
+  Future<Command>? _connecting;
+
   Future<Command> _getClient() async {
-    if (_client != null) {
-      return _client!;
+    if (_client case final client?) {
+      return client;
     }
-    final connection = RedisConnection();
-    final client = await connection.connect(
-      CacheService.memorystoreUri.host,
-      CacheService.memorystoreUri.port,
-    );
-    _client = client;
-    return client;
+    // However many commands find that there is no connection, one is made.
+    // A connection that is replaced is not closed, so each one too many
+    // would stay open for as long as the server runs.
+    return _connecting ??= RedisConnection()
+        .connect(
+          CacheService.memorystoreUri.host,
+          CacheService.memorystoreUri.port,
+        )
+        .then((client) => _client = client)
+        .whenComplete(() => _connecting = null);
   }
 
   Future<T> _runCommand<T>(Future<T> Function(Command client) action) async {
@@ -219,7 +225,12 @@ class RedisCacheService extends CacheService {
       return await action(client);
     } catch (e) {
       log.warn('Redis command failed, attempting reconnect...', e);
-      _client = null; // Force reconnect
+      // Commands that were sent together fail together when the connection
+      // breaks. The first of them to get here has the connection replaced;
+      // the others must not throw away the new one.
+      if (identical(_client, client)) {
+        _client = null; // Force reconnect
+      }
       client = await _getClient();
       return await action(client);
     }
