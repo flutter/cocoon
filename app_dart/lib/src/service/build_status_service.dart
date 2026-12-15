@@ -136,13 +136,18 @@ interface class BuildStatusService {
       branch: branch,
       slug: slug,
     );
-    return [
+    // The tasks of each commit are a separate query. They are independent of
+    // each other, so issue them together instead of waiting for one commit's
+    // tasks before asking for the next commit's: a page of the dashboard is
+    // 30 commits, which would be 30 round trips one after the other.
+    final tasks = await Future.wait([
       for (final commit in commits)
         // It's not obvious, but this is ordered by task creation time, descending.
-        CommitTasksStatus(
-          commit,
-          await _firestore.queryAllTasksForCommit(commitSha: commit.sha),
-        ),
+        _firestore.queryAllTasksForCommit(commitSha: commit.sha),
+    ]);
+    return [
+      for (final (index, commit) in commits.indexed)
+        CommitTasksStatus(commit, tasks[index]),
     ];
   }
 }

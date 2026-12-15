@@ -2,13 +2,18 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
+import 'package:cocoon_service/src/model/firestore/task.dart';
 import 'package:cocoon_service/src/model/firestore/tree_status_change.dart';
 import 'package:cocoon_service/src/service/build_status_service.dart';
+import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:github/github.dart';
+import 'package:googleapis/firestore/v1.dart' show Document;
 import 'package:test/test.dart';
 
 void main() {
@@ -490,4 +495,141 @@ void main() {
       expect(status, BuildStatus.success());
     });
   });
+
+  group('retrieveCommitStatusFirestore', () {
+    test('returns each commit with its own tasks, newest first', () async {
+      firestore.putDocuments([
+        olderCommit,
+        generateFirestoreTask(1, commitSha: olderCommit.sha),
+        newerCommit,
+        generateFirestoreTask(2, commitSha: newerCommit.sha),
+        generateFirestoreTask(3, commitSha: newerCommit.sha),
+      ]);
+
+      final statuses = await buildStatusService.retrieveCommitStatusFirestore(
+        slug: slug,
+        limit: 10,
+        branch: 'master',
+      );
+
+      expect(
+        [for (final status in statuses) status.commit.sha],
+        [newerCommit.sha, olderCommit.sha],
+      );
+      expect(
+        [
+          for (final status in statuses)
+            {for (final task in status.tasks) task.taskName},
+        ],
+        [
+          {'task2', 'task3'},
+          {'task1'},
+        ],
+      );
+    });
+
+    test('queries the tasks of all of the commits at once', () async {
+      final commits = [
+        for (var i = 1; i <= 5; i++)
+          generateFirestoreCommit(
+            i,
+            sha: 'sha$i',
+            createTimestamp: DateTime(2025, 1, 1, 1, i).millisecondsSinceEpoch,
+          ),
+      ];
+      firestore.putDocuments([
+        for (final commit in commits) ...[
+          commit,
+          generateFirestoreTask(
+            1,
+            name: 'for ${commit.sha}',
+            commitSha: commit.sha,
+          ),
+        ],
+      ]);
+      final gated = _GatedTaskQueries(firestore);
+      buildStatusService = BuildStatusService(
+        firestore: gated,
+        config: FakeConfig(),
+      );
+
+      final result = buildStatusService.retrieveCommitStatusFirestore(
+        slug: slug,
+        limit: 10,
+        branch: 'master',
+      );
+      await pumpEventQueue();
+
+      // Nothing has been answered yet, and every commit's tasks have already
+      // been asked for: the time this takes is that of the slowest query,
+      // not of all of them added up.
+      expect(gated.pending, hasLength(commits.length));
+
+      // The answers do not have to come back in the order of the questions.
+      for (final answer in gated.pending.reversed.toList()) {
+        answer.complete();
+        await pumpEventQueue();
+      }
+      final statuses = await result;
+      expect(
+        [for (final status in statuses) status.commit.sha],
+        ['sha5', 'sha4', 'sha3', 'sha2', 'sha1'],
+      );
+      expect(
+        [
+          for (final status in statuses)
+            [for (final task in status.tasks) task.taskName],
+        ],
+        [
+          ['for sha5'],
+          ['for sha4'],
+          ['for sha3'],
+          ['for sha2'],
+          ['for sha1'],
+        ],
+      );
+    });
+  });
+}
+
+/// A [FirestoreService] that answers from [_delegate], but holds back the
+/// answer to each query for tasks until the corresponding entry of [pending]
+/// is completed.
+final class _GatedTaskQueries
+    with FirestoreQueries
+    implements FirestoreService {
+  _GatedTaskQueries(this._delegate);
+
+  final FakeFirestoreService _delegate;
+
+  /// One entry for each query for tasks that is waiting for its answer.
+  final List<Completer<void>> pending = [];
+
+  @override
+  Future<List<Document>> query(
+    String collectionId,
+    Map<String, Object> filterMap, {
+    int? limit,
+    Map<String, String>? orderMap,
+    String compositeFilterOp = kCompositeFilterOpAnd,
+    Transaction? transaction,
+  }) async {
+    if (collectionId == kTaskCollectionId) {
+      final gate = Completer<void>();
+      pending.add(gate);
+      await gate.future;
+      pending.remove(gate);
+    }
+    return _delegate.query(
+      collectionId,
+      filterMap,
+      limit: limit,
+      orderMap: orderMap,
+      compositeFilterOp: compositeFilterOp,
+      transaction: transaction,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
