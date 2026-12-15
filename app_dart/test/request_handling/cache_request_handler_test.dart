@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:io' show gzip;
+import 'dart:typed_data';
 
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
@@ -153,4 +155,106 @@ void main() {
     expect(strResponse, '');
     expect(fallbackHandler.callCount, 1);
   });
+
+  Future<Uint8List> bodyOf(Response response) async {
+    return Uint8List.fromList([
+      for (final chunk in await response.body.toList()) ...chunk,
+    ]);
+  }
+
+  test('serves the cached body byte for byte', () async {
+    final bytes = Uint8List.fromList([
+      for (var i = 0; i < 4096; i++) (i * 31) % 256,
+    ]);
+    final fallbackHandler = FakeRequestHandler(
+      body: Response.stream(
+        Stream.value(bytes),
+        contentType: kContentTypeBinary,
+      ),
+      config: FakeConfig(),
+    );
+    final cacheRequestHandler = CacheRequestHandler(
+      delegate: fallbackHandler,
+      cache: cache,
+      config: config,
+    );
+
+    expect(await bodyOf(await tester.get(cacheRequestHandler)), bytes);
+    // And again, this time from the cache.
+    expect(await bodyOf(await tester.get(cacheRequestHandler)), bytes);
+    expect(fallbackHandler.callCount, 1);
+  });
+
+  test('stores the body the way the cache wants large values', () async {
+    final compressingCache = _CompressingCache();
+    // Like the responses this is for: long and repetitive.
+    final body = '{"Status":"Succeeded","BuilderName":"Linux analyze"},' * 2000;
+    final fallbackHandler = FakeRequestHandler(
+      body: Response.string(
+        body,
+        contentType: kContentTypeJson,
+        headers: const {HttpHeaders.cacheControlHeader: 'no-store'},
+      ),
+      config: FakeConfig(),
+    );
+    final cacheRequestHandler = CacheRequestHandler(
+      delegate: fallbackHandler,
+      cache: compressingCache,
+      config: config,
+    );
+
+    final created = await tester.get(cacheRequestHandler);
+    expect(utf8.decode(await bodyOf(created)), body);
+
+    final stored = await compressingCache.get(
+      CacheRequestHandler.responseSubcacheName,
+      '$testHttpPath:',
+    );
+    expect(stored!.length, lessThan(body.length ~/ 10));
+
+    // A hit has everything the original response had.
+    final hit = await tester.get(cacheRequestHandler);
+    expect(fallbackHandler.callCount, 1);
+    expect(utf8.decode(await bodyOf(hit)), body);
+    expect(hit.statusCode, HttpStatus.ok);
+    expect('${hit.contentType}', '$kContentTypeJson');
+    expect(hit.headers, const {HttpHeaders.cacheControlHeader: 'no-store'});
+  });
+
+  test('fails retrieving an entry that is cut short', () async {
+    final fallbackHandler = FakeRequestHandler(
+      body: Response.string('Hello, World!'),
+      config: FakeConfig(),
+    );
+    final cacheRequestHandler = CacheRequestHandler(
+      delegate: fallbackHandler,
+      cache: cache,
+      config: config,
+    );
+    await tester.get(cacheRequestHandler);
+    const responseKey = '$testHttpPath:';
+    final stored = await cache.get(
+      CacheRequestHandler.responseSubcacheName,
+      responseKey,
+    );
+
+    // Keep the start of the entry, which says how long the rest should be.
+    await cache.set(
+      CacheRequestHandler.responseSubcacheName,
+      responseKey,
+      Uint8List.sublistView(stored!, 0, 10),
+    );
+
+    await expectLater(tester.get(cacheRequestHandler), throwsStateError);
+  });
+}
+
+/// A cache that, like the one backed by Redis, compresses large values.
+final class _CompressingCache extends InMemoryCacheService {
+  @override
+  Uint8List compress(Uint8List value) => Uint8List.fromList(gzip.encode(value));
+
+  @override
+  Uint8List decompress(Uint8List compressed) =>
+      Uint8List.fromList(gzip.decode(compressed));
 }

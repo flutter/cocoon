@@ -34,8 +34,15 @@ final class CacheRequestHandler extends RequestHandler {
   final CacheService _cache;
   final Duration _ttl;
 
+  /// The subcache that holds the responses.
+  ///
+  /// The name carries the version of the encoding of the entries (see
+  /// [_CachedHttpResponse]). Instances of the server running different
+  /// versions share one cache while a new version is being rolled out, and
+  /// neither can read the other's entries; keeping the entries of each
+  /// encoding under their own name means they never try to.
   @visibleForTesting
-  static const String responseSubcacheName = 'response';
+  static const String responseSubcacheName = 'response-v2';
 
   @visibleForTesting
   static const String flushCacheQueryParam = 'flushCache';
@@ -59,13 +66,10 @@ final class CacheRequestHandler extends RequestHandler {
       lockKey: 'cache_request:$responseKey',
       ttl: _ttl,
       createFn: () async =>
-          (await _createCachedResponse(request, _delegate)).toBytes(),
+          (await _createCachedResponse(request, _delegate)).toBytes(_cache),
     );
 
-    final cachedResponse = _CachedHttpResponse.fromBytes(
-      cachedBytes!,
-      debugName: responseKey,
-    );
+    final cachedResponse = _CachedHttpResponse.fromBytes(cachedBytes!, _cache);
 
     return Response.stream(
       Stream.value(cachedResponse.body),
@@ -90,35 +94,44 @@ final class CacheRequestHandler extends RequestHandler {
   }
 }
 
+/// An HTTP response as it is stored in the cache.
+///
+/// The encoding is:
+///
+///  * 4 bytes: [_magic], which identifies this encoding;
+///  * 4 bytes: the length of the metadata, big-endian;
+///  * the metadata: a JSON object, in UTF-8, with the `statusCode` and, when
+///    there are any, the `contentType` and the `headers`;
+///  * the body, as returned by [CacheService.compress].
+///
+/// The body is kept out of the JSON, and is handed to the cache to compress,
+/// because the responses worth caching are large (a page of the build
+/// dashboard's statuses is over 4 MB of JSON) and what reading an entry costs
+/// is proportional to its size in the cache.
 @immutable
 final class _CachedHttpResponse {
-  static const _magic4Bytes = 0xFA_CE_FE_ED;
-  static final _magic4Uint8List = Uint8List(4)
-    ..[0] = 0xFA
-    ..[1] = 0xCE
-    ..[2] = 0xFE
-    ..[3] = 0xED;
+  static const _magic = 0xFA_CE_FE_EE;
+  static const _headerLength = 8;
 
-  factory _CachedHttpResponse.fromBytes(
-    Uint8List bytes, {
-    required String debugName,
-  }) {
-    if (bytes.length < _magic4Uint8List.length ||
-        bytes.buffer.asByteData().getUint32(0, Endian.big) != _magic4Bytes) {
-      throw StateError(
-        'Unexpected cached HTTP response: "${base64.encode(bytes)}"',
-      );
+  factory _CachedHttpResponse.fromBytes(Uint8List bytes, CacheService cache) {
+    final data = ByteData.sublistView(bytes);
+    if (bytes.length < _headerLength || data.getUint32(0) != _magic) {
+      throw StateError('Unexpected cached HTTP response: ${_describe(bytes)}');
+    }
+    final bodyStart = _headerLength + data.getUint32(4);
+    if (bodyStart > bytes.length) {
+      throw StateError('Truncated cached HTTP response: ${_describe(bytes)}');
     }
 
-    // The default implementation of .decodeMessage rejects trailing padding
-    // bytes, which are returned by the Redis cache implementation. If we ever
-    // fix the Redis implementation, we can change what happens here.
-    final buffer = utf8.decode(
-      Uint8List.sublistView(bytes, _magic4Uint8List.length),
-    );
-    final decoded = json.decode(buffer) as Map<String, Object?>;
-    final contentType = decoded['contentType'] as String?;
-    final rawHeaders = decoded['headers'] as Map<String, Object?>?;
+    final metadata =
+        json.decode(
+              utf8.decode(
+                Uint8List.sublistView(bytes, _headerLength, bodyStart),
+              ),
+            )
+            as Map<String, Object?>;
+    final contentType = metadata['contentType'] as String?;
+    final rawHeaders = metadata['headers'] as Map<String, Object?>?;
     final headers = rawHeaders == null
         ? const <String, String>{}
         : <String, String>{
@@ -126,8 +139,8 @@ final class _CachedHttpResponse {
               key: value as String,
           };
     return _CachedHttpResponse._(
-      decoded['statusCode'] as int,
-      base64.decode(decoded['body'] as String),
+      metadata['statusCode'] as int,
+      cache.decompress(Uint8List.sublistView(bytes, bodyStart)),
       contentType != null ? MediaType.parse(contentType) : null,
       headers,
     );
@@ -145,20 +158,36 @@ final class _CachedHttpResponse {
   final MediaType? contentType;
   final Map<String, String> headers;
 
-  /// Returns a binary encoding of the HTTP response.
-  Uint8List toBytes() {
-    final encoded = utf8.encode(
+  /// Returns a binary encoding of the HTTP response, for storing in [cache].
+  Uint8List toBytes(CacheService cache) {
+    final metadata = utf8.encode(
       json.encode({
         'statusCode': statusCode,
-        'body': base64.encode(body),
         if (contentType case final contentType?) 'contentType': '$contentType',
         if (headers.isNotEmpty) 'headers': headers,
       }),
     );
+    final header = ByteData(_headerLength)
+      ..setUint32(0, _magic)
+      ..setUint32(4, metadata.length);
 
-    final output = BytesBuilder(copy: true);
-    output.add(_magic4Uint8List);
-    output.add(encoded.buffer.asUint8List());
+    final output = BytesBuilder(copy: false);
+    output.add(header.buffer.asUint8List());
+    output.add(metadata);
+    output.add(cache.compress(body));
     return output.takeBytes();
+  }
+
+  /// Describes [bytes] for an error message, without repeating all of them.
+  static String _describe(Uint8List bytes) {
+    const limit = 64;
+    final start = base64.encode(
+      Uint8List.sublistView(
+        bytes,
+        0,
+        bytes.length < limit ? bytes.length : limit,
+      ),
+    );
+    return '${bytes.length} bytes starting with "$start"';
   }
 }

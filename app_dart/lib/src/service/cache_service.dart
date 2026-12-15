@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show gzip;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -123,6 +124,18 @@ abstract class CacheService {
     return created;
   }
 
+  /// Returns [value] in the form in which this cache would rather be given a
+  /// large value to store; [decompress] turns it back.
+  ///
+  /// This is for callers with values that are large and compress well, where
+  /// what it costs to move the value in and out of the cache matters more
+  /// than what it costs to compress it. Whether anything is done at all is up
+  /// to the cache: by default the value is returned as it is.
+  Uint8List compress(Uint8List value) => value;
+
+  /// Returns the value that [compress] was given to produce [compressed].
+  Uint8List decompress(Uint8List compressed) => compressed;
+
   /// Clear the value stored in subcache [subcacheName] for key [key].
   Future<void> purge(String subcacheName, String key);
 
@@ -224,6 +237,22 @@ class RedisCacheService extends CacheService {
       return await action(client);
     }
   }
+
+  // Every byte that goes through Redis is expensive here: values are sent as
+  // base64 text, and the Redis client builds requests and reads replies one
+  // byte at a time. Storing or fetching a few megabytes takes hundreds of
+  // milliseconds, all of it on the one thread that serves every request.
+  // Compressing first costs a fraction of what the smaller value saves.
+
+  @override
+  Uint8List compress(Uint8List value) => _asUint8List(gzip.encode(value));
+
+  @override
+  Uint8List decompress(Uint8List compressed) =>
+      _asUint8List(gzip.decode(compressed));
+
+  static Uint8List _asUint8List(List<int> bytes) =>
+      bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
 
   @override
   Future<Uint8List?> get(String subcacheName, String key) async {

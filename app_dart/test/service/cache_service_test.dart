@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cocoon_server_test/test_logging.dart';
@@ -33,6 +34,37 @@ void main() {
       final value = await cache.get(testSubcacheName, testKey);
 
       expect(value, expectedValue);
+    });
+
+    group('compress', () {
+      // What a cached response looks like: long and repetitive.
+      final value = utf8.encode(
+        '{"Status":"Succeeded","BuilderName":"Linux analyze"},' * 2000,
+      );
+
+      test('in-memory cache leaves values as they are', () {
+        expect(cache.compress(value), same(value));
+        expect(cache.decompress(value), same(value));
+      });
+
+      test('Redis cache makes values smaller, and gets them back', () {
+        // Neither method talks to Redis, so this needs no server.
+        final redis = CacheService.redis();
+
+        final compressed = redis.compress(value);
+        expect(compressed.length, lessThan(value.length ~/ 10));
+        expect(redis.decompress(compressed), value);
+      });
+
+      test('Redis cache gets back any bytes, including none', () {
+        final redis = CacheService.redis();
+        final bytes = Uint8List.fromList([
+          for (var i = 0; i < 1000; i++) (i * 7919) % 256,
+        ]);
+
+        expect(redis.decompress(redis.compress(bytes)), bytes);
+        expect(redis.decompress(redis.compress(Uint8List(0))), isEmpty);
+      });
     });
 
     test('getOrCreate retrieves or creates value', () async {
