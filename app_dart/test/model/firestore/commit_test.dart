@@ -48,4 +48,26 @@ void main() {
       expect(notFound, isNull);
     },
   );
+
+  test('tryFromFirestoreBySha supports transactional reads', () async {
+    final storedCommit = generateFirestoreCommit(1);
+    firestoreService.putDocument(storedCommit);
+
+    final transaction = await firestoreService.beginTransaction();
+    final found = await Commit.tryFromFirestoreBySha(
+      firestoreService,
+      sha: storedCommit.sha,
+      transaction: transaction,
+    );
+    expect(found, isNotNull);
+    expect(found!.sha, storedCommit.sha);
+
+    final notFound = await Commit.tryFromFirestoreBySha(
+      firestoreService,
+      sha: 'nonexistent_sha',
+      transaction: transaction,
+    );
+    expect(notFound, isNull);
+    await firestoreService.rollback(transaction);
+  });
 }
