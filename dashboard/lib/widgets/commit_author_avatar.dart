@@ -18,6 +18,38 @@ class CommitAuthorAvatar extends StatelessWidget {
 
   final Commit? commit;
 
+  /// The size, in pixels, that avatars are requested at.
+  ///
+  /// Avatars are shown at 50 logical pixels at most (in the commit overlay;
+  /// they are smaller in the grid), so this is enough for high density
+  /// displays too.
+  @visibleForTesting
+  static const int avatarPixelSize = 100;
+
+  /// Returns [url] changed to ask for an image of [avatarPixelSize] pixels, if
+  /// it is the URL of a GitHub avatar.
+  ///
+  /// Without a size GitHub serves the image the way the author uploaded it,
+  /// which is commonly a few hundred kilobytes, for something drawn in a
+  /// square a few dozen pixels wide.
+  @visibleForTesting
+  static String sizedAvatarUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.host != 'avatars.githubusercontent.com' ||
+        uri.queryParameters.containsKey('s')) {
+      return url;
+    }
+    return uri
+        .replace(
+          queryParameters: <String, String>{
+            ...uri.queryParameters,
+            's': '$avatarPixelSize',
+          },
+        )
+        .toString();
+  }
+
   @override
   Widget build(BuildContext context) {
     assert(commit!.author.login.isNotEmpty);
@@ -50,7 +82,7 @@ class CommitAuthorAvatar extends StatelessWidget {
     );
 
     return OptionalImage(
-      imageUrl: commit!.author.avatarUrl,
+      imageUrl: sizedAvatarUrl(commit!.author.avatarUrl),
       placeholder: avatar,
     );
   }
