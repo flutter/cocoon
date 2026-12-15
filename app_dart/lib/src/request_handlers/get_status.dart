@@ -32,7 +32,7 @@ final class GetStatus extends PublicApiRequestHandler {
   static const String kBranchParam = 'branch';
   static const String kRepoParam = 'repo';
 
-  static final RegExp _shaPattern = RegExp(r'^[0-9a-fA-F]{1,64}$');
+  static final RegExp _shaPattern = RegExp(r'^[0-9a-f]{1,64}$');
 
   @override
   Future<Response> get(Request request) async {
