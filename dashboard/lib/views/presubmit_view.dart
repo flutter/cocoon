@@ -11,7 +11,6 @@ import 'package:cocoon_common/task_status.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -20,6 +19,7 @@ import '../dashboard_navigation_drawer.dart';
 import '../logic/task_sorting.dart';
 import '../state/presubmit.dart';
 import '../widgets/app_bar.dart';
+import '../widgets/deferred_markdown.dart';
 import '../widgets/filter_dialog.dart';
 import '../widgets/guard_status.dart' as pw;
 import '../widgets/sha_selector.dart';
@@ -667,7 +667,7 @@ class _JobDetailsViewerPaneState extends State<_JobDetailsViewerPane> {
                 width: double.infinity,
                 child: SelectionArea(
                   child: SingleChildScrollView(
-                    child: GptMarkdown(
+                    child: DeferredMarkdown(
                       hasLogAnalysis && _selectedDetailTabIndex == 0
                           ? selectedJob.logAnalysis!
                           : (selectedJob.summary?.trim().isEmpty ?? true
