@@ -3,12 +3,19 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cocoon_common/task_status.dart';
+import 'package:cocoon_common_test/cocoon_common_test.dart';
 import 'package:cocoon_integration_test/testing.dart';
+import 'package:cocoon_server/logging.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/request_handlers/get_status.dart';
+import 'package:cocoon_service/src/request_handling/cache_request_handler.dart';
+import 'package:cocoon_service/src/request_handling/exceptions.dart';
+import 'package:cocoon_service/src/request_handling/http_io.dart';
 import 'package:cocoon_service/src/service/build_status_provider/commit_tasks_status.dart';
+import 'package:cocoon_service/src/service/cache_service.dart';
 import 'package:test/test.dart';
 
 import '../src/request_handling/request_handler_tester.dart';
@@ -275,4 +282,68 @@ void main() {
       ]),
     );
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/198643.
+  test('throws NotFoundException when lastCommitSha does not exist', () async {
+    const missingSha = '9e8f8d0889ec04b54def0bf917321a27006623b0';
+    tester.request = FakeHttpRequest(
+      queryParametersValue: {GetStatus.kLastCommitShaParam: missingSha},
+    );
+
+    await expectLater(
+      tester.get(handler),
+      throwsA(
+        isA<NotFoundException>().having(
+          (e) => e.message,
+          'message',
+          'Not found: No commit "$missingSha" found',
+        ),
+      ),
+    );
+  });
+
+  test(
+    'returns 404 without logging errors when serviced with unknown lastCommitSha',
+    () async {
+      const missingSha = '9e8f8d0889ec04b54def0bf917321a27006623b0';
+      final cachedHandler = CacheRequestHandler(
+        cache: CacheService.inMemory(),
+        config: FakeConfig(),
+        delegate: handler,
+      );
+      final request = FakeHttpRequest(
+        path: '/api/public/get-status',
+        queryParametersValue: {GetStatus.kLastCommitShaParam: missingSha},
+      );
+
+      await cachedHandler.service(request.toRequest());
+
+      expect(request.response.statusCode, HttpStatus.notFound);
+      expect(log, hasNoWarningsOrHigher);
+    },
+  );
+
+  test(
+    'throws BadRequestException for empty or malformed lastCommitSha',
+    () async {
+      for (final invalidSha in [
+        '',
+        '../other/doc',
+        'foo/bar',
+        r'foo\bar',
+        'not-hex!',
+        'a' * 65,
+      ]) {
+        tester.request = FakeHttpRequest(
+          queryParametersValue: {GetStatus.kLastCommitShaParam: invalidSha},
+        );
+
+        await expectLater(
+          tester.get(handler),
+          throwsA(isA<BadRequestException>()),
+          reason: 'Expected "$invalidSha" to be rejected',
+        );
+      }
+    },
+  );
 }
