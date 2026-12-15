@@ -415,7 +415,15 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
       'https://github.com/orgs/flutter/projects/81',
     );
     final buildState = Provider.of<BuildState>(context);
-    buildState.updateCurrentRepoBranch(repo!, branch!);
+    // Changing the repository or branch pushes a new page on top of this one
+    // (so that "back" works), and all of the pages share the one BuildState.
+    // Only the page that is being shown may say what that state should track.
+    // Otherwise, every time the pages rebuild (when the window is resized, for
+    // example) each page in turn points the state at its own repository, and
+    // each time the state discards its data and fetches everything again.
+    if (ModalRoute.isCurrentOf(context) ?? true) {
+      buildState.updateCurrentRepoBranch(repo!, branch!);
+    }
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
