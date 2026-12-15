@@ -10,6 +10,7 @@ import 'package:github/github.dart';
 import 'package:meta/meta.dart';
 
 import '../../cocoon_service.dart';
+import '../request_handling/exceptions.dart';
 import '../request_handling/public_api_request_handler.dart';
 import '../service/build_status_service.dart';
 
@@ -31,6 +32,8 @@ final class GetStatus extends PublicApiRequestHandler {
   static const String kBranchParam = 'branch';
   static const String kRepoParam = 'repo';
 
+  static final RegExp _shaPattern = RegExp(r'^[0-9a-f]{1,64}$');
+
   @override
   Future<Response> get(Request request) async {
     final lastCommitSha = request.uri.queryParameters[kLastCommitShaParam];
@@ -44,10 +47,18 @@ final class GetStatus extends PublicApiRequestHandler {
 
     final DateTime lastCommitCreated;
     if (lastCommitSha != null) {
-      final commit = await Commit.fromFirestoreBySha(
+      if (!_shaPattern.hasMatch(lastCommitSha)) {
+        throw const BadRequestException(
+          'Invalid "$kLastCommitShaParam" parameter.',
+        );
+      }
+      final commit = await Commit.tryFromFirestoreBySha(
         _firestore,
         sha: lastCommitSha,
       );
+      if (commit == null) {
+        throw NotFoundException('No commit "$lastCommitSha" found');
+      }
       lastCommitCreated = DateTime.fromMillisecondsSinceEpoch(
         commit.createTimestamp,
       );
