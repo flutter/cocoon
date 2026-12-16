@@ -35,15 +35,25 @@ class CommitAuthorAvatar extends StatelessWidget {
   @visibleForTesting
   static String sizedAvatarUrl(String url) {
     final uri = Uri.tryParse(url);
-    if (uri == null ||
-        uri.host != 'avatars.githubusercontent.com' ||
-        uri.queryParameters.containsKey('s')) {
+    if (uri == null || uri.host != 'avatars.githubusercontent.com') {
+      return url;
+    }
+    final Map<String, String> parameters;
+    try {
+      parameters = uri.queryParameters;
+    } on FormatException {
+      // [Uri.tryParse] accepts a query with an escape that is not UTF-8
+      // (`%FF`, for example); decoding the parameters is what fails. This
+      // runs while the avatar is being built, so leave such a URL as it is.
+      return url;
+    }
+    if (parameters.containsKey('s')) {
       return url;
     }
     return uri
         .replace(
           queryParameters: <String, String>{
-            ...uri.queryParameters,
+            ...parameters,
             's': '$avatarPixelSize',
           },
         )

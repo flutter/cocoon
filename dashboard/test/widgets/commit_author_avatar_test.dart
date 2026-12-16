@@ -67,7 +67,56 @@ void main() {
         expect(CommitAuthorAvatar.sizedAvatarUrl(url), url, reason: url);
       }
     });
+
+    test('leaves a URL whose query cannot be decoded alone', () {
+      // These parse as URLs, but reading their query parameters throws: the
+      // escapes are not UTF-8.
+      for (final url in [
+        'https://avatars.githubusercontent.com/u/1?v=%FF',
+        'https://avatars.githubusercontent.com/u/1?%C3%28=4',
+      ]) {
+        expect(
+          () => Uri.parse(url).queryParameters,
+          throwsFormatException,
+          reason: url,
+        );
+        expect(CommitAuthorAvatar.sizedAvatarUrl(url), url, reason: url);
+      }
+    });
+
+    test('adds the size to a query with a stray percent sign', () {
+      // Not an escape at all, so it is taken literally.
+      expect(
+        CommitAuthorAvatar.sizedAvatarUrl(
+          'https://avatars.githubusercontent.com/u/1?v=%zz',
+        ),
+        'https://avatars.githubusercontent.com/u/1?v=%25zz&s=100',
+      );
+    });
   });
+
+  testWidgets(
+    'shows the placeholder for an avatar URL that cannot be decoded',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CommitAuthorAvatar(
+            commit: generateCommitForTest(
+              author: 'Mike',
+              avatarUrl: 'https://avatars.githubusercontent.com/u/1?v=%FF',
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('M'), findsOneWidget);
+      expect(
+        tester.widget<OptionalImage>(find.byType(OptionalImage)).imageUrl,
+        'https://avatars.githubusercontent.com/u/1?v=%FF',
+      );
+    },
+  );
 
   testWidgets('requests the avatar at a small size', (
     WidgetTester tester,
