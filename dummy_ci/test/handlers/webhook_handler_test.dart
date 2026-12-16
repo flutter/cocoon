@@ -6,15 +6,15 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server/es384_jwt_verifier.dart';
 import 'package:cocoon_server/jwks_client.dart';
+import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
-
-import '../test_keys.dart';
 
 void main() {
   const serviceBaseUrl = 'https://dummy-ci.example.run.app';
@@ -24,7 +24,7 @@ void main() {
 
   group('WebhookHandler', () {
     late DateTime now;
-    late TestEd25519KeyPair cocoonKey;
+    late TestEcP384KeyPair cocoonKey;
     late DummyCiConfig config;
     late FakeTaskStore taskStore;
     late FakeTaskScheduler taskScheduler;
@@ -32,7 +32,7 @@ void main() {
 
     setUp(() {
       now = DateTime.utc(2026, 12, 3, 12, 0, 0);
-      cocoonKey = TestEd25519KeyPair.rfc8037();
+      cocoonKey = TestEcP384KeyPair.testKey1();
       config = DummyCiConfig(
         serviceBaseUrl: serviceBaseUrl,
         cocoonJwksUrl: cocoonJwksUrl,
@@ -53,7 +53,7 @@ void main() {
           );
         }),
       );
-      final verifier = CocoonJwtVerifier(
+      final verifier = Es384JwtVerifier(
         jwksClient: jwksClient,
         expectedIssuer: config.cocoonIssuer,
         clockSkew: config.jwtClockSkew,
@@ -205,7 +205,7 @@ void main() {
     });
 
     test('returns 503 Service Unavailable on transient JWKS outage', () async {
-      final outageVerifier = CocoonJwtVerifier(
+      final outageVerifier = Es384JwtVerifier(
         jwksClient: JwksClient(
           jwksUri: Uri.parse(cocoonJwksUrl),
           httpClient: MockClient(

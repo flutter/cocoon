@@ -6,14 +6,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
-
-import 'test_keys.dart';
 
 void main() {
   group('createDummyCiHandler', () {
@@ -22,12 +21,12 @@ void main() {
     late FakeCloudKmsService cloudKms;
     late FakeTaskStore taskStore;
     late FakeTaskScheduler taskScheduler;
-    late TestEd25519KeyPair cocoonKey;
+    late TestEcP384KeyPair cocoonKey;
     late Handler handler;
 
     setUp(() {
       now = DateTime.utc(2026, 12, 3, 12, 0, 0);
-      cocoonKey = TestEd25519KeyPair.rfc8037();
+      cocoonKey = TestEcP384KeyPair.testKey1();
       config = DummyCiConfig(
         serviceBaseUrl: 'https://dummy-ci.example.run.app',
         cocoonJwksUrl: 'https://cocoon.example.com/api/v1/jwks',

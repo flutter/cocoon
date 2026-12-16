@@ -59,7 +59,7 @@ Connect the `flutter/cocoon` repository (`main` branch) directly to Cloud Run in
 - **Build type:** Dockerfile
 - **Build context directory:** `/` (repository root, so `Dockerfile.dummy_ci` can copy shared path dependencies under `packages/`)
 - **Dockerfile path:** `Dockerfile.dummy_ci`
-- **Included files filter:** `dummy_ci/**`, `packages/cocoon_common/pubspec.yaml`, `packages/cocoon_common/lib/**`, `packages/cocoon_server/pubspec.yaml`, `packages/cocoon_server/lib/**`, `Dockerfile.dummy_ci`, `Dockerfile.dummy_ci.dockerignore`
+- **Included files filter:** `dummy_ci/**`, `packages/cocoon_common/pubspec.yaml`, `packages/cocoon_common/lib/**`, `packages/cocoon_server/pubspec.yaml`, `packages/cocoon_server/lib/**`, `packages/cocoon_server_test/pubspec.yaml`, `Dockerfile.dummy_ci`, `Dockerfile.dummy_ci.dockerignore`
 
 > Note: When switching an existing Cloud Run trigger from Dart buildpacks (`dummy_ci/`) to `Dockerfile.dummy_ci` at `/`, expect the merge commit's buildpacks build to fail (the previous revision stays live; buildpacks scoped to `dummy_ci/` cannot resolve `../packages/cocoon_server`). Update the trigger configuration after merge, then re-run it once (or use Manual Container Deployment below).
 

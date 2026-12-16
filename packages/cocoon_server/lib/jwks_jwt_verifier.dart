@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:jose_plus/jose.dart';
@@ -11,15 +12,16 @@ import 'jwks_client.dart';
 import 'src/jwks_key_id.dart';
 
 final RegExp _controlCharsPattern = RegExp(r'[\x00-\x1F\x7F]');
+final RegExp _nonBase64UrlPattern = RegExp(r'[^A-Za-z0-9_-]');
 const int _kMaxDiagnosticChars = 80;
 
 /// Shared compact JWS signature and temporal-claim verifier backed by
 /// [JwksClient].
 ///
 /// Used by algorithm-specific JWT verifiers (for example, `EdDSA`, `ES384`,
-/// or `RS256`) so structural parsing, JWK metadata checks, cryptographic
-/// verification, and `iat`/`exp`/`nbf` clock-skew validation share a single
-/// implementation.
+/// or `RS256`) so structural parsing, JWK metadata checks, signature
+/// length/cryptographic verification, and `iat`/`exp`/`nbf` clock-skew
+/// validation share a single implementation.
 final class JwksJwtVerifier<E extends Exception> {
   /// Creates a [JwksJwtVerifier].
   JwksJwtVerifier({
@@ -27,8 +29,10 @@ final class JwksJwtVerifier<E extends Exception> {
     required this.algorithm,
     required this.tokenLabel,
     required this.requireTypHeader,
+    required this.requireKeyAlg,
     required this.validateKey,
     required this.createException,
+    this.expectedSignatureLength,
     this.clockSkew = const Duration(seconds: 60),
   }) : _jwksClient = jwksClient {
     if (clockSkew.isNegative) {
@@ -36,6 +40,13 @@ final class JwksJwtVerifier<E extends Exception> {
         clockSkew,
         'clockSkew',
         'Must be non-negative.',
+      );
+    }
+    if (expectedSignatureLength case final length? when length < 1) {
+      throw RangeError.value(
+        length,
+        'expectedSignatureLength',
+        'Must be positive when specified.',
       );
     }
   }
@@ -53,6 +64,17 @@ final class JwksJwtVerifier<E extends Exception> {
   ///
   /// When `false`, `typ` may be omitted, but if present must still be `'JWT'`.
   final bool requireTypHeader;
+
+  /// Whether the resolved JWK must explicitly specify `"alg"` equal to
+  /// [algorithm].
+  ///
+  /// When `false`, a missing `"alg"` on the JWK is permitted, though a present
+  /// `"alg"` must still equal [algorithm].
+  final bool requireKeyAlg;
+
+  /// Optional exact decoded signature length in bytes (for example, `96` for
+  /// `ES384` IEEE P1363 raw `R || S` signatures).
+  final int? expectedSignatureLength;
 
   /// Key-type-specific validator (for example, checking `kty`/`crv`).
   ///
@@ -77,13 +99,16 @@ final class JwksJwtVerifier<E extends Exception> {
     final trimmed = compactJwt.trim();
     final parts = trimmed.split('.');
     if (parts.length != 3 ||
-        parts.any((String part) => part.isEmpty || part.contains('='))) {
+        parts.any((String part) => part.isEmpty) ||
+        _nonBase64UrlPattern.hasMatch(parts[0]) ||
+        _nonBase64UrlPattern.hasMatch(parts[1])) {
       throw createException(
         '$tokenLabel must be a 3-part unpadded compact JWS serialization.',
       );
     }
 
     final kid = _parseAndValidateHeader(parts[0]);
+    _validateSignatureEncoding(parts[2]);
     final key = await _fetchAndValidateKey(kid);
     final claims = await _verifySignatureAndDecodePayload(trimmed, key);
     _validateTemporalClaims(claims);
@@ -111,6 +136,51 @@ final class JwksJwtVerifier<E extends Exception> {
     return kid;
   }
 
+  void _validateSignatureEncoding(String encodedSignature) {
+    final expectedLen = expectedSignatureLength;
+    final encodedLen = encodedSignature.length;
+    final remainder = encodedLen & 3;
+    if (expectedLen != null) {
+      if (encodedSignature.endsWith('=')) {
+        throw createException(
+          '$tokenLabel must be a 3-part unpadded compact JWS serialization.',
+        );
+      }
+      if (remainder == 1) {
+        throw createException(
+          'Malformed $tokenLabel signature: invalid base64url encoding length.',
+        );
+      }
+      final decodedLen =
+          (encodedLen >> 2) * 3 + (remainder == 0 ? 0 : remainder - 1);
+      if (decodedLen != expectedLen) {
+        throw createException(
+          '$tokenLabel signature length is invalid; expected $expectedLen bytes.',
+        );
+      }
+    }
+    if (_nonBase64UrlPattern.hasMatch(encodedSignature)) {
+      throw createException(
+        '$tokenLabel must be a 3-part unpadded compact JWS serialization.',
+      );
+    }
+    if (remainder == 1) {
+      throw createException(
+        'Malformed $tokenLabel signature: invalid base64url encoding length.',
+      );
+    }
+    if (expectedLen == null || remainder == 0) {
+      return;
+    }
+    try {
+      _decodeUnpaddedBase64Url(encodedSignature);
+    } on FormatException catch (error) {
+      throw createException(
+        'Malformed $tokenLabel signature: ${_safeErrorSummary(error)}',
+      );
+    }
+  }
+
   Future<JsonWebKey> _fetchAndValidateKey(String kid) async {
     final key = await _jwksClient.getKeyById(kid);
     if (key == null) {
@@ -126,6 +196,11 @@ final class JwksJwtVerifier<E extends Exception> {
       );
     }
     final keyAlg = key['alg'];
+    if (requireKeyAlg && keyAlg == null) {
+      throw createException(
+        'Key "$kid" is missing required "alg" value; expected "$algorithm".',
+      );
+    }
     if (keyAlg != null && keyAlg != algorithm) {
       throw createException(
         'Key "$kid" has unsupported "alg" value "$keyAlg"; '
@@ -213,7 +288,7 @@ final class JwksJwtVerifier<E extends Exception> {
 
   Map<String, Object?> _decodeJsonObjectSegment(String segment, String label) {
     try {
-      final bytes = base64Url.decode(base64Url.normalize(segment));
+      final bytes = _decodeUnpaddedBase64Url(segment);
       final decoded = jsonDecode(utf8.decode(bytes));
       if (decoded is! Map<String, Object?>) {
         throw createException('$tokenLabel $label must be a JSON object.');
@@ -227,6 +302,13 @@ final class JwksJwtVerifier<E extends Exception> {
       );
     }
   }
+}
+
+// Callers must reject empty segments and non-base64url characters first;
+// Dart's `base64Url.decode` also accepts `+`, `/`, `=`, and `%3D`.
+Uint8List _decodeUnpaddedBase64Url(String segment) {
+  final padding = (4 - segment.length % 4) % 4;
+  return base64Url.decode('$segment${'=' * padding}');
 }
 
 String _safeErrorSummary(Object error) {

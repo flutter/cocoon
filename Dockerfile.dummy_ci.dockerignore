@@ -27,6 +27,9 @@ packages/cocoon_server/*
 !packages/cocoon_server/pubspec.yaml
 !packages/cocoon_server/lib/
 !packages/cocoon_server/lib/**
+!packages/cocoon_server_test/
+packages/cocoon_server_test/*
+!packages/cocoon_server_test/pubspec.yaml
 !dummy_ci/
 dummy_ci/*
 !dummy_ci/pubspec.yaml

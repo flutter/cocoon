@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-export 'src/auth/cocoon_jwt_verifier.dart';
 export 'src/auth/ed25519_jwt_signer.dart';
 export 'src/auth/oidc_verifier.dart';
 export 'src/config/dummy_ci_config.dart';

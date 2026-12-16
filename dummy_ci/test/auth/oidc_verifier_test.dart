@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:cocoon_server/jwks_client.dart';
+import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -102,6 +103,42 @@ void main() {
       });
     });
 
+    test('accepts omitted JWK alg and rejects wrong JWK alg', () async {
+      GoogleOidcVerifier withJwk(Map<String, Object?> jwk) =>
+          GoogleOidcVerifier(
+            httpClient: MockClient(
+              (_) async => http.Response(
+                jsonEncode(<String, Object>{
+                  'keys': <Object>[jwk],
+                }),
+                200,
+              ),
+            ),
+          );
+      final token = googleKey.signJwt(validClaims());
+      final noAlgJwk = Map<String, Object?>.of(googleKey.publicJwkJson)
+        ..remove('alg');
+      final wrongAlgJwk = Map<String, Object?>.of(googleKey.publicJwkJson)
+        ..['alg'] = 'ES384';
+
+      await withClock(Clock.fixed(now), () async {
+        final claims = await withJwk(noAlgJwk).verify(
+          token,
+          expectedAudience: expectedAudience,
+          expectedEmail: expectedEmail,
+        );
+        expect(claims['email'], expectedEmail);
+        await expectLater(
+          withJwk(wrongAlgJwk).verify(
+            token,
+            expectedAudience: expectedAudience,
+            expectedEmail: expectedEmail,
+          ),
+          throwsOidcError('unsupported "alg"'),
+        );
+      });
+    });
+
     test('rejects wrong-key and tampered RS256 signatures', () async {
       await withClock(Clock.fixed(now), () async {
         final attackerKey = TestRsaKeyPair.generate(kid: googleKey.kid);
@@ -173,9 +210,9 @@ void main() {
           throwsOidcError('Unknown OIDC key ID'),
         );
 
-        // Non-RSA JWK (Ed25519 OKP key published under the expected kid).
-        final edKey = TestEd25519KeyPair.rfc8037();
-        final nonRsaJwk = Map<String, Object?>.of(edKey.publicJwk.toJson())
+        // Non-RSA JWK (EC P-384 key published under the expected kid).
+        final ecKey = TestEcP384KeyPair.testKey1();
+        final nonRsaJwk = Map<String, Object?>.of(ecKey.publicJwk.toJson())
           ..['kid'] = googleKey.kid;
         final nonRsaVerifier = GoogleOidcVerifier(
           jwksClient: JwksClient(
@@ -224,11 +261,11 @@ void main() {
       await withClock(Clock.fixed(now), () async {
         final nowSec = now.millisecondsSinceEpoch ~/ 1000;
 
-        // Wrong algorithm (EdDSA instead of RS256).
-        final edKey = TestEd25519KeyPair.rfc8037();
+        // Wrong algorithm (ES384 instead of RS256).
+        final ecKey = TestEcP384KeyPair.testKey1();
         await expectLater(
           verifier.verify(
-            edKey.signJwt(validClaims(), kidOverride: googleKey.kid),
+            ecKey.signJwt(validClaims(), kidOverride: googleKey.kid),
             expectedAudience: expectedAudience,
             expectedEmail: expectedEmail,
           ),
