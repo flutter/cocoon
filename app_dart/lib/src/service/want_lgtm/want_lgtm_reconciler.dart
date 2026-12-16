@@ -192,20 +192,23 @@ interface class WantLgtmReconciler {
   /// - Closed pull requests: skips reconciliation.
   /// - Invalid directives ([InvalidWantLgtmDirective]): writes a failed check
   ///   run immediately.
-  /// - Missing directives ([NoWantLgtmDirective]): returns early without
-  ///   GraphQL when WANT_LGTM is not required and [existingState] is already
-  ///   `completed`/`neutral` (regardless of `head.sha`), waives an existing check
-  ///   run to neutral, posts a stateless neutral check run when WANT_LGTM is
-  ///   required for the repository on an eligible trigger, or skips
-  ///   reconciliation.
+  /// - Missing directives ([NoWantLgtmDirective]):
+  ///   - When [existingState] is present, returns early without GraphQL only if
+  ///     [existingState] is already `completed`/`neutral` and either WANT_LGTM is
+  ///     not required or `head.sha` matches [existingState.headSha]. Any
+  ///     non-neutral existing state falls back to GraphQL so stale webhook
+  ///     bodies cannot waive a live gate.
+  ///   - When [existingState] is absent, posts a stateless neutral check run on
+  ///     required repos for eligible triggers (when `head.sha` is non-empty), or
+  ///     skips reconciliation.
   ///
   /// Returns `null` when the pull request is open with a
-  /// [ValidWantLgtmDirective], when [existingState] is present (and not already
-  /// short-circuited above) and [pullRequest]'s `head.sha` is empty or differs
-  /// from [existingState.headSha] (avoiding stale-webhook rewinds), or when
-  /// [pullRequest] omits `head.sha` on a [NoWantLgtmDirective] while WANT_LGTM
-  /// is required for [slug] on an eligible [triggerReason], so
-  /// [reconcilePullRequest] falls back to [_reconcileSnapshot].
+  /// [ValidWantLgtmDirective], when [existingState] is present and not already
+  /// short-circuited above (including cross-SHA updates on required repos and
+  /// any non-neutral gate), or when [pullRequest] omits `head.sha` on a
+  /// [NoWantLgtmDirective] while WANT_LGTM is required for [slug] on an
+  /// eligible [triggerReason], so [reconcilePullRequest] falls back to
+  /// [_reconcileSnapshot].
   ///
   /// GitHub API and Firestore write errors propagate to the caller. If
   /// [pullRequest] omits `head.sha` on an invalid directive, [_checkWriter]
@@ -252,26 +255,28 @@ interface class WantLgtmReconciler {
     }
 
     if (directive is NoWantLgtmDirective) {
-      if (!isRequired &&
-          existingState != null &&
-          _isCompletedNeutral(existingState)) {
-        return WantLgtmReconcileSuccess(
-          verdict: _kWaivedDirectiveRemovedVerdict,
-          state: existingState,
-        );
-      }
       final headSha = pullRequest.head?.sha ?? '';
-      if ((existingState != null &&
-              (headSha.isEmpty || headSha != existingState.headSha)) ||
-          (headSha.isEmpty &&
-              isRequired &&
-              _kNeutralTriggerReasons.contains(triggerReason))) {
+      if (existingState != null) {
+        // Webhook bodies can be stale (Pub/Sub retries or reordering); only an
+        // authoritative GraphQL snapshot may lift a non-neutral gate.
+        final isAlreadyNeutral =
+            _isCompletedNeutral(existingState) &&
+            (!isRequired || headSha == existingState.headSha);
+        return isAlreadyNeutral
+            ? WantLgtmReconcileSuccess(
+                verdict: _kWaivedDirectiveRemovedVerdict,
+                state: existingState,
+              )
+            : null;
+      }
+      if (headSha.isEmpty &&
+          isRequired &&
+          _kNeutralTriggerReasons.contains(triggerReason)) {
         return null;
       }
-      return _handleDirectiveRemoved(
+      return _postStatelessNeutralIfRequired(
         slug,
         prNumber,
-        existingState: existingState,
         currentHeadSha: headSha,
         triggerReason: triggerReason,
         isRequired: isRequired,

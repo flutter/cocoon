@@ -163,7 +163,6 @@ final class WantLgtmCheckWriter {
     required String headSha,
     required int checkRunId,
     required String title,
-    bool clearDirective = true,
   }) async {
     state
       ..headSha = headSha
@@ -171,10 +170,8 @@ final class WantLgtmCheckWriter {
       ..checkRunStatus = 'completed'
       ..checkRunConclusion = 'neutral'
       ..checkRunTitle = title
+      ..directive = null
       ..updatedAt = DateTime.now().toUtc();
-    if (clearDirective) {
-      state.directive = null;
-    }
     await state.save(_firestoreService);
     return state;
   }
@@ -317,7 +314,6 @@ final class WantLgtmCheckWriter {
       headSha: headSha,
       checkRunId: checkRunId,
       title: title,
-      clearDirective: false,
     );
   }
 

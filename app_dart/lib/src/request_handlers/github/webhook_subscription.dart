@@ -445,7 +445,7 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     await _reconcileWantLgtmForPr(
       slug: repository.slug(),
       prNumber: prNumber,
-      triggerReason: 'check_run_rerequested',
+      triggerReason: WantLgtmReconciler.kCheckRunRerequestedTriggerReason,
     );
     return Response.emptyOk;
   }

@@ -727,6 +727,7 @@ void main() {
         expect(state.checkRunStatus, 'completed');
         expect(state.checkRunConclusion, 'neutral');
         expect(state.checkRunTitle, 'WANT_LGTM: waived (feature rolled back)');
+        expect(state.directive, isNull);
 
         final saved = await WantLgtmState.fromFirestoreOrNull(
           firestoreService: firestoreService,
@@ -736,6 +737,7 @@ void main() {
         expect(saved, isNotNull);
         expect(saved!.checkRunId, 555666);
         expect(saved.headSha, 'new_sha_222');
+        expect(saved.directive, isNull);
       },
     );
 
