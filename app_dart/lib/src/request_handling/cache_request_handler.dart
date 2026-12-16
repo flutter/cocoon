@@ -60,16 +60,25 @@ final class CacheRequestHandler extends RequestHandler {
       await _cache.purge(responseSubcacheName, responseKey);
     }
 
+    // On a miss, what is made for this request is what is sent. It is not
+    // read back out of the entry that was just made of it: that would decode
+    // the metadata and decompress the body only to arrive at this again.
+    _CachedHttpResponse? created;
     final cachedBytes = await _cache.getOrCreateLocked(
       responseSubcacheName,
       responseKey,
       lockKey: 'cache_request:$responseKey',
       ttl: _ttl,
-      createFn: () async =>
-          (await _createCachedResponse(request, _delegate)).toBytes(_cache),
+      createFn: () async {
+        final response = await _createCachedResponse(request, _delegate);
+        final bytes = response.toBytes(_cache);
+        created = response;
+        return bytes;
+      },
     );
 
-    final cachedResponse = _CachedHttpResponse.fromBytes(cachedBytes!, _cache);
+    final cachedResponse =
+        created ?? _CachedHttpResponse.fromBytes(cachedBytes!);
 
     return Response.stream(
       Stream.value(cachedResponse.body),
@@ -108,12 +117,18 @@ final class CacheRequestHandler extends RequestHandler {
 /// because the responses worth caching are large (a page of the build
 /// dashboard's statuses is over 4 MB of JSON) and what reading an entry costs
 /// is proportional to its size in the cache.
+///
+/// Whether the body is compressed is up to the cache, and not the same
+/// everywhere: the request handlers also run in the browser, as the
+/// dashboard's fake backend, where there is no gzip. What
+/// [CacheService.compress] returns says how it was made, so an entry can be
+/// read whichever cache it was written through.
 @immutable
 final class _CachedHttpResponse {
   static const _magic = 0xFA_CE_FE_EE;
   static const _headerLength = 8;
 
-  factory _CachedHttpResponse.fromBytes(Uint8List bytes, CacheService cache) {
+  factory _CachedHttpResponse.fromBytes(Uint8List bytes) {
     final data = ByteData.sublistView(bytes);
     if (bytes.length < _headerLength || data.getUint32(0) != _magic) {
       throw StateError('Unexpected cached HTTP response: ${_describe(bytes)}');
@@ -140,7 +155,7 @@ final class _CachedHttpResponse {
           };
     return _CachedHttpResponse._(
       metadata['statusCode'] as int,
-      cache.decompress(Uint8List.sublistView(bytes, bodyStart)),
+      CacheService.decompress(Uint8List.sublistView(bytes, bodyStart)),
       contentType != null ? MediaType.parse(contentType) : null,
       headers,
     );

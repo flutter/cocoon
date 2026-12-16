@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
-import 'dart:io' show gzip;
 import 'dart:typed_data';
 
 import 'package:cocoon_integration_test/testing.dart';
@@ -90,6 +89,8 @@ void main() {
     // Verify cached response preserves headers on cache hit.
     final cachedResponse = await tester.get(cacheRequestHandler);
     expect(fallbackHandler.callCount, 1);
+    expect(cachedResponse.statusCode, 400);
+    expect('${cachedResponse.contentType}', '$kContentTypeJson');
     expect(cachedResponse.headers, const <String, String>{
       HttpHeaders.cacheControlHeader: 'public, max-age=60',
     });
@@ -186,7 +187,7 @@ void main() {
   });
 
   test('stores the body the way the cache wants large values', () async {
-    final compressingCache = _CompressingCache();
+    final compressingCache = _SwitchableCache()..compresses = true;
     // Like the responses this is for: long and repetitive.
     final body = '{"Status":"Succeeded","BuilderName":"Linux analyze"},' * 2000;
     final fallbackHandler = FakeRequestHandler(
@@ -221,6 +222,77 @@ void main() {
     expect(hit.headers, const {HttpHeaders.cacheControlHeader: 'no-store'});
   });
 
+  test('reads an entry whether or not it was compressed', () async {
+    // The instances of the server share the cache. While a new version is
+    // being rolled out, they need not agree on what to compress.
+    final sharedCache = _SwitchableCache();
+    final body = '{"Status":"Succeeded","BuilderName":"Linux analyze"},' * 200;
+    final cacheRequestHandler = CacheRequestHandler(
+      delegate: FakeRequestHandler(
+        body: Response.string(body, contentType: kContentTypeJson),
+        config: FakeConfig(),
+      ),
+      cache: sharedCache,
+      config: config,
+    );
+    Future<Uint8List?> stored() => sharedCache.get(
+      CacheRequestHandler.responseSubcacheName,
+      '$testHttpPath:',
+    );
+
+    final sizes = <bool, int>{};
+    for (final writerCompresses in [false, true]) {
+      await sharedCache.purge(
+        CacheRequestHandler.responseSubcacheName,
+        '$testHttpPath:',
+      );
+      sharedCache.compresses = writerCompresses;
+      await tester.get(cacheRequestHandler);
+      final entry = await stored();
+      sizes[writerCompresses] = entry!.length;
+
+      sharedCache.compresses = !writerCompresses;
+      final hit = await tester.get(cacheRequestHandler);
+
+      final reason = 'written with compresses=$writerCompresses';
+      expect(await stored(), entry, reason: reason);
+      expect(hit.statusCode, HttpStatus.ok, reason: reason);
+      expect('${hit.contentType}', '$kContentTypeJson', reason: reason);
+      expect(utf8.decode(await bodyOf(hit)), body, reason: reason);
+    }
+    expect(sizes[true], lessThan(sizes[false]! ~/ 10));
+  });
+
+  test('does not read back the entry it has just made', () async {
+    // This cache gives entries a body that nothing can read. On a miss that
+    // does not matter; a hit is what has to read it.
+    final unreadable = _UnreadableCache();
+    final fallbackHandler = FakeRequestHandler(
+      body: Response.string(
+        'hello!',
+        statusCode: 400,
+        contentType: kContentTypeJson,
+        headers: const {HttpHeaders.cacheControlHeader: 'no-store'},
+      ),
+      config: FakeConfig(),
+    );
+    final cacheRequestHandler = CacheRequestHandler(
+      delegate: fallbackHandler,
+      cache: unreadable,
+      config: config,
+    );
+
+    final miss = await tester.get(cacheRequestHandler);
+    expect(utf8.decode(await bodyOf(miss)), 'hello!');
+    expect(miss.statusCode, 400);
+    expect('${miss.contentType}', '$kContentTypeJson');
+    expect(miss.headers, const {HttpHeaders.cacheControlHeader: 'no-store'});
+    expect(unreadable.compressed, 1);
+
+    await expectLater(tester.get(cacheRequestHandler), throwsFormatException);
+    expect(fallbackHandler.callCount, 1);
+  });
+
   test('fails retrieving an entry that is cut short', () async {
     final fallbackHandler = FakeRequestHandler(
       body: Response.string('Hello, World!'),
@@ -249,12 +321,27 @@ void main() {
   });
 }
 
-/// A cache that, like the one backed by Redis, compresses large values.
-final class _CompressingCache extends InMemoryCacheService {
-  @override
-  Uint8List compress(Uint8List value) => Uint8List.fromList(gzip.encode(value));
+/// A cache that compresses large values the way the one backed by Redis does,
+/// when it is told to.
+final class _SwitchableCache extends InMemoryCacheService {
+  bool compresses = false;
+
+  // Neither of these talks to Redis.
+  final CacheService _redis = CacheService.redis();
 
   @override
-  Uint8List decompress(Uint8List compressed) =>
-      Uint8List.fromList(gzip.decode(compressed));
+  Uint8List compress(Uint8List value) =>
+      compresses ? _redis.compress(value) : super.compress(value);
+}
+
+/// A cache that compresses large values in a way that nothing can undo.
+final class _UnreadableCache extends InMemoryCacheService {
+  /// How many values it has been given to compress.
+  int compressed = 0;
+
+  @override
+  Uint8List compress(Uint8List value) {
+    compressed++;
+    return Uint8List.fromList([250, ...value]);
+  }
 }

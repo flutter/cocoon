@@ -41,29 +41,62 @@ void main() {
       final value = utf8.encode(
         '{"Status":"Succeeded","BuilderName":"Linux analyze"},' * 2000,
       );
+      final anyBytes = Uint8List.fromList([
+        for (var i = 0; i < 1000; i++) (i * 7919) % 256,
+      ]);
 
-      test('in-memory cache leaves values as they are', () {
-        expect(cache.compress(value), same(value));
-        expect(cache.decompress(value), same(value));
+      // Neither method talks to Redis, so this needs no server.
+      final redis = CacheService.redis();
+
+      test('in-memory cache keeps values as they are', () {
+        final kept = cache.compress(value);
+
+        expect(kept, hasLength(value.length + 1));
+        expect(kept.sublist(1), value);
+        expect(CacheService.decompress(kept), value);
       });
 
-      test('Redis cache makes values smaller, and gets them back', () {
-        // Neither method talks to Redis, so this needs no server.
-        final redis = CacheService.redis();
-
+      test('Redis cache makes values smaller', () {
         final compressed = redis.compress(value);
+
         expect(compressed.length, lessThan(value.length ~/ 10));
-        expect(redis.decompress(compressed), value);
+        expect(CacheService.decompress(compressed), value);
       });
 
-      test('Redis cache gets back any bytes, including none', () {
-        final redis = CacheService.redis();
-        final bytes = Uint8List.fromList([
-          for (var i = 0; i < 1000; i++) (i * 7919) % 256,
-        ]);
+      test('gets back any bytes, including none, from either cache', () {
+        for (final service in [cache, redis]) {
+          for (final bytes in [anyBytes, Uint8List(0)]) {
+            expect(
+              CacheService.decompress(service.compress(bytes)),
+              bytes,
+              reason: '${service.runtimeType}, ${bytes.length} bytes',
+            );
+          }
+        }
+      });
 
-        expect(redis.decompress(redis.compress(bytes)), bytes);
-        expect(redis.decompress(redis.compress(Uint8List(0))), isEmpty);
+      test('what was compressed says how', () {
+        // That is what lets one cache read what another one wrote.
+        expect(
+          cache.compress(anyBytes).first,
+          isNot(redis.compress(anyBytes).first),
+        );
+      });
+
+      test('refuses what compress did not make', () {
+        for (final notCompressed in [
+          Uint8List(0),
+          // Says it was compressed in a way that does not exist.
+          Uint8List.fromList([250, ...anyBytes]),
+          // Says it is what the Redis cache makes, and is not.
+          Uint8List.fromList([redis.compress(anyBytes).first, ...anyBytes]),
+        ]) {
+          expect(
+            () => CacheService.decompress(notCompressed),
+            throwsFormatException,
+            reason: '${notCompressed.take(4)}',
+          );
+        }
       });
     });
 
