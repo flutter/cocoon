@@ -513,6 +513,26 @@ void main() {
       expect(redis.connections, 1);
     });
 
+    test('tries again to connect after connecting threw', () async {
+      // A port that a socket refuses to even try. Connecting fails there
+      // and then, instead of some time later as it does when nothing is
+      // listening.
+      const noPort = 70000;
+      expect(() => Socket.connect(redis.host, noPort), throwsArgumentError);
+      CacheService.memorystoreUri = Uri.parse('redis://${redis.host}:$noPort');
+
+      expect(await cache.get('test', 'key'), isNull);
+      expect(await cache.set('test', 'key', bytes('value')), isNull);
+      expect(redis.connections, 0);
+
+      CacheService.memorystoreUri = Uri.parse(
+        'redis://${redis.host}:${redis.port}',
+      );
+      expect(await cache.set('test', 'key', bytes('value')), bytes('value'));
+      expect(await cache.get('test', 'key'), bytes('value'));
+      expect(redis.connections, 1);
+    });
+
     test('keeps the connection it made when a command fails late on the '
         'one before', () async {
       // Two commands that Redis refuses, sent together. It is slow to
