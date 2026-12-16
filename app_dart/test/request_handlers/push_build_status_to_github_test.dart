@@ -45,10 +45,14 @@ void main() {
 
   const success = GithubBuildStatus.statusSuccess;
   const failure = GithubBuildStatus.statusFailure;
+  const neutral = GithubBuildStatus.statusNeutral;
   const unknown = GithubBuildStatus.statusUnknown;
 
   /// Every status sent to GitHub, as `<head sha>: <state>`, in order.
   late List<String> posts;
+
+  /// The description of every status sent to GitHub, in the order of [posts].
+  late List<String?> descriptions;
 
   /// How GitHub answers a status of `state` posted to the commit `sha`.
   late Future<RepositoryStatus> Function(String sha, String state) answerPost;
@@ -58,11 +62,12 @@ void main() {
     return RepositoryStatus(state: state);
   }
 
-  PullRequest pullRequest(int number) {
+  PullRequest pullRequest(int number, {bool emergency = false}) {
     return generatePullRequest(
       id: number,
       number: number,
       headSha: 'sha$number',
+      labels: [if (emergency) IssueLabel(name: kEmergencyLabel)],
     );
   }
 
@@ -71,6 +76,65 @@ void main() {
     when(
       pullRequestsService.list(any, base: anyNamed('base')),
     ).thenAnswer((_) => Stream.fromIterable(pullRequests));
+  }
+
+  /// Makes [pullRequests] the open pull requests on a fake of the GitHub API,
+  /// which is talked to with a real GitHub client instead of a mocked one.
+  ///
+  /// That has the client deal with the responses: it does not throw for an
+  /// error response to a status. Like GitHub, the fake only takes a status in
+  /// a state that it knows. It also rejects the statuses for the commits in
+  /// [rejected].
+  void openOnFakeGitHub(
+    List<PullRequest> pullRequests, {
+    Set<String> rejected = const {},
+  }) {
+    const headers = {'content-type': 'application/json'};
+    const states = {'error', 'failure', 'pending', 'success'};
+    config.githubClient = GitHub(
+      client: MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'GET' && path.endsWith('/pulls')) {
+          final prs = [
+            for (final pr in pullRequests)
+              {
+                'number': pr.number,
+                'head': {'sha': pr.head!.sha},
+                'base': {'ref': pr.base!.ref},
+                'labels': [
+                  for (final label in pr.labels ?? const <IssueLabel>[])
+                    {'name': label.name},
+                ],
+              },
+          ];
+          return http.Response(jsonEncode(prs), 200, headers: headers);
+        }
+        if (request.method == 'POST' && path.contains('/statuses/')) {
+          final sha = path.split('/').last;
+          final status = jsonDecode(request.body) as Map<String, Object?>;
+          posts.add('$sha: ${status['state']}');
+          descriptions.add(status['description'] as String?);
+          if (!states.contains(status['state'])) {
+            return http.Response(
+              jsonEncode({'message': 'Validation Failed'}),
+              422,
+              headers: headers,
+            );
+          }
+          if (rejected.contains(sha)) {
+            return http.Response(
+              jsonEncode({
+                'message': 'You have exceeded a secondary rate limit.',
+              }),
+              403,
+              headers: headers,
+            );
+          }
+          return http.Response(jsonEncode(status), 201, headers: headers);
+        }
+        return http.Response('', 404);
+      }),
+    );
   }
 
   /// Stores [status] as the last status posted to each of [pullRequests].
@@ -141,6 +205,7 @@ void main() {
     when(github.issues).thenReturn(issuesService);
     when(github.repositories).thenReturn(repositoriesService);
     posts = [];
+    descriptions = [];
     answerPost = accept;
     when(repositoriesService.createStatus(any, any, any)).thenAnswer((
       invocation,
@@ -148,6 +213,7 @@ void main() {
       final sha = invocation.positionalArguments[1] as String;
       final status = invocation.positionalArguments[2] as CreateStatus;
       posts.add('$sha: ${status.state}');
+      descriptions.add(status.description);
       return answerPost(sha, status.state!);
     });
   });
@@ -312,6 +378,37 @@ void main() {
             .hasStatus(GithubBuildStatus.statusNeutral),
       ]),
     );
+
+    // GitHub has no neutral state for a status. It gets a success, which says
+    // that the pull request may be merged although the tree is broken.
+    expect(posts, ['sha1: success']);
+    expect(descriptions, [config.flutterTreeStatusEmergency]);
+  });
+
+  test('posts a failure again when the emergency label is removed', () async {
+    final pr = pullRequest(1);
+    open([pr]);
+    record([pr], neutral);
+
+    treeIsRed();
+    await tester.get(handler);
+
+    expect(posts, ['sha1: failure']);
+    expect(descriptions, [config.flutterTreeStatusRed]);
+    expect(recorded(), {1: failure});
+  });
+
+  test('drops the emergency description when the tree turns green', () async {
+    final pr = pullRequest(1, emergency: true);
+    open([pr]);
+    record([pr], neutral);
+
+    treeIsGreen();
+    await tester.get(handler);
+
+    expect(posts, ['sha1: success']);
+    expect(descriptions, [null]);
+    expect(recorded(), {1: success});
   });
 
   test('records a pull request it has not posted to before', () async {
@@ -513,44 +610,29 @@ void main() {
       expect(recorded(), {3: failure, 2: failure, 1: failure});
     });
 
+    test('when a pull request has the emergency label', () async {
+      final prs = [pullRequest(1, emergency: true)];
+      openOnFakeGitHub(prs);
+      record(prs, failure);
+
+      treeIsRed();
+      await tester.get(handler);
+
+      // GitHub takes the status, so it is on record ...
+      expect(posts, ['sha1: success']);
+      expect(recorded(), {1: neutral});
+
+      // ... and it is not posted again on the next run.
+      posts.clear();
+      await tester.get(handler);
+      expect(posts, isEmpty);
+    });
+
     test('when GitHub rejects a status', () async {
-      // This uses a real GitHub client, to have it deal with the response. It
-      // does not throw for an error response to a status.
-      const headers = {'content-type': 'application/json'};
+      final prs = [pullRequest(2), pullRequest(1)];
       final rejected = {'sha2'};
-      config.githubClient = GitHub(
-        client: MockClient((request) async {
-          final path = request.url.path;
-          if (request.method == 'GET' && path.endsWith('/pulls')) {
-            final prs = [
-              for (final number in [2, 1])
-                {
-                  'number': number,
-                  'head': {'sha': 'sha$number'},
-                  'base': {'ref': 'master'},
-                },
-            ];
-            return http.Response(jsonEncode(prs), 200, headers: headers);
-          }
-          if (request.method == 'POST' && path.contains('/statuses/')) {
-            final sha = path.split('/').last;
-            final status = jsonDecode(request.body) as Map<String, Object?>;
-            posts.add('$sha: ${status['state']}');
-            if (rejected.contains(sha)) {
-              return http.Response(
-                jsonEncode({
-                  'message': 'You have exceeded a secondary rate limit.',
-                }),
-                403,
-                headers: headers,
-              );
-            }
-            return http.Response(jsonEncode(status), 201, headers: headers);
-          }
-          return http.Response('', 404);
-        }),
-      );
-      record([pullRequest(2), pullRequest(1)], success);
+      openOnFakeGitHub(prs, rejected: rejected);
+      record(prs, success);
 
       treeIsRed();
       await tester.get(handler);

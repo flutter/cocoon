@@ -215,8 +215,14 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
       'Updating status of ${slug.fullName}#${pr.number} from '
       '$oldStatus to $status',
     );
+    // GitHub has no neutral state for a status: it only takes error, failure,
+    // pending and success. A neutral status is posted as a success, with a
+    // description that says the tree is broken.
+    final githubState = status == GithubBuildStatus.statusNeutral
+        ? GithubBuildStatus.statusSuccess
+        : status;
     final request = CreateStatus(
-      status,
+      githubState,
       targetUrl:
           'https://flutter-dashboard.appspot.com/#/build?repo=${slug.name}',
       context: 'tree-status',
@@ -244,10 +250,11 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
     // createStatus does not check the response code. If GitHub rejects the
     // status, say because of a rate limit, it returns what it could read from
     // the error response, which is a status without a state.
-    if (posted.state != status) {
+    if (posted.state != githubState) {
       log.error(
         'Failed to post status update to ${slug.fullName}#${pr.number}: '
-        'GitHub answered with the state ${posted.state} instead of $status',
+        'GitHub answered with the state ${posted.state} instead of '
+        '$githubState',
       );
       return false;
     }

@@ -101,6 +101,12 @@ final class GithubBuildStatus extends AppDocument<GithubBuildStatus> {
 
   static const String statusFailure = 'failure';
 
+  /// The [status] of a pull request with the `emergency` label while the tree
+  /// is red.
+  ///
+  /// GitHub has no such state for a status, so it is posted as a
+  /// [statusSuccess]. It is kept apart on record so that the pull request is
+  /// posted to again when the tree turns green or the label is removed.
   static const String statusNeutral = 'neutral';
 
   /// The [status] of a pull request while a new status is being posted to it.
