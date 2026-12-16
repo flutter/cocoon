@@ -25,6 +25,7 @@ import '../model/github/checks.dart' as cocoon_checks;
 import '../model/github/checks.dart' show MergeGroup;
 import '../model/github/workflow_job.dart';
 import '../model/proto/internal/scheduler.pb.dart' as pb;
+import '../request_handling/exceptions.dart';
 import '../request_handling/http_utils.dart';
 import 'big_query.dart';
 import 'cache_service.dart';
@@ -40,6 +41,7 @@ import 'luci_build_service/engine_artifacts.dart';
 import 'luci_build_service/pending_task.dart';
 import 'scheduler/ci_yaml_fetcher.dart';
 import 'scheduler/files_changed_optimization.dart';
+import 'scheduler/policy.dart';
 import 'scheduler/process_check_run_result.dart';
 
 /// Scheduler service to validate all commits to supported Flutter repositories.
@@ -60,7 +62,8 @@ class Scheduler {
     required ContentAwareHashService contentAwareHash,
     required FirestoreService firestore,
     required BigQueryService bigQuery,
-  }) : _luciBuildService = luciBuildService,
+  }) : _cache = cache,
+       _luciBuildService = luciBuildService,
        _githubChecksService = githubChecksService,
        _config = config,
        _getFilesChanged = getFilesChanged,
@@ -74,6 +77,7 @@ class Scheduler {
          config: config,
        );
 
+  final CacheService _cache;
   final GetFilesChanged _getFilesChanged;
   final Config _config;
   final GithubChecksService _githubChecksService;
@@ -87,6 +91,14 @@ class Scheduler {
   /// Name of the subcache to store scheduler related values in redis.
   static const String subcacheName = 'scheduler';
 
+  /// Maximum number of concurrent Firestore queries when evaluating postsubmit
+  /// scheduling policies for a commit's targets.
+  static const int _maxConcurrentTaskQueries = 20;
+
+  /// TTL for the per-commit distributed lock preventing concurrent creation of
+  /// the same commit and its tasks.
+  static const Duration _addCommitLockTtl = Duration(minutes: 5);
+
   /// Ensure [commits] exist in Cocoon.
   ///
   /// If the commit already exists, it is ignored.
@@ -96,7 +108,12 @@ class Scheduler {
     final newCommits = await _getMissingCommits(commits);
     log.debug('Found ${newCommits.length} new commits on GitHub');
     for (final commit in newCommits) {
-      await _addCommit(commit);
+      if (!await _tryAddCommit(commit)) {
+        log.info(
+          'Commit ${commit.sha} is currently being added by another instance; '
+          'skipping.',
+        );
+      }
     }
   }
 
@@ -122,15 +139,41 @@ class Scheduler {
 
     log.debug('Scheduling $sha via GitHub webhook');
     final mergedCommit = fs.Commit.fromGithubPullRequest(pr);
-    await _addCommit(mergedCommit);
+    if (!await _tryAddCommit(mergedCommit)) {
+      throw ServiceUnavailable(
+        'Commit $sha is currently being added by another instance',
+      );
+    }
   }
 
-  /// Processes postsubmit tasks.
-  Future<void> _addCommit(fs.Commit commit) async {
+  /// Processes postsubmit tasks under a per-commit distributed lock.
+  ///
+  /// Returns `false` if the lock could not be acquired because another instance
+  /// is currently adding [commit]; otherwise returns `true`.
+  Future<bool> _tryAddCommit(fs.Commit commit) async {
     if (!_config.supportedRepos.contains(commit.slug)) {
       log.debug('Skipping ${commit.sha} as repo is not supported');
+      return true;
+    }
+
+    return _cache.tryLock(
+      'add_commit_${commit.sha}',
+      () => _addCommitLocked(commit),
+      _addCommitLockTtl,
+      3,
+    );
+  }
+
+  Future<void> _addCommitLocked(fs.Commit commit) async {
+    // Re-check inside the lock in case another instance added this commit while
+    // we were waiting to acquire the lock.
+    if (await _commitExistsInFirestore(sha: commit.sha)) {
+      log.debug(
+        '${commit.sha} already exists in Firestore. Scheduling skipped.',
+      );
       return;
     }
+
     final contentHash = await _contentAwareHash.getHashByCommitSha(commit.sha);
 
     final _TaskCommitScheduling scheduling;
@@ -157,43 +200,21 @@ class Scheduler {
     final tasks = [
       ...targets.map((t) => fs.Task.initialFromTarget(t, commit: commit)),
     ];
-    final toBeScheduled = <PendingTask>[];
-    for (var target in targets) {
-      final task = tasks.singleWhere((task) => task.taskName == target.name);
-      // For flutter/flutter builds (non-master branch), we mark all builds that
-      // do not build the engine as "skipped" for later manual scheduling. Most
-      // branches won't have any release builds at this stage, but experimental
-      // branches *will*, which is why "!target.isReleaseBuild" is used.
-      //
-      // See https://github.com/flutter/flutter/issues/169088.
-      if (scheduling.skipPostsubmitTasks && !target.isReleaseBuild) {
-        task.setStatus(TaskStatus.skipped);
-        continue;
-      }
-      final priority = await target.schedulerPolicy.triggerPriority(
-        taskName: task.taskName,
-        commitSha: commit.sha,
-        recentTasks: await _firestore.queryRecentTasks(name: task.taskName),
-      );
-      if (priority != null) {
-        // Mark task as in progress to ensure it isn't scheduled over
-        task.setStatus(TaskStatus.inProgress);
-        toBeScheduled.add(
-          PendingTask(
-            target: target,
-            taskName: task.taskName,
-            priority: priority,
-            currentAttempt: 1,
-          ),
-        );
-      }
-    }
+    final toBeScheduled = await _evaluateSchedulingPolicies(
+      commit: commit,
+      targets: targets,
+      tasks: tasks,
+      scheduling: scheduling,
+    );
 
     log.info(
       'Initial targets created for $commit: '
       '${targets.map((t) => '"${t.name}"').join(', ')}',
     );
-    await _addCommitFirestore(commit, tasks);
+    final wasAdded = await _addCommitFirestore(commit, tasks);
+    if (!wasAdded) {
+      return;
+    }
 
     log.info(
       'Immediately scheduled tasks for $commit: '
@@ -207,13 +228,159 @@ class Scheduler {
     await _uploadToBigQuery(commit);
   }
 
-  Future<void> _addCommitFirestore(
+  /// Evaluates postsubmit scheduling policies for [targets], updating [tasks]
+  /// in place and returning the subset of tasks to schedule immediately.
+  Future<List<PendingTask>> _evaluateSchedulingPolicies({
+    required fs.Commit commit,
+    required List<Target> targets,
+    required List<fs.Task> tasks,
+    required _TaskCommitScheduling scheduling,
+  }) async {
+    final tasksByName = <String, fs.Task>{};
+    for (final task in tasks) {
+      if (tasksByName.containsKey(task.taskName)) {
+        throw StateError('Duplicate task name: ${task.taskName}');
+      }
+      tasksByName[task.taskName] = task;
+    }
+
+    final targetsToEvaluate = <({Target target, fs.Task task})>[];
+    for (final target in targets) {
+      final task = tasksByName[target.name]!;
+      // For flutter/flutter builds (non-master branch), we mark all builds that
+      // do not build the engine as "skipped" for later manual scheduling. Most
+      // branches won't have any release builds at this stage, but experimental
+      // branches *will*, which is why "!target.isReleaseBuild" is used.
+      //
+      // See https://github.com/flutter/flutter/issues/169088.
+      if (scheduling.skipPostsubmitTasks && !target.isReleaseBuild) {
+        task.setStatus(TaskStatus.skipped);
+        continue;
+      }
+      if (target.schedulerPolicy is OmitPolicy) {
+        continue;
+      }
+      targetsToEvaluate.add((target: target, task: task));
+    }
+
+    final toBeScheduled = <PendingTask>[];
+    for (
+      var i = 0;
+      i < targetsToEvaluate.length;
+      i += _maxConcurrentTaskQueries
+    ) {
+      final batch = targetsToEvaluate.sublist(
+        i,
+        min(i + _maxConcurrentTaskQueries, targetsToEvaluate.length),
+      );
+      toBeScheduled.addAll(
+        await _evaluatePolicyBatch(commitSha: commit.sha, batch: batch),
+      );
+    }
+    return toBeScheduled;
+  }
+
+  Future<List<PendingTask>> _evaluatePolicyBatch({
+    required String commitSha,
+    required List<({Target target, fs.Task task})> batch,
+  }) async {
+    final priorities = await Future.wait(
+      batch.map((entry) async {
+        final recentTasks = await _firestore.queryRecentTasks(
+          name: entry.task.taskName,
+        );
+        return entry.target.schedulerPolicy.triggerPriority(
+          taskName: entry.task.taskName,
+          commitSha: commitSha,
+          recentTasks: recentTasks,
+        );
+      }),
+    );
+
+    final scheduled = <PendingTask>[];
+    for (var i = 0; i < batch.length; i++) {
+      final priority = priorities[i];
+      if (priority != null) {
+        final (:target, :task) = batch[i];
+        // Mark task as in progress to ensure it isn't scheduled over
+        task.setStatus(TaskStatus.inProgress);
+        scheduled.add(
+          PendingTask(
+            target: target,
+            taskName: task.taskName,
+            priority: priority,
+            currentAttempt: 1,
+          ),
+        );
+      }
+    }
+    return scheduled;
+  }
+
+  /// Writes [commit] and its [tasks] to Firestore in a single transaction if
+  /// [commit] does not already exist.
+  ///
+  /// Returns `true` if the documents were created, or `false` if [commit]
+  /// already existed in Firestore (for example, added concurrently by another
+  /// instance or cron job).
+  Future<bool> _addCommitFirestore(
     fs.Commit commit,
     List<fs.Task> tasks,
   ) async {
-    await _firestore.writeViaTransaction(
-      documentsToWrites([...tasks, commit], exists: false),
-    );
+    final transaction = await _firestore.beginTransaction();
+
+    Future<void> rollbackQuietly() async {
+      try {
+        await _firestore.rollback(transaction);
+      } catch (rollbackError, rollbackStack) {
+        log.warn(
+          'Failed to rollback transaction for commit ${commit.sha}',
+          rollbackError,
+          rollbackStack,
+        );
+      }
+    }
+
+    final fs.Commit? existing;
+    try {
+      existing = await fs.Commit.tryFromFirestoreBySha(
+        _firestore,
+        sha: commit.sha,
+        transaction: transaction,
+      );
+    } catch (_) {
+      await rollbackQuietly();
+      rethrow;
+    }
+
+    if (existing != null) {
+      await rollbackQuietly();
+      log.info(
+        'Commit ${commit.sha} already exists in Firestore; skipping write '
+        'and build scheduling.',
+      );
+      return false;
+    }
+
+    // Do not roll back if commit fails; Firestore automatically aborts the
+    // transaction on a failed commit.
+    try {
+      await _firestore.commit(
+        transaction,
+        documentsToWrites([...tasks, commit], exists: false),
+      );
+      return true;
+    } on g.DetailedApiRequestError catch (e) {
+      if (e.status == HttpStatus.conflict &&
+          await _commitExistsInFirestore(sha: commit.sha)) {
+        log.info(
+          'Commit ${commit.sha} already exists in Firestore (conflict on '
+          'commit); skipping build scheduling.',
+        );
+        return false;
+      }
+      rethrow;
+    }
   }
 
   /// Schedule all builds in batch requests instead of a single request.
