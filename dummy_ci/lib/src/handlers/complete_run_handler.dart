@@ -7,11 +7,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server/jwks_client.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
-import '../auth/ed25519_jwt_signer.dart';
-import '../auth/jwks_client.dart';
+import '../auth/callback_jwt_signer.dart';
 import '../auth/oidc_verifier.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/task_record.dart';
@@ -35,7 +35,7 @@ final class CompleteRunHandler {
     required OidcVerifier oidcVerifier,
     required TaskStore taskStore,
     required OutcomeGenerator outcomeGenerator,
-    required Ed25519JwtSigner jwtSigner,
+    required CallbackJwtSigner jwtSigner,
     required CocoonCallbackClient callbackClient,
   }) : _config = config,
        _oidcVerifier = oidcVerifier,
@@ -48,7 +48,7 @@ final class CompleteRunHandler {
   final OidcVerifier _oidcVerifier;
   final TaskStore _taskStore;
   final OutcomeGenerator _outcomeGenerator;
-  final Ed25519JwtSigner _jwtSigner;
+  final CallbackJwtSigner _jwtSigner;
   final CocoonCallbackClient _callbackClient;
 
   /// Handles `POST /complete-run`.

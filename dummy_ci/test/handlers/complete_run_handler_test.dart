@@ -9,6 +9,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server_test/fake_cloud_kms_service.dart';
+import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
 import 'package:http/http.dart' as http;
@@ -37,7 +39,7 @@ void main() {
     late DummyCiConfig config;
     late FakeOidcVerifier oidcVerifier;
     late FakeTaskStore taskStore;
-    late TestEd25519KeyPair partnerKey;
+    late TestEcP384KeyPair partnerKey;
     late FakeCloudKmsService cloudKms;
     late int callbackStatusCode;
     late List<String> sentCallbacks;
@@ -54,7 +56,7 @@ void main() {
         oidcVerifier: verifier ?? oidcVerifier,
         taskStore: store ?? taskStore,
         outcomeGenerator: OutcomeGenerator(random: random ?? Random(42)),
-        jwtSigner: Ed25519JwtSigner(
+        jwtSigner: CallbackJwtSigner.fromCloudKms(
           cloudKms: kms ?? cloudKms,
           cryptoKeyName: config.jwksKmsKeyName,
         ),
@@ -79,7 +81,7 @@ void main() {
       );
       oidcVerifier = FakeOidcVerifier(expectedToken: 'valid-oidc-token');
       taskStore = FakeTaskStore();
-      partnerKey = TestEd25519KeyPair.rfc8037();
+      partnerKey = TestEcP384KeyPair.testKey1();
       cloudKms =
           FakeCloudKmsService(
             signHandler: (String version, Uint8List data) async =>

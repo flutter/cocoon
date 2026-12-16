@@ -5,7 +5,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:dummy_ci/dummy_ci.dart';
+import 'package:cocoon_server/ttl_value.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -57,7 +57,7 @@ void main() {
       expect(loadCount, 1);
       completer.complete('shared-value');
 
-      expect(await [f1, f2, f3].wait, <String>[
+      expect(await <Future<String>>[f1, f2, f3].wait, <String>[
         'shared-value',
         'shared-value',
         'shared-value',
@@ -223,7 +223,11 @@ void main() {
 
       completer2.complete('fresh-v2');
       expect(
-        await [secondLoad, coalescedSecond, coalescedAfterStale].wait,
+        await <Future<String>>[
+          secondLoad,
+          coalescedSecond,
+          coalescedAfterStale,
+        ].wait,
         <String>['fresh-v2', 'fresh-v2', 'fresh-v2'],
       );
       expect(cache.peek, 'fresh-v2');

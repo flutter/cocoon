@@ -7,11 +7,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server/es384_jwt_verifier.dart';
+import 'package:cocoon_server/jwks_client.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
-import '../auth/cocoon_jwt_verifier.dart';
-import '../auth/jwks_client.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/task_record.dart';
 import '../service/task_scheduler.dart';
@@ -30,7 +30,7 @@ final class WebhookHandler {
   /// Creates a [WebhookHandler].
   WebhookHandler({
     required DummyCiConfig config,
-    required CocoonJwtVerifier jwtVerifier,
+    required Es384JwtVerifier jwtVerifier,
     required TaskStore taskStore,
     required TaskScheduler taskScheduler,
   }) : _config = config,
@@ -39,7 +39,7 @@ final class WebhookHandler {
        _taskScheduler = taskScheduler;
 
   final DummyCiConfig _config;
-  final CocoonJwtVerifier _jwtVerifier;
+  final Es384JwtVerifier _jwtVerifier;
   final TaskStore _taskStore;
   final TaskScheduler _taskScheduler;
 

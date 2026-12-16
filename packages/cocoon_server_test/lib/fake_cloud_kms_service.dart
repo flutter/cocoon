@@ -4,11 +4,13 @@
 
 import 'dart:typed_data';
 
-import 'package:cocoon_service/cocoon_service.dart';
+import 'package:cocoon_server/cloud_kms_service.dart';
+import 'package:cocoon_server/ec_p384_jwk.dart';
 import 'package:meta/meta.dart';
 
 /// In-memory fake implementation of [CloudKmsService] for tests and local dev.
 final class FakeCloudKmsService implements CloudKmsService {
+  /// Creates a [FakeCloudKmsService] optionally pre-populated with [versions].
   FakeCloudKmsService({
     Map<String, FakeKmsKeyVersion>? versions,
     this.signHandler,
@@ -23,14 +25,28 @@ final class FakeCloudKmsService implements CloudKmsService {
   final Map<String, ({BigInt version, FakeKmsKeyVersion entry})> _versions;
 
   /// Optional custom signing callback for [asymmetricSign].
+  ///
+  /// Should return a 96-byte IEEE P1363 raw `R || S` ES384 signature.
   Future<Uint8List> Function(String keyVersionName, Uint8List data)?
   signHandler;
 
-  /// Optional exception thrown by [listEnabledEd25519KeyVersionNames].
+  /// Optional exception thrown by [listEnabledEcP384KeyVersionNames].
   Object? listError;
 
   /// Optional exception thrown by [getPublicKeyPem].
   Object? getPublicKeyError;
+
+  /// Optional exception thrown by [asymmetricSign].
+  Object? signError;
+
+  /// Number of calls to [listEnabledEcP384KeyVersionNames].
+  int listCallCount = 0;
+
+  /// Number of calls to [getPublicKeyPem].
+  int getPublicKeyCallCount = 0;
+
+  /// Number of calls to [asymmetricSign].
+  int signCallCount = 0;
 
   static BigInt _parseVersionId(String versionName) {
     if (!CloudKmsService.isValidCryptoKeyVersionName(versionName)) {
@@ -48,7 +64,7 @@ final class FakeCloudKmsService implements CloudKmsService {
     String versionName, {
     required String pem,
     String state = CloudKmsService.enabledState,
-    String algorithm = CloudKmsService.ed25519Algorithm,
+    String algorithm = CloudKmsService.ecP384Sha384Algorithm,
   }) {
     _versions[versionName] = (
       version: _parseVersionId(versionName),
@@ -65,33 +81,35 @@ final class FakeCloudKmsService implements CloudKmsService {
   void clear() => _versions.clear();
 
   @override
-  Future<List<String>> listEnabledEd25519KeyVersionNames(
+  Future<List<String>> listEnabledEcP384KeyVersionNames(
     String cryptoKeyName,
   ) async {
+    listCallCount++;
     if (!CloudKmsService.isValidCryptoKeyName(cryptoKeyName)) {
       throw FormatException(
         'Invalid Cloud KMS CryptoKey resource name: "$cryptoKeyName".',
       );
     }
     if (listError != null) {
-      throw listError!;
+      Error.throwWithStackTrace(listError!, StackTrace.current);
     }
     final prefix = '$cryptoKeyName/cryptoKeyVersions/';
     final matching = <({BigInt version, String name})>[
       for (final MapEntry(:key, :value) in _versions.entries)
         if (key.startsWith(prefix) &&
             value.entry.state == CloudKmsService.enabledState &&
-            value.entry.algorithm == CloudKmsService.ed25519Algorithm)
+            value.entry.algorithm == CloudKmsService.ecP384Sha384Algorithm)
           (version: value.version, name: key),
     ]..sort((a, b) => a.version.compareTo(b.version));
-    return [for (final item in matching) item.name];
+    return <String>[for (final item in matching) item.name];
   }
 
   @override
   Future<String> getPublicKeyPem(String keyVersionName) async {
+    getPublicKeyCallCount++;
     _parseVersionId(keyVersionName);
     if (getPublicKeyError != null) {
-      throw getPublicKeyError!;
+      Error.throwWithStackTrace(getPublicKeyError!, StackTrace.current);
     }
     final version = _versions[keyVersionName]?.entry;
     if (version == null) {
@@ -104,9 +122,9 @@ final class FakeCloudKmsService implements CloudKmsService {
         '(state: "${version.state}").',
       );
     }
-    if (version.algorithm != CloudKmsService.ed25519Algorithm) {
+    if (version.algorithm != CloudKmsService.ecP384Sha384Algorithm) {
       throw FormatException(
-        'Expected ${CloudKmsService.ed25519Algorithm} key for '
+        'Expected ${CloudKmsService.ecP384Sha384Algorithm} key for '
         '"$keyVersionName", got "${version.algorithm}".',
       );
     }
@@ -123,16 +141,17 @@ final class FakeCloudKmsService implements CloudKmsService {
     String keyVersionName,
     Uint8List data,
   ) async {
+    signCallCount++;
     _parseVersionId(keyVersionName);
-    if (data.isEmpty || data.length > CloudKmsService.maxPureEdDsaDataLength) {
-      throw RangeError.range(
+    if (data.isEmpty) {
+      throw ArgumentError.value(
         data.length,
-        1,
-        CloudKmsService.maxPureEdDsaDataLength,
         'data',
-        'PureEdDSA payload length must be between 1 and '
-            '${CloudKmsService.maxPureEdDsaDataLength} bytes',
+        'Payload to sign must not be empty.',
       );
+    }
+    if (signError != null) {
+      Error.throwWithStackTrace(signError!, StackTrace.current);
     }
     final version = _versions[keyVersionName]?.entry;
     if (version == null) {
@@ -144,33 +163,38 @@ final class FakeCloudKmsService implements CloudKmsService {
         '(state: "${version.state}").',
       );
     }
-    if (version.algorithm != CloudKmsService.ed25519Algorithm) {
+    if (version.algorithm != CloudKmsService.ecP384Sha384Algorithm) {
       throw FormatException(
-        'Expected ${CloudKmsService.ed25519Algorithm} key for '
+        'Expected ${CloudKmsService.ecP384Sha384Algorithm} key for '
         '"$keyVersionName", got "${version.algorithm}".',
       );
     }
     final signature = signHandler != null
         ? await signHandler!(keyVersionName, data)
-        : Uint8List(kEd25519SignatureLength);
-    if (signature.length != kEd25519SignatureLength) {
+        : Uint8List(kEcP384SignatureLength);
+    if (signature.length != kEcP384SignatureLength) {
       throw FormatException(
-        'Expected $kEd25519SignatureLength-byte Ed25519 signature from Cloud KMS, '
+        'Expected $kEcP384SignatureLength-byte ES384 signature from Cloud KMS, '
         'got ${signature.length} bytes.',
       );
     }
     return signature;
   }
+
+  @override
+  void close() {}
 }
 
-/// An in-memory representation of a Cloud KMS `CryptoKeyVersion` for [FakeCloudKmsService].
+/// An in-memory representation of a Cloud KMS `CryptoKeyVersion` for
+/// [FakeCloudKmsService].
 @immutable
 final class FakeKmsKeyVersion {
-  /// Creates a [FakeKmsKeyVersion] with the given SPKI [pem], [state], and [algorithm].
+  /// Creates a [FakeKmsKeyVersion] with the given SPKI [pem], [state], and
+  /// [algorithm].
   const FakeKmsKeyVersion({
     required this.pem,
     this.state = CloudKmsService.enabledState,
-    this.algorithm = CloudKmsService.ed25519Algorithm,
+    this.algorithm = CloudKmsService.ecP384Sha384Algorithm,
   });
 
   /// SPKI PEM-encoded public key material.
@@ -179,6 +203,6 @@ final class FakeKmsKeyVersion {
   /// Cloud KMS key version state (e.g., `ENABLED`, `DISABLED`).
   final String state;
 
-  /// Cloud KMS key algorithm (e.g., `EC_SIGN_ED25519`).
+  /// Cloud KMS key algorithm (e.g., `EC_SIGN_P384_SHA384`).
   final String algorithm;
 }

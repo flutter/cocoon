@@ -157,7 +157,7 @@
         "null"
       ],
       "pattern": "^projects/[A-Za-z0-9_-]+/locations/[A-Za-z0-9_-]+/keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+$",
-      "description": "Cloud KMS CryptoKey resource name storing Ed25519 signing keys exposed by GET /api/v1/jwks."
+      "description": "Cloud KMS CryptoKey resource name storing ECDSA P-384 (ES384) signing keys exposed by GET /api/v1/jwks."
     }
   }
 }

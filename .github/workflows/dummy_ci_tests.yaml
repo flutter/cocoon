@@ -3,8 +3,9 @@
 # `app_dart_tests.yaml` and `dashboard_tests.yaml`) rather than part of
 # `packages_checks.yaml` because `dummy_ci` is intentionally outside the root
 # pub workspace (pure Dart, no Flutter dependency) and should not run on
-# unrelated Cocoon PRs. All `run` steps execute inside `dummy_ci/` via
-# `defaults.run.working-directory`.
+# unrelated Cocoon PRs, while still re-running when shared `packages/` path
+# dependencies or `Dockerfile.dummy_ci` change. All `run` steps execute inside
+# `dummy_ci/` via `defaults.run.working-directory`.
 name: Test dummy_ci
 
 permissions:
@@ -14,11 +15,19 @@ on:
   pull_request:
     paths:
       - "dummy_ci/**"
+      - "packages/cocoon_common/**"
+      - "packages/cocoon_server/**"
+      - "packages/cocoon_server_test/**"
+      - "Dockerfile.dummy_ci"
       - ".github/workflows/dummy_ci_tests.yaml"
   push:
     branches: [main]
     paths:
       - "dummy_ci/**"
+      - "packages/cocoon_common/**"
+      - "packages/cocoon_server/**"
+      - "packages/cocoon_server_test/**"
+      - "Dockerfile.dummy_ci"
       - ".github/workflows/dummy_ci_tests.yaml"
 
 jobs:

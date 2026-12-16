@@ -1,0 +1,31 @@
+# Copyright 2026 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Multi-stage Cloud Run image for `dummy_ci`, built from the repository root
+# so local path dependencies under `packages/` can be resolved.
+#
+# Dart Docker official images: https://hub.docker.com/_/dart
+FROM dart:stable AS build
+
+WORKDIR /app
+
+# Copy shared path dependencies from `packages/` before `dummy_ci/`.
+COPY packages/cocoon_common /app/packages/cocoon_common
+COPY packages/cocoon_server /app/packages/cocoon_server
+COPY packages/cocoon_server_test /app/packages/cocoon_server_test
+COPY dummy_ci /app/dummy_ci
+
+WORKDIR /app/dummy_ci
+RUN dart pub get --enforce-lockfile
+RUN dart compile exe bin/server.dart -o /app/bin/server
+
+# Minimal runtime image containing only the Dart AOT runtime, CA certs, and
+# compiled server binary.
+FROM scratch
+COPY --from=build /runtime/ /
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /app/bin/server /app/bin/
+
+EXPOSE 8080
+ENTRYPOINT ["/app/bin/server"]

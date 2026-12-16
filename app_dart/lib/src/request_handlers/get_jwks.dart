@@ -2,28 +2,27 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cocoon_server/cloud_kms_service.dart';
+import 'package:cocoon_server/jwks_loader.dart';
 import 'package:cocoon_server/logging.dart';
-import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
-import '../model/jwks/ed25519_jwk.dart';
 import '../request_handling/exceptions.dart';
 import '../request_handling/http_utils.dart';
 import '../request_handling/public_api_request_handler.dart';
 import '../request_handling/request_handler.dart';
 import '../request_handling/response.dart';
 import '../service/cache_service.dart';
-import '../service/cloud_kms_service.dart';
 import '../service/config.dart';
 
-/// Public JSON Web Key Set (JWKS) endpoint serving Cocoon's active Ed25519 public keys.
+/// Public JSON Web Key Set (JWKS) endpoint serving Cocoon's active ECDSA P-384
+/// public keys.
 ///
-/// Keys are retrieved from Google Cloud KMS (`ENABLED` `EC_SIGN_ED25519`
+/// Keys are retrieved from Google Cloud KMS (`ENABLED` `EC_SIGN_P384_SHA384`
 /// versions of the configured CryptoKey) and used by Pluggable CI partners to
-/// verify EdDSA JWT signatures on outbound webhook dispatches and manual status
+/// verify ES384 JWT signatures on outbound webhook dispatches and manual status
 /// queries from Cocoon (RFC 610.0002).
 ///
 /// GET: `/api/v1/jwks`
@@ -33,12 +32,13 @@ import '../service/config.dart';
 /// {
 ///   "keys": [
 ///     {
-///       "kty": "OKP",
-///       "crv": "Ed25519",
+///       "kty": "EC",
+///       "crv": "P-384",
 ///       "use": "sig",
-///       "alg": "EdDSA",
+///       "alg": "ES384",
 ///       "kid": "<RFC 7638 JWK Thumbprint>",
-///       "x": "<Base64url-encoded Ed25519 public key>"
+///       "x": "<Base64url-encoded 48-byte P-384 X coordinate>",
+///       "y": "<Base64url-encoded 48-byte P-384 Y coordinate>"
 ///     }
 ///   ]
 /// }
@@ -53,8 +53,6 @@ final class GetJwks extends PublicApiRequestHandler {
 
   final CacheService _cache;
   final CloudKmsService _cloudKms;
-
-  static const int _maxConcurrentKmsFetches = 8;
 
   static final Map<String, String> _okHeaders =
       Map<String, String>.unmodifiable(<String, String>{
@@ -126,30 +124,13 @@ final class GetJwks extends PublicApiRequestHandler {
     }
   }
 
-  /// Builds UTF-8 encoded JWKS JSON bytes from all `ENABLED` Ed25519 key
+  /// Builds UTF-8 encoded JWKS JSON bytes from all `ENABLED` ECDSA P-384 key
   /// versions in Cloud KMS, or returns `null` if no enabled versions exist.
   Future<Uint8List?> _buildJwksBytes(String cryptoKeyName) async {
-    final versionNames = await _cloudKms.listEnabledEd25519KeyVersionNames(
-      cryptoKeyName,
+    final loaded = await loadCloudKmsJwks(
+      cloudKms: _cloudKms,
+      cryptoKeyName: cryptoKeyName,
     );
-    if (versionNames.isEmpty) {
-      return null;
-    }
-
-    final pems = <String>[
-      for (final batch in versionNames.slices(_maxConcurrentKmsFetches))
-        ...await [
-          for (final name in batch) _cloudKms.getPublicKeyPem(name),
-        ].wait,
-    ];
-    final seenKids = <String>{};
-    final keys = <Map<String, Object>>[];
-    for (final pem in pems) {
-      final jwk = Ed25519PublicJwk.fromPublicKeyPem(pem);
-      if (seenKids.add(jwk.kid)) {
-        keys.add(jwk.toJson());
-      }
-    }
-    return utf8.encode(jsonEncode(<String, Object>{'keys': keys}));
+    return loaded?.toUtf8JsonBytes();
   }
 }

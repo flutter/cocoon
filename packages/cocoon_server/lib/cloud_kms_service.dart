@@ -5,31 +5,33 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:cocoon_server/google_auth_provider.dart';
+import 'package:crypto/crypto.dart';
 import 'package:googleapis/cloudkms/v1.dart' as kms;
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 
-import '../model/jwks/ed25519_jwk.dart';
+import 'ec_p384_jwk.dart';
+import 'google_auth_provider.dart';
 
-/// Wraps Google Cloud Key Management Service (Cloud KMS) for Ed25519 asymmetric
-/// signing keys used by Pluggable CI JWKS and outbound JWT signing.
+/// Wraps Google Cloud Key Management Service (Cloud KMS) for NIST P-384
+/// (`EC_SIGN_P384_SHA384`) asymmetric signing keys used by Pluggable CI JWKS
+/// publishing and outbound ES384 JWT signing.
 abstract interface class CloudKmsService {
-  /// Cloud KMS algorithm identifier for PureEdDSA on Curve25519.
-  static const String ed25519Algorithm = 'EC_SIGN_ED25519';
+  /// Cloud KMS algorithm identifier for ECDSA on NIST P-384 with SHA-384.
+  static const String ecP384Sha384Algorithm = 'EC_SIGN_P384_SHA384';
 
   /// Cloud KMS CryptoKeyVersion state for active signing keys.
   static const String enabledState = 'ENABLED';
 
-  /// Maximum payload size in bytes for Cloud KMS PureEdDSA (`EC_SIGN_ED25519`) signing.
-  static const int maxPureEdDsaDataLength = 65536;
-
   static final RegExp _cryptoKeyNamePattern = RegExp(
-    r'^projects/[A-Za-z0-9_-]+/locations/[A-Za-z0-9_-]+/keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+$',
+    r'^projects/[A-Za-z0-9_-]+/locations/[A-Za-z0-9_-]+/'
+    r'keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+$',
   );
 
   static final RegExp _cryptoKeyVersionNamePattern = RegExp(
-    r'^projects/[A-Za-z0-9_-]+/locations/[A-Za-z0-9_-]+/keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+/cryptoKeyVersions/[1-9][0-9]*$',
+    r'^projects/[A-Za-z0-9_-]+/locations/[A-Za-z0-9_-]+/'
+    r'keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+/'
+    r'cryptoKeyVersions/[1-9][0-9]*$',
   );
 
   /// Returns whether [name] is a valid Cloud KMS CryptoKey resource name:
@@ -37,10 +39,44 @@ abstract interface class CloudKmsService {
   static bool isValidCryptoKeyName(String name) =>
       _cryptoKeyNamePattern.hasMatch(name);
 
-  /// Returns whether [name] is a valid Cloud KMS CryptoKeyVersion resource name:
+  /// Returns whether [name] is a valid Cloud KMS CryptoKeyVersion resource
+  /// name:
   /// `projects/{project}/locations/{location}/keyRings/{keyRing}/cryptoKeys/{cryptoKey}/cryptoKeyVersions/{version}`.
   static bool isValidCryptoKeyVersionName(String name) =>
       _cryptoKeyVersionNamePattern.hasMatch(name);
+
+  /// Selects the oldest CryptoKeyVersion from [versionNames] by comparing the
+  /// trailing numeric version ID (for example, `.../cryptoKeyVersions/2` is
+  /// older than `.../cryptoKeyVersions/10`).
+  ///
+  /// Used for zero-downtime key rotation (RFC 610.0002 § 9.3): newly created
+  /// versions are pre-published on `/api/v1/jwks` while outbound JWTs continue
+  /// signing with the oldest enabled version until it is disabled.
+  ///
+  /// Throws a [StateError] if [versionNames] is empty, or a [FormatException]
+  /// if any entry is not a valid CryptoKeyVersion name with a positive integer
+  /// version ID.
+  static String selectOldestKeyVersionName(List<String> versionNames) {
+    if (versionNames.isEmpty) {
+      throw StateError('No enabled Cloud KMS key versions available.');
+    }
+
+    String? bestName;
+    BigInt? bestVersion;
+    for (final name in versionNames) {
+      if (!isValidCryptoKeyVersionName(name)) {
+        throw FormatException(
+          'Invalid Cloud KMS CryptoKeyVersion resource name: "$name".',
+        );
+      }
+      final versionNumber = BigInt.parse(name.split('/').last);
+      if (bestVersion == null || versionNumber < bestVersion) {
+        bestVersion = versionNumber;
+        bestName = name;
+      }
+    }
+    return bestName!;
+  }
 
   /// Creates a [CloudKmsService] authenticated via [authProvider].
   static Future<CloudKmsService> from(
@@ -51,40 +87,58 @@ abstract interface class CloudKmsService {
       scopes: const <String>[kms.CloudKMSApi.cloudkmsScope],
       baseClient: baseClient,
     );
-    return _GoogleCloudKmsService(kms.CloudKMSApi(client));
+    return _GoogleCloudKmsService(kms.CloudKMSApi(client), ownedClient: client);
+  }
+
+  /// Creates a [CloudKmsService] authenticated via Application Default
+  /// Credentials (ADC).
+  static Future<CloudKmsService> fromApplicationDefaultCredentials({
+    http.Client? baseClient,
+  }) {
+    return from(const GoogleAuthProvider(), baseClient: baseClient);
   }
 
   /// Creates a [CloudKmsService] backed by the provided [api].
   @visibleForTesting
   factory CloudKmsService.fromApi(kms.CloudKMSApi api) = _GoogleCloudKmsService;
 
-  /// Lists all `ENABLED` `EC_SIGN_ED25519` [kms.CryptoKeyVersion] resource names
-  /// under [cryptoKeyName].
-  Future<List<String>> listEnabledEd25519KeyVersionNames(String cryptoKeyName);
+  /// Lists all `ENABLED` `EC_SIGN_P384_SHA384` [kms.CryptoKeyVersion] resource
+  /// names under [cryptoKeyName], deduplicated and sorted numerically by
+  /// version ID.
+  Future<List<String>> listEnabledEcP384KeyVersionNames(String cryptoKeyName);
 
-  /// Fetches the SPKI PEM-encoded Ed25519 public key for [keyVersionName].
+  /// Fetches the SPKI PEM-encoded NIST P-384 public key for [keyVersionName].
   Future<String> getPublicKeyPem(String keyVersionName);
 
-  /// Signs raw [data] using PureEdDSA (`EC_SIGN_ED25519`) with [keyVersionName].
+  /// Signs [data] by computing its SHA-384 digest and invoking Cloud KMS
+  /// `asymmetricSign` with [keyVersionName] (`EC_SIGN_P384_SHA384`).
   ///
-  /// Returns the raw 64-byte Ed25519 signature.
+  /// Converts the ASN.1 DER ECDSA signature returned by Cloud KMS into the
+  /// 96-byte IEEE P1363 raw `R || S` signature required by RFC 7518 Section
+  /// 3.4 (`ES384`).
   Future<Uint8List> asymmetricSign(String keyVersionName, Uint8List data);
+
+  /// Releases any underlying HTTP resources owned by this service.
+  void close();
 }
 
 final class _GoogleCloudKmsService implements CloudKmsService {
-  const _GoogleCloudKmsService(this._api);
+  _GoogleCloudKmsService(this._api, {http.Client? ownedClient})
+    : _ownedClient = ownedClient;
 
   static const int _maxListPages = 100;
   static final RegExp _versionIdPattern = RegExp(r'^[1-9][0-9]*$');
 
   final kms.CloudKMSApi _api;
+  final http.Client? _ownedClient;
+  bool _closed = false;
 
-  static ({BigInt id, String name})? _parseEnabledEd25519Version(
+  static ({BigInt id, String name})? _parseEnabledEcP384Version(
     kms.CryptoKeyVersion version,
     String versionPrefix,
   ) {
     if (version.state != CloudKmsService.enabledState ||
-        version.algorithm != CloudKmsService.ed25519Algorithm) {
+        version.algorithm != CloudKmsService.ecP384Sha384Algorithm) {
       return null;
     }
     final name = version.name;
@@ -123,7 +177,7 @@ final class _GoogleCloudKmsService implements CloudKmsService {
   }
 
   @override
-  Future<List<String>> listEnabledEd25519KeyVersionNames(
+  Future<List<String>> listEnabledEcP384KeyVersionNames(
     String cryptoKeyName,
   ) async {
     if (!CloudKmsService.isValidCryptoKeyName(cryptoKeyName)) {
@@ -149,12 +203,12 @@ final class _GoogleCloudKmsService implements CloudKmsService {
             cryptoKeyName,
             filter:
                 'state=${CloudKmsService.enabledState} AND '
-                'algorithm=${CloudKmsService.ed25519Algorithm}',
+                'algorithm=${CloudKmsService.ecP384Sha384Algorithm}',
             pageToken: pageToken,
           );
       for (final version
           in response.cryptoKeyVersions ?? const <kms.CryptoKeyVersion>[]) {
-        if (_parseEnabledEd25519Version(version, versionPrefix)
+        if (_parseEnabledEcP384Version(version, versionPrefix)
             case final parsed?) {
           versionsById[parsed.id] = parsed.name;
         }
@@ -170,8 +224,8 @@ final class _GoogleCloudKmsService implements CloudKmsService {
       }
     }
 
-    final sortedIds = [...versionsById.keys]..sort();
-    return [for (final id in sortedIds) versionsById[id]!];
+    final sortedIds = <BigInt>[...versionsById.keys]..sort();
+    return <String>[for (final id in sortedIds) versionsById[id]!];
   }
 
   @override
@@ -195,9 +249,9 @@ final class _GoogleCloudKmsService implements CloudKmsService {
         'expected "$keyVersionName".',
       );
     }
-    if (publicKey.algorithm != CloudKmsService.ed25519Algorithm) {
+    if (publicKey.algorithm != CloudKmsService.ecP384Sha384Algorithm) {
       throw FormatException(
-        'Expected ${CloudKmsService.ed25519Algorithm} key for '
+        'Expected ${CloudKmsService.ecP384Sha384Algorithm} key for '
         '"$keyVersionName", got "${publicKey.algorithm}".',
       );
     }
@@ -220,18 +274,17 @@ final class _GoogleCloudKmsService implements CloudKmsService {
         'Invalid Cloud KMS CryptoKeyVersion resource name: "$keyVersionName".',
       );
     }
-    if (data.isEmpty || data.length > CloudKmsService.maxPureEdDsaDataLength) {
-      throw RangeError.range(
+    if (data.isEmpty) {
+      throw ArgumentError.value(
         data.length,
-        1,
-        CloudKmsService.maxPureEdDsaDataLength,
         'data',
-        'PureEdDSA payload length must be between 1 and '
-            '${CloudKmsService.maxPureEdDsaDataLength} bytes',
+        'Payload to sign must not be empty.',
       );
     }
 
-    // PureEdDSA (EC_SIGN_ED25519) signs raw message bytes in `data` (not `digest`).
+    // EC_SIGN_P384_SHA384 signs a precomputed SHA-384 digest and returns an
+    // ASN.1 DER Ecdsa-Sig-Value signature.
+    final digestBytes = sha384.convert(data).bytes;
     final response = await _api
         .projects
         .locations
@@ -239,7 +292,9 @@ final class _GoogleCloudKmsService implements CloudKmsService {
         .cryptoKeys
         .cryptoKeyVersions
         .asymmetricSign(
-          kms.AsymmetricSignRequest(data: base64Encode(data)),
+          kms.AsymmetricSignRequest(
+            digest: kms.Digest(sha384: base64Encode(digestBytes)),
+          ),
           keyVersionName,
         );
     if (response.name != keyVersionName) {
@@ -254,13 +309,16 @@ final class _GoogleCloudKmsService implements CloudKmsService {
         'Cloud KMS returned an empty signature for "$keyVersionName".',
       );
     }
-    final signature = base64Decode(encodedSignature);
-    if (signature.length != kEd25519SignatureLength) {
-      throw FormatException(
-        'Expected $kEd25519SignatureLength-byte Ed25519 signature from Cloud KMS, '
-        'got ${signature.length} bytes.',
-      );
+    final derSignature = base64Decode(encodedSignature);
+    return ecdsaP384DerSignatureToRaw(derSignature);
+  }
+
+  @override
+  void close() {
+    if (_closed) {
+      return;
     }
-    return signature;
+    _closed = true;
+    _ownedClient?.close();
   }
 }

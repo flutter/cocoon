@@ -2,11 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:cocoon_server/jwks_client.dart';
+import 'package:cocoon_server/jwks_jwt_verifier.dart';
 import 'package:http/http.dart' as http;
 import 'package:jose_plus/jose.dart';
-
-import 'jwks_client.dart';
-import 'jwks_jwt_verifier.dart';
 
 /// Exception thrown when a Google OIDC bearer token fails verification.
 final class OidcVerificationException implements Exception {

@@ -6,15 +6,18 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
-import 'package:dummy_ci/dummy_ci.dart';
+import 'package:cocoon_server/ec_p384_jwk.dart';
+import 'package:cocoon_server/jwks_client.dart';
+import 'package:cocoon_server_test/test_jwks_keys.dart';
+import 'package:cocoon_server_test/test_logging.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
-import '../test_keys.dart';
-
 void main() {
+  useTestLoggerPerTest();
+
   final jwksUri = Uri.parse('https://cocoon.example.com/api/v1/jwks');
 
   group('JwksClient', () {
@@ -22,11 +25,11 @@ void main() {
       'caches JWKS and handles key rotation with refresh cooldown',
       () async {
         var now = DateTime.utc(2026, 12, 3, 12, 0, 0);
-        final key1 = TestEd25519KeyPair.rfc8037();
-        final key2 = TestEd25519KeyPair.generate();
-        final key3 = TestEd25519KeyPair.generate();
+        final key1 = TestEcP384KeyPair.testKey1();
+        final key2 = TestEcP384KeyPair.testKey2();
+        final key3 = TestEcP384KeyPair.generate();
 
-        var activeKeys = <Ed25519PublicJwk>[key1.publicJwk];
+        var activeKeys = <EcP384PublicJwk>[key1.publicJwk];
         var fetchCount = 0;
 
         final mockClient = MockClient((http.Request request) async {
@@ -35,7 +38,7 @@ void main() {
           return http.Response(
             jsonEncode(<String, Object>{
               'keys': activeKeys
-                  .map((Ed25519PublicJwk k) => k.toJson())
+                  .map((EcP384PublicJwk k) => k.toJson())
                   .toList(),
             }),
             200,
@@ -60,13 +63,13 @@ void main() {
           expect(fetchCount, 1);
 
           // 3. Rotate to key2; unknown kid triggers a forced refresh.
-          activeKeys = <Ed25519PublicJwk>[key1.publicJwk, key2.publicJwk];
+          activeKeys = <EcP384PublicJwk>[key1.publicJwk, key2.publicJwk];
           now = now.add(const Duration(seconds: 5));
           expect(await client.getKeyById(key2.kid), isNotNull);
           expect(fetchCount, 2);
 
           // 4. Within 30s cooldown, another unknown kid does NOT refetch.
-          activeKeys = <Ed25519PublicJwk>[key2.publicJwk, key3.publicJwk];
+          activeKeys = <EcP384PublicJwk>[key2.publicJwk, key3.publicJwk];
           now = now.add(const Duration(seconds: 10));
           expect(await client.getKeyById(key3.kid), isNull);
           expect(fetchCount, 2);
@@ -84,8 +87,8 @@ void main() {
       'coalesces concurrent unknown-kid callers onto one forced refresh',
       () async {
         var now = DateTime.utc(2026, 12, 3, 12, 0, 0);
-        final key1 = TestEd25519KeyPair.rfc8037();
-        final key2 = TestEd25519KeyPair.generate();
+        final key1 = TestEcP384KeyPair.testKey1();
+        final key2 = TestEcP384KeyPair.testKey2();
         final gate = Completer<void>();
         var fetchCount = 0;
 
@@ -135,8 +138,8 @@ void main() {
       'failed forced refresh does not lock out retries for cooldown',
       () async {
         var now = DateTime.utc(2026, 12, 3, 12, 0, 0);
-        final key1 = TestEd25519KeyPair.rfc8037();
-        final key2 = TestEd25519KeyPair.generate();
+        final key1 = TestEcP384KeyPair.testKey1();
+        final key2 = TestEcP384KeyPair.testKey2();
         var fetchCount = 0;
 
         final client = JwksClient(
@@ -188,7 +191,7 @@ void main() {
     );
 
     test('does not double-fetch when cold cache misses unknown kid', () async {
-      final key1 = TestEd25519KeyPair.rfc8037();
+      final key1 = TestEcP384KeyPair.testKey1();
       var fetchCount = 0;
 
       final mockClient = MockClient((_) async {
@@ -207,7 +210,7 @@ void main() {
     });
 
     test('coalesces concurrent cold misses into one HTTP request', () async {
-      final key1 = TestEd25519KeyPair.rfc8037();
+      final key1 = TestEcP384KeyPair.testKey1();
       final gate = Completer<void>();
       var fetchCount = 0;
 
@@ -434,7 +437,7 @@ void main() {
     test(
       'throws JwksFetchException on empty or invalid JWKS without caching',
       () async {
-        final key1 = TestEd25519KeyPair.rfc8037();
+        final key1 = TestEcP384KeyPair.testKey1();
         var calls = 0;
         final recoveringClient = JwksClient(
           jwksUri: jwksUri,
@@ -447,7 +450,7 @@ void main() {
               jsonEncode(<String, Object>{
                 'keys': <Object?>[
                   'not-a-map',
-                  <String, Object?>{'kty': 'OKP'}, // missing kid
+                  <String, Object?>{'kty': 'EC'}, // missing kid
                   <String, Object?>{'kid': 'bad-jwk', 'kty': 'UNKNOWN'},
                   key1.publicJwk.toJson(),
                 ],

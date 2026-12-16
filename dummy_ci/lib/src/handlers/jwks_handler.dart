@@ -2,25 +2,23 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:collection/collection.dart';
+import 'package:cocoon_server/cloud_kms_service.dart';
+import 'package:cocoon_server/jwks_loader.dart';
+import 'package:cocoon_server/ttl_value.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
-import '../cache/ttl_value.dart';
 import '../config/dummy_ci_config.dart';
-import '../model/ed25519_jwk.dart';
-import '../service/cloud_kms_service.dart';
 import 'json_error_response.dart';
 
 final Logger _log = Logger('JwksHandler');
 
 typedef _JwksPayload = ({String json, bool isComplete});
 
-/// Handles `GET /api/v1/jwks` by publishing all `ENABLED` Ed25519 public key
-/// versions from Cloud KMS as an RFC 7517 / RFC 8037 JWK Set.
+/// Handles `GET /api/v1/jwks` by publishing all `ENABLED` ECDSA P-384 public
+/// key versions from Cloud KMS as an RFC 7517 / RFC 7518 JWK Set.
 final class JwksHandler {
   /// Creates a [JwksHandler] backed by [config] and [cloudKms].
   JwksHandler({
@@ -34,8 +32,6 @@ final class JwksHandler {
       shouldCache: (_JwksPayload? value) => value != null && value.isComplete,
     );
   }
-
-  static const int _maxConcurrentKmsFetches = 8;
 
   final DummyCiConfig _config;
   final CloudKmsService _cloudKms;
@@ -93,53 +89,14 @@ final class JwksHandler {
   }
 
   Future<_JwksPayload?> _fetchJwks() async {
-    final cryptoKeyName = _config.jwksKmsKeyName.trim();
-    final versionNames = await _cloudKms.listEnabledEd25519KeyVersionNames(
-      cryptoKeyName,
+    final loaded = await loadCloudKmsJwks(
+      cloudKms: _cloudKms,
+      cryptoKeyName: _config.jwksKmsKeyName.trim(),
+      allowPartialResults: true,
     );
-    if (versionNames.isEmpty) {
+    if (loaded == null) {
       return null;
     }
-
-    final seenKids = <String>{};
-    final keys = <Map<String, Object>>[];
-    var allSucceeded = true;
-    for (final batch in versionNames.slices(_maxConcurrentKmsFetches)) {
-      final batchResults = await [
-        for (final versionName in batch) _loadPublicJwk(versionName),
-      ].wait;
-      for (final jwk in batchResults) {
-        if (jwk == null) {
-          allSucceeded = false;
-          continue;
-        }
-        if (seenKids.add(jwk.kid)) {
-          keys.add(jwk.toJson());
-        }
-      }
-    }
-    if (keys.isEmpty) {
-      throw StateError(
-        'Failed to load any valid Ed25519 JWKS keys for "$cryptoKeyName".',
-      );
-    }
-    return (
-      json: jsonEncode(<String, Object>{'keys': keys}),
-      isComplete: allSucceeded,
-    );
-  }
-
-  Future<Ed25519PublicJwk?> _loadPublicJwk(String versionName) async {
-    try {
-      final pem = await _cloudKms.getPublicKeyPem(versionName);
-      return Ed25519PublicJwk.fromPublicKeyPem(pem);
-    } catch (error, stackTrace) {
-      _log.warning(
-        'Failed to load JWKS public key version "$versionName"',
-        error,
-        stackTrace,
-      );
-      return null;
-    }
+    return (json: loaded.toJsonString(), isComplete: loaded.isComplete);
   }
 }

@@ -6,6 +6,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:cocoon_server/cloud_kms_service.dart';
+import 'package:cocoon_server/es384_jwt_verifier.dart';
+import 'package:cocoon_server/jwks_client.dart';
 import 'package:google_cloud_shelf/google_cloud_shelf.dart';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
@@ -13,9 +16,7 @@ import 'package:meta/meta.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
-import 'auth/cocoon_jwt_verifier.dart';
-import 'auth/ed25519_jwt_signer.dart';
-import 'auth/jwks_client.dart';
+import 'auth/callback_jwt_signer.dart';
 import 'auth/oidc_verifier.dart';
 import 'config/dummy_ci_config.dart';
 import 'handlers/complete_run_handler.dart';
@@ -23,7 +24,6 @@ import 'handlers/jwks_handler.dart';
 import 'handlers/logs_handler.dart';
 import 'handlers/status_handler.dart';
 import 'handlers/webhook_handler.dart';
-import 'service/cloud_kms_service.dart';
 import 'service/cocoon_callback_client.dart';
 import 'service/outcome_generator.dart';
 import 'service/task_scheduler.dart';
@@ -50,7 +50,7 @@ Handler createDummyCiHandler({
   Random? random,
   String? loggingProjectId,
 }) {
-  final jwtVerifier = CocoonJwtVerifier(
+  final jwtVerifier = Es384JwtVerifier(
     jwksClient: JwksClient(
       jwksUri: Uri.parse(config.cocoonJwksUrl),
       httpClient: httpClient,
@@ -71,7 +71,7 @@ Handler createDummyCiHandler({
       );
 
   final outcomeGenerator = OutcomeGenerator(random: random);
-  final jwtSigner = Ed25519JwtSigner(
+  final jwtSigner = CallbackJwtSigner.fromCloudKms(
     cloudKms: cloudKms,
     cryptoKeyName: config.jwksKmsKeyName,
     cacheTtl: config.jwksCacheTtl,

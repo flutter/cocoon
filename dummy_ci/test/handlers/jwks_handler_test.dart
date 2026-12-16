@@ -8,8 +8,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server_test/fake_cloud_kms_service.dart';
+import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:dummy_ci/dummy_ci.dart';
-import 'package:dummy_ci/testing.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
@@ -17,12 +18,6 @@ void main() {
   const cryptoKeyName =
       'projects/flutter-dashboard-dev/locations/global/'
       'keyRings/dummy-ci-jwks/cryptoKeys/dummy-ci';
-
-  // Official RFC 8410 Section 4 Ed25519 public key PEM.
-  const pem2 =
-      '-----BEGIN PUBLIC KEY-----\n'
-      'MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n'
-      '-----END PUBLIC KEY-----\n';
 
   DummyCiConfig makeConfig({
     String jwksKmsKeyName = cryptoKeyName,
@@ -39,37 +34,40 @@ void main() {
 
   group('JwksHandler', () {
     late FakeCloudKmsService cloudKms;
-    late Ed25519PublicJwk jwk1;
-    late Ed25519PublicJwk jwk2;
+    late EcP384PublicJwk jwk1;
+    late EcP384PublicJwk jwk2;
 
     setUp(() {
       cloudKms = FakeCloudKmsService();
-      jwk1 = Ed25519PublicJwk.fromPublicKeyPem(kTestEd25519PublicKeyPem);
-      jwk2 = Ed25519PublicJwk.fromPublicKeyPem(pem2);
+      jwk1 = EcP384PublicJwk.fromPublicKeyPem(kTestEcP384PublicKeyPem);
+      jwk2 = EcP384PublicJwk.fromPublicKeyPem(kTestEcP384PublicKeyPem2);
     });
 
     test(
-      'returns 200 OK with deduplicated ENABLED Ed25519 JWKS versions',
+      'returns 200 OK with deduplicated ENABLED ECDSA P-384 JWKS versions',
       () async {
         cloudKms
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/1',
-            pem: kTestEd25519PublicKeyPem,
+            pem: kTestEcP384PublicKeyPem,
           )
-          ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/2', pem: pem2)
+          ..putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/2',
+            pem: kTestEcP384PublicKeyPem2,
+          )
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/3',
-            pem: kTestEd25519PublicKeyPem,
+            pem: kTestEcP384PublicKeyPem,
           )
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/4',
-            pem: pem2,
+            pem: kTestEcP384PublicKeyPem2,
             state: 'DISABLED',
           )
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/5',
-            pem: pem2,
-            algorithm: 'EC_SIGN_P256_SHA256',
+            pem: kTestEcP384PublicKeyPem2,
+            algorithm: 'EC_SIGN_ED25519',
           );
 
         final handler = JwksHandler(config: makeConfig(), cloudKms: cloudKms);
@@ -101,7 +99,7 @@ void main() {
       await withClock(Clock(() => now), () async {
         cloudKms.putKeyVersion(
           '$cryptoKeyName/cryptoKeyVersions/1',
-          pem: kTestEd25519PublicKeyPem,
+          pem: kTestEcP384PublicKeyPem,
         );
 
         final handler = JwksHandler(
@@ -122,7 +120,10 @@ void main() {
         // Rotate key in KMS; cache should still serve previous response
         // before TTL even with arbitrary query parameters, with remaining
         // max-age.
-        cloudKms.putKeyVersion('$cryptoKeyName/cryptoKeyVersions/2', pem: pem2);
+        cloudKms.putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/2',
+          pem: kTestEcP384PublicKeyPem2,
+        );
         now = now.add(const Duration(seconds: 299));
 
         final cached = await handler(
@@ -163,7 +164,7 @@ void main() {
       () async {
         cloudKms.putKeyVersion(
           '$cryptoKeyName/cryptoKeyVersions/1',
-          pem: kTestEd25519PublicKeyPem,
+          pem: kTestEcP384PublicKeyPem,
         );
         final handler = JwksHandler(
           config: makeConfig(jwksCacheTtlSeconds: 0),
@@ -193,7 +194,7 @@ void main() {
         delegate: cloudKms
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/1',
-            pem: kTestEd25519PublicKeyPem,
+            pem: kTestEcP384PublicKeyPem,
           ),
         onList: () async {
           listCalls++;
@@ -229,7 +230,7 @@ void main() {
       for (var i = 1; i <= 10; i++) {
         cloudKms.putKeyVersion(
           '$cryptoKeyName/cryptoKeyVersions/$i',
-          pem: i.isOdd ? kTestEd25519PublicKeyPem : pem2,
+          pem: i.isOdd ? kTestEcP384PublicKeyPem : kTestEcP384PublicKeyPem2,
         );
       }
 
@@ -284,7 +285,7 @@ void main() {
 
         cloudKms.putKeyVersion(
           '$cryptoKeyName/cryptoKeyVersions/1',
-          pem: kTestEd25519PublicKeyPem,
+          pem: kTestEcP384PublicKeyPem,
         );
         final ok = await handler(
           Request('GET', Uri.parse('http://localhost/api/v1/jwks')),
@@ -297,7 +298,7 @@ void main() {
       cloudKms
         ..putKeyVersion(
           '$cryptoKeyName/cryptoKeyVersions/1',
-          pem: kTestEd25519PublicKeyPem,
+          pem: kTestEcP384PublicKeyPem,
         )
         ..listError = StateError('KMS unavailable');
 
@@ -327,9 +328,12 @@ void main() {
         cloudKms
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/1',
-            pem: kTestEd25519PublicKeyPem,
+            pem: kTestEcP384PublicKeyPem,
           )
-          ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/2', pem: pem2);
+          ..putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/2',
+            pem: kTestEcP384PublicKeyPem2,
+          );
         var failedVersion2Once = false;
         final flakyKms = _FlakyGetPublicKeyKmsService(
           delegate: cloudKms,
@@ -411,11 +415,11 @@ final class _DelayedListKmsService implements CloudKmsService {
   final Future<void> Function() onList;
 
   @override
-  Future<List<String>> listEnabledEd25519KeyVersionNames(
+  Future<List<String>> listEnabledEcP384KeyVersionNames(
     String cryptoKeyName,
   ) async {
     await onList();
-    return delegate.listEnabledEd25519KeyVersionNames(cryptoKeyName);
+    return delegate.listEnabledEcP384KeyVersionNames(cryptoKeyName);
   }
 
   @override
@@ -440,9 +444,8 @@ final class _FlakyGetPublicKeyKmsService implements CloudKmsService {
   final void Function(String keyVersionName) onGetPublicKey;
 
   @override
-  Future<List<String>> listEnabledEd25519KeyVersionNames(
-    String cryptoKeyName,
-  ) => delegate.listEnabledEd25519KeyVersionNames(cryptoKeyName);
+  Future<List<String>> listEnabledEcP384KeyVersionNames(String cryptoKeyName) =>
+      delegate.listEnabledEcP384KeyVersionNames(cryptoKeyName);
 
   @override
   Future<String> getPublicKeyPem(String keyVersionName) async {

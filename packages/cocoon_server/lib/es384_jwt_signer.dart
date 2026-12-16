@@ -3,29 +3,29 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 
-import '../cache/ttl_value.dart';
-import '../model/ed25519_jwk.dart';
-import '../model/task_record.dart';
-import '../service/cloud_kms_service.dart';
+import 'cloud_kms_service.dart';
+import 'ec_p384_jwk.dart';
+import 'ttl_value.dart';
 
 /// Cached active Cloud KMS signing key version and its parsed public JWK.
-typedef _ResolvedSigningKey = ({String versionName, Ed25519PublicJwk jwk});
+typedef _ResolvedSigningKey = ({String versionName, EcP384PublicJwk jwk});
 
-/// Signs outbound RFC 8037 EdDSA (`Ed25519`) JWTs using Google Cloud KMS
-/// `asymmetricSign` and the oldest enabled key version (lowest numeric version
-/// ID, per RFC 610.0002 § 9.3).
+/// Signs outbound RFC 7518 `ES384` (ECDSA P-384 / SHA-384) JWTs using Google
+/// Cloud KMS `asymmetricSign` and the oldest enabled key version (lowest
+/// numeric version ID, per RFC 610.0002 § 9.3).
 ///
 /// The resolved active key version and public JWK are cached in memory via
 /// [TtlValue] (with single-flight coalescing) to avoid redundant Cloud KMS
 /// `list` and `getPublicKey` round-trips on every signature. If signing fails
 /// (for example after the cached version is disabled during rotation), the
 /// cache is invalidated and re-resolved once before retrying.
-final class Ed25519JwtSigner {
-  /// Creates an [Ed25519JwtSigner] for [cryptoKeyName] backed by [cloudKms].
-  Ed25519JwtSigner({
+final class Es384JwtSigner {
+  /// Creates an [Es384JwtSigner] for [cryptoKeyName] backed by [cloudKms].
+  Es384JwtSigner({
     required CloudKmsService cloudKms,
     required this.cryptoKeyName,
     Duration cacheTtl = const Duration(minutes: 5),
@@ -45,57 +45,36 @@ final class Ed25519JwtSigner {
   Future<_ResolvedSigningKey>? _inFlightRotationRefresh;
   String? _refreshingFailedVersion;
 
-  /// Signs an outbound Pluggable CI callback JWT for terminal [task]
-  /// (RFC 610.0002 §§ 4.2, 8.1.2).
+  /// Signs a short-lived Pluggable CI JWT with standard `iss`, `aud`, `iat`,
+  /// `exp`, optional `version`, and `data` claims (RFC 610.0002 § 4.1.6).
   ///
-  /// Intentionally omits any top-level `version` claim per RFC 4.2.1 / 8.1.2.
-  Future<String> signCallbackJwt({
+  /// Throws an [ArgumentError] if [ttl] is less than one second.
+  Future<String> signJwt({
     required String issuer,
     required String audience,
     required Duration ttl,
-    required TaskRecord task,
+    required Map<String, Object?> data,
+    String? version,
   }) {
     if (ttl < const Duration(seconds: 1)) {
       throw ArgumentError.value(ttl, 'ttl', 'Must be at least one second.');
     }
-    if (!task.status.isTerminal) {
-      throw StateError(
-        'Cannot sign callback JWT for non-terminal task status '
-        '"${task.status.wireValue}".',
-      );
-    }
-    for (final detail in task.details) {
-      if (!detail.status.isTerminal) {
-        throw StateError(
-          'Cannot sign callback JWT with non-terminal detail status '
-          '"${detail.name}: ${detail.status.wireValue}".',
-        );
-      }
-    }
 
     final nowSeconds = clock.now().toUtc().millisecondsSinceEpoch ~/ 1000;
     final expSeconds = nowSeconds + ttl.inSeconds;
-
-    final data = <String, Object?>{
-      'uid': task.uid,
-      'status': task.status.wireValue,
-      if (task.message != null) 'message': task.message,
-      'details': <Map<String, Object>>[
-        for (final detail in task.details) detail.toJson(),
-      ],
-    };
 
     return signClaims(<String, Object?>{
       'iss': issuer,
       'aud': audience,
       'iat': nowSeconds,
       'exp': expSeconds,
+      'version': ?version,
       'data': data,
     });
   }
 
-  /// Signs arbitrary JWT [claims] using the oldest enabled Ed25519 key version
-  /// under [cryptoKeyName].
+  /// Signs arbitrary JWT [claims] using the oldest enabled ECDSA P-384 key
+  /// version under [cryptoKeyName].
   Future<String> signClaims(Map<String, Object?> claims) async {
     final encodedPayload = _base64UrlUnpadded(utf8.encode(jsonEncode(claims)));
     final resolved = await _signingKeyCache.getOrLoad();
@@ -146,21 +125,23 @@ final class Ed25519JwtSigner {
     String encodedPayload,
   ) async {
     final header = <String, Object>{
-      'alg': 'EdDSA',
+      'alg': kEs384Algorithm,
       'typ': 'JWT',
       'kid': resolved.jwk.kid,
     };
 
     final encodedHeader = _base64UrlUnpadded(utf8.encode(jsonEncode(header)));
-    final signingInput = ascii.encode('$encodedHeader.$encodedPayload');
+    final signingInput = Uint8List.fromList(
+      ascii.encode('$encodedHeader.$encodedPayload'),
+    );
 
     final signature = await _cloudKms.asymmetricSign(
       resolved.versionName,
       signingInput,
     );
-    if (signature.length != kEd25519SignatureLength) {
+    if (signature.length != kEcP384SignatureLength) {
       throw FormatException(
-        'Expected $kEd25519SignatureLength-byte Ed25519 signature, '
+        'Expected $kEcP384SignatureLength-byte ES384 signature, '
         'got ${signature.length} bytes.',
       );
     }
@@ -170,12 +151,12 @@ final class Ed25519JwtSigner {
   }
 
   Future<_ResolvedSigningKey> _resolveActiveSigningKey() async {
-    final versions = await _cloudKms.listEnabledEd25519KeyVersionNames(
+    final versions = await _cloudKms.listEnabledEcP384KeyVersionNames(
       cryptoKeyName,
     );
     final activeVersion = CloudKmsService.selectOldestKeyVersionName(versions);
     final pem = await _cloudKms.getPublicKeyPem(activeVersion);
-    final jwk = Ed25519PublicJwk.fromPublicKeyPem(pem);
+    final jwk = EcP384PublicJwk.fromPublicKeyPem(pem);
     return (versionName: activeVersion, jwk: jwk);
   }
 }
