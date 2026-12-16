@@ -140,15 +140,18 @@ void main() {
             pem: 'not-a-valid-pem',
           );
 
+        final reported = <JwksKeyLoadFailure>[];
         final partial = await loadCloudKmsJwks(
           cloudKms: cloudKms,
           cryptoKeyName: cryptoKeyName,
           allowPartialResults: true,
+          onFailure: reported.add,
         );
         expect(partial, isNotNull);
         expect(partial!.isComplete, isFalse);
         expect(partial.keys, <EcP384PublicJwk>[jwk1]);
         expect(partial.failures, hasLength(1));
+        expect(reported, hasLength(1));
         expect(
           partial.failures.single,
           isA<JwksKeyLoadFailure>()
@@ -164,12 +167,19 @@ void main() {
               ),
         );
 
-        cloudKms.removeKeyVersion('$cryptoKeyName/cryptoKeyVersions/1');
+        reported.clear();
+        cloudKms
+          ..removeKeyVersion('$cryptoKeyName/cryptoKeyVersions/1')
+          ..putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/3',
+            pem: 'also-invalid',
+          );
         await expectLater(
           loadCloudKmsJwks(
             cloudKms: cloudKms,
             cryptoKeyName: cryptoKeyName,
             allowPartialResults: true,
+            onFailure: reported.add,
           ),
           throwsA(
             isA<StateError>().having(
@@ -179,6 +189,10 @@ void main() {
             ),
           ),
         );
+        expect(reported.map((JwksKeyLoadFailure f) => f.versionName), <String>[
+          '$cryptoKeyName/cryptoKeyVersions/2',
+          '$cryptoKeyName/cryptoKeyVersions/3',
+        ]);
       },
     );
 

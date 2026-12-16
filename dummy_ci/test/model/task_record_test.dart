@@ -330,5 +330,74 @@ void main() {
         );
       }
     });
+
+    test(
+      'toCallbackDataJson serializes terminal tasks and rejects non-terminal',
+      () {
+        final now = DateTime.utc(2026, 12, 3, 12, 0, 0);
+        const detail = TaskDetail(
+          name: 'suite_1',
+          status: TaskStatus.succeeded,
+          url: 'https://example.run.app/logs/u1/suite_1',
+        );
+        TaskRecord make({
+          TaskStatus status = TaskStatus.succeeded,
+          String? message = 'Done.',
+          List<TaskDetail> details = const <TaskDetail>[detail],
+        }) => TaskRecord(
+          uid: 'u1',
+          slug: 'flutter/flutter',
+          branch: 'main',
+          pr: 1,
+          sha: 'abc',
+          status: status,
+          message: message,
+          details: details,
+          taskScheduled: true,
+          callbackDelivered: false,
+          createdAt: now,
+          updatedAt: now,
+          completedAt: status.isTerminal ? now : null,
+        );
+
+        expect(make().toCallbackDataJson(), <String, Object?>{
+          'uid': 'u1',
+          'status': 'succeeded',
+          'message': 'Done.',
+          'details': <Map<String, Object>>[detail.toJson()],
+        });
+
+        final failed = make(
+          status: TaskStatus.failed,
+          message: null,
+          details: const <TaskDetail>[],
+        ).toCallbackDataJson();
+        expect(failed.containsKey('message'), isFalse);
+        expect(failed, <String, Object?>{
+          'uid': 'u1',
+          'status': 'failed',
+          'details': const <Object>[],
+        });
+
+        for (final bad in <TaskRecord>[
+          make(status: TaskStatus.inProgress),
+          make(
+            details: const <TaskDetail>[
+              TaskDetail(
+                name: 'suite_1',
+                status: TaskStatus.inProgress,
+                url: 'https://example.run.app/logs/u1/suite_1',
+              ),
+            ],
+          ),
+        ]) {
+          expect(
+            bad.toCallbackDataJson,
+            throwsStateError,
+            reason: 'status=${bad.status}, details=${bad.details}',
+          );
+        }
+      },
+    );
   });
 }
