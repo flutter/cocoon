@@ -15,6 +15,9 @@ WantLgtmFlags _$WantLgtmFlagsFromJson(Map<String, dynamic> json) =>
       enabledRepos: (json['enabledRepos'] as List<dynamic>?)
           ?.map((e) => e as String)
           .toList(),
+      requiredRepos: (json['requiredRepos'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList(),
     );
 
 Map<String, dynamic> _$WantLgtmFlagsToJson(WantLgtmFlags instance) =>
@@ -22,4 +25,5 @@ Map<String, dynamic> _$WantLgtmFlagsToJson(WantLgtmFlags instance) =>
       'enabled': instance.enabled,
       'useForAllRepos': instance.useForAllRepos,
       'enabledRepos': instance.enabledRepos,
+      'requiredRepos': instance.requiredRepos,
     };

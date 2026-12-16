@@ -148,6 +148,15 @@
             "$ref": "#/definitions/repoSlug"
           },
           "description": "Repositories enabled for WANT_LGTM. Every entry must also exist in githubAppInstallations."
+        },
+        "requiredRepos": {
+          "type": "array",
+          "default": [],
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/repoSlug"
+          },
+          "description": "Repositories where WANT_LGTM is configured as a required GitHub status check. Defaults to empty and is not implied by useForAllRepos. Every entry must also exist in githubAppInstallations and either appear in enabledRepos or have useForAllRepos set to true. Before requiring WANT_LGTM in GitHub, deploy a server supporting this key, add the repository here, and backfill open pull requests. Setting enabled: false suppresses it; unrequire WANT_LGTM in GitHub before disabling enabled, removing a repository here, or rolling back to a server without requiredRepos support."
         }
       }
     },

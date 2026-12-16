@@ -241,6 +241,10 @@ final class DynamicConfig {
   /// Returns whether WANT_LGTM is enabled for the given [slug].
   bool isWantLgtmEnabledForRepo(RepositorySlug slug) =>
       wantLgtm.isEnabledForRepo(slug);
+
+  /// Returns whether WANT_LGTM is a required status check for the given [slug].
+  bool isWantLgtmRequiredForRepo(RepositorySlug slug) =>
+      wantLgtm.isRequiredForRepo(slug);
 }
 
 extension _YamlMapToMap on YamlMap {

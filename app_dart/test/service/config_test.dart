@@ -164,13 +164,12 @@ void main() {
 
         // Every repo referenced in ciEnabledRepos or wantLgtm.enabledRepos must
         // have a valid positive GitHub App installation ID.
-        final repoSlugPattern = RegExp(r'^[a-z0-9._-]+/[a-z0-9._-]+$');
         for (final entry in parsed.githubAppInstallations.entries) {
-          expect(entry.key, matches(repoSlugPattern));
+          expect(entry.key, matches(_repoSlugPattern));
           expect(entry.value, greaterThan(0));
         }
         for (final repo in parsed.ciEnabledRepos) {
-          expect(repo, matches(repoSlugPattern));
+          expect(repo, matches(_repoSlugPattern));
           expect(
             parsed.githubAppInstallations.containsKey(repo),
             isTrue,
@@ -180,7 +179,7 @@ void main() {
           );
         }
         for (final repo in parsed.wantLgtm.enabledRepos) {
-          expect(repo, matches(repoSlugPattern));
+          expect(repo, matches(_repoSlugPattern));
           expect(
             parsed.githubAppInstallations.containsKey(repo),
             isTrue,
@@ -189,6 +188,7 @@ void main() {
                 'githubAppInstallations',
           );
         }
+        _expectValidWantLgtmRequiredRepos(parsed, _repoSlugPattern);
 
         // Guard against typos in config.yaml and keep config.schema.json synced
         // with DynamicConfig.
@@ -384,6 +384,83 @@ githubAppInstallations:
         );
       },
     );
+
+    test(
+      'wantLgtm.requiredRepos validation allows kill switch and rejects invalid entries',
+      () {
+        final killSwitched = DynamicConfig(
+          githubAppInstallations: const <String, int>{'flutter/cocoon': 12345},
+          wantLgtm: WantLgtmFlags(
+            enabled: false,
+            useForAllRepos: false,
+            enabledRepos: const <String>['flutter/cocoon'],
+            requiredRepos: const <String>['flutter/cocoon'],
+          ),
+        );
+        _expectValidWantLgtmRequiredRepos(killSwitched, _repoSlugPattern);
+
+        final killSwitchedAllRepos = DynamicConfig(
+          githubAppInstallations: const <String, int>{'flutter/cocoon': 12345},
+          wantLgtm: WantLgtmFlags(
+            enabled: false,
+            useForAllRepos: true,
+            enabledRepos: const <String>[],
+            requiredRepos: const <String>['flutter/cocoon'],
+          ),
+        );
+        _expectValidWantLgtmRequiredRepos(
+          killSwitchedAllRepos,
+          _repoSlugPattern,
+        );
+
+        final invalidConfigs = <String, DynamicConfig>{
+          'duplicate entries': DynamicConfig(
+            githubAppInstallations: const <String, int>{
+              'flutter/cocoon': 12345,
+            },
+            wantLgtm: WantLgtmFlags(
+              enabled: true,
+              enabledRepos: const <String>['flutter/cocoon'],
+              requiredRepos: const <String>['flutter/cocoon', 'flutter/cocoon'],
+            ),
+          ),
+          'malformed slug': DynamicConfig(
+            githubAppInstallations: const <String, int>{'Flutter/Cocoon': 123},
+            wantLgtm: WantLgtmFlags(
+              enabled: true,
+              enabledRepos: const <String>['Flutter/Cocoon'],
+              requiredRepos: const <String>['Flutter/Cocoon'],
+            ),
+          ),
+          'missing githubAppInstallations entry': DynamicConfig(
+            githubAppInstallations: const <String, int>{},
+            wantLgtm: WantLgtmFlags(
+              enabled: true,
+              enabledRepos: const <String>['flutter/cocoon'],
+              requiredRepos: const <String>['flutter/cocoon'],
+            ),
+          ),
+          'not enrolled in enabledRepos': DynamicConfig(
+            githubAppInstallations: const <String, int>{
+              'flutter/cocoon': 12345,
+            },
+            wantLgtm: WantLgtmFlags(
+              enabled: true,
+              useForAllRepos: false,
+              enabledRepos: const <String>['flutter/flutter'],
+              requiredRepos: const <String>['flutter/cocoon'],
+            ),
+          ),
+        };
+        for (final MapEntry(:key, :value) in invalidConfigs.entries) {
+          expect(
+            () => _expectValidWantLgtmRequiredRepos(value, _repoSlugPattern),
+            throwsA(isA<TestFailure>()),
+            reason: 'Expected validation failure for $key',
+          );
+        }
+      },
+    );
   });
 
   group('JWKS Cloud KMS config', () {
@@ -407,6 +484,37 @@ githubAppInstallations:
       );
     });
   });
+}
+
+final _repoSlugPattern = RegExp(r'^[a-z0-9._-]+/[a-z0-9._-]+$');
+
+void _expectValidWantLgtmRequiredRepos(
+  DynamicConfig parsed,
+  RegExp repoSlugPattern,
+) {
+  expect(
+    parsed.wantLgtm.requiredRepos.toSet().length,
+    parsed.wantLgtm.requiredRepos.length,
+    reason: 'wantLgtm.requiredRepos must not contain duplicate entries',
+  );
+  for (final repo in parsed.wantLgtm.requiredRepos) {
+    expect(repo, matches(repoSlugPattern));
+    expect(
+      parsed.githubAppInstallations.containsKey(repo),
+      isTrue,
+      reason:
+          'wantLgtm.requiredRepos entry "$repo" must have an entry in '
+          'githubAppInstallations',
+    );
+    expect(
+      parsed.wantLgtm.useForAllRepos ||
+          parsed.wantLgtm.enabledRepos.contains(repo),
+      isTrue,
+      reason:
+          'wantLgtm.requiredRepos entry "$repo" must be listed in '
+          'wantLgtm.enabledRepos or have wantLgtm.useForAllRepos enabled',
+    );
+  }
 }
 
 /// Random RSA 2048 test key for exercising JWT signing in unit tests.
