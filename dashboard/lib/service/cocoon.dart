@@ -23,7 +23,13 @@ abstract class CocoonService {
   /// service. Defaults to production data on a release build, and fake data on
   /// a debug build.
   factory CocoonService({bool useProductionService = kReleaseMode}) {
-    if (useProductionService) {
+    // A release build for the web always uses the production service: a web
+    // app is not started with command line arguments, so nothing can ask it
+    // for the fake one. Spelling that out with constants lets the compiler
+    // leave the fake service out of the release build. The fake runs the
+    // whole backend inside the app, so that is a lot of code for every
+    // visitor to download and never run.
+    if (useProductionService || (kIsWeb && kReleaseMode)) {
       return AppEngineCocoonService();
     }
     return IntegrationServerAdapter(IntegrationServer(), now: DateTime.now());
