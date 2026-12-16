@@ -548,8 +548,8 @@ void main() {
               slug,
               'sha_new_2',
               Config.kWantLgtmCheckName,
-              status: github.CheckRunStatus.completed,
-              conclusion: github.CheckRunConclusion.neutral,
+              status: .completed,
+              conclusion: .neutral,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
               output: anyNamed('output'),
             ),
@@ -601,8 +601,8 @@ void main() {
               slug,
               argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555201)),
               output: anyNamed('output'),
-              conclusion: github.CheckRunConclusion.neutral,
-              status: github.CheckRunStatus.completed,
+              conclusion: .neutral,
+              status: .completed,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
             ),
             mockGithubChecksUtil.createCheckRun(
@@ -610,8 +610,8 @@ void main() {
               slug,
               'sha_new_2',
               Config.kWantLgtmCheckName,
-              status: github.CheckRunStatus.completed,
-              conclusion: github.CheckRunConclusion.neutral,
+              status: .completed,
+              conclusion: .neutral,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
               output: anyNamed('output'),
             ),
@@ -678,8 +678,8 @@ void main() {
               slug,
               argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555401)),
               output: anyNamed('output'),
-              conclusion: github.CheckRunConclusion.neutral,
-              status: github.CheckRunStatus.completed,
+              conclusion: .neutral,
+              status: .completed,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
             ),
           ).called(1);
@@ -733,8 +733,8 @@ void main() {
               slug,
               'sha_new_2',
               Config.kWantLgtmCheckName,
-              status: github.CheckRunStatus.completed,
-              conclusion: github.CheckRunConclusion.neutral,
+              status: .completed,
+              conclusion: .neutral,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
               output: anyNamed('output'),
             ),
@@ -798,6 +798,94 @@ void main() {
             ),
             throwsA(isA<Exception>()),
           );
+        },
+      );
+
+      test(
+        'waives completed/failure check run when directive is removed on same SHA via GraphQL',
+        () async {
+          seedState(
+            checkRunId: 555801,
+            status: 'completed',
+            conclusion: 'failure',
+          );
+          setSnapshot(
+            body: 'Removed invalid directive',
+            headRefOid: 'sha_old_1',
+          );
+          stubUpdateCheckRun();
+
+          final result = await reconciler.reconcilePullRequest(slug, prNumber);
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.state.headSha, 'sha_old_1');
+          expect(success.state.checkRunId, 555801);
+          expect(success.state.checkRunStatus, 'completed');
+          expect(success.state.checkRunConclusion, 'neutral');
+
+          verify(
+            mockGithubChecksUtil.updateCheckRun(
+              config,
+              slug,
+              argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555801)),
+              output: anyNamed('output'),
+              conclusion: .neutral,
+              status: .completed,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+            ),
+          ).called(1);
+        },
+      );
+
+      test(
+        'waives stale completed/failure run AND creates new neutral check run on new headSha in required repo',
+        () async {
+          setRequiredRepo();
+          seedState(
+            checkRunId: 555901,
+            status: 'completed',
+            conclusion: 'failure',
+          );
+          setSnapshot(
+            body: 'Removed invalid directive and pushed new commit',
+            headRefOid: 'sha_new_2',
+          );
+          stubUpdateCheckRun();
+          stubCreateCheckRun(555902);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.state.headSha, 'sha_new_2');
+          expect(success.state.checkRunId, 555902);
+          expect(success.state.checkRunStatus, 'completed');
+          expect(success.state.checkRunConclusion, 'neutral');
+
+          verifyInOrder([
+            mockGithubChecksUtil.updateCheckRun(
+              config,
+              slug,
+              argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555901)),
+              output: anyNamed('output'),
+              conclusion: .neutral,
+              status: .completed,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+            ),
+            mockGithubChecksUtil.createCheckRun(
+              config,
+              slug,
+              'sha_new_2',
+              Config.kWantLgtmCheckName,
+              status: .completed,
+              conclusion: .neutral,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+              output: anyNamed('output'),
+            ),
+          ]);
         },
       );
     });

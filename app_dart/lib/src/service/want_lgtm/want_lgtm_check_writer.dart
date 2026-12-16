@@ -142,6 +142,43 @@ final class WantLgtmCheckWriter {
     return state;
   }
 
+  Future<CheckRun> _createNeutralCheckRun({
+    required RepositorySlug slug,
+    required int prNumber,
+    required String headSha,
+    required CheckRunOutput output,
+  }) => _githubChecksUtil.createCheckRun(
+    _config,
+    slug,
+    headSha,
+    Config.kWantLgtmCheckName,
+    status: .completed,
+    conclusion: .neutral,
+    detailsUrl: detailsUrlFor(slug, prNumber),
+    output: output,
+  );
+
+  Future<WantLgtmState> _saveNeutralState(
+    WantLgtmState state, {
+    required String headSha,
+    required int checkRunId,
+    required String title,
+    bool clearDirective = true,
+  }) async {
+    state
+      ..headSha = headSha
+      ..checkRunId = checkRunId
+      ..checkRunStatus = 'completed'
+      ..checkRunConclusion = 'neutral'
+      ..checkRunTitle = title
+      ..updatedAt = DateTime.now().toUtc();
+    if (clearDirective) {
+      state.directive = null;
+    }
+    await state.save(_firestoreService);
+    return state;
+  }
+
   /// Writes a completed, neutral check run for ephemeral merge queue commits.
   Future<CheckRun> writeMergeGroupVerdict({
     required RepositorySlug slug,
@@ -151,14 +188,10 @@ final class WantLgtmCheckWriter {
     const title = 'WANT_LGTM: satisfied (waived in merge group)';
     const summary =
         'WANT_LGTM checks are evaluated on the pull request before entering the merge queue and are waived within the merge group.';
-    return _githubChecksUtil.createCheckRun(
-      _config,
-      slug,
-      mergeGroupSha,
-      Config.kWantLgtmCheckName,
-      status: CheckRunStatus.completed,
-      conclusion: CheckRunConclusion.neutral,
-      detailsUrl: detailsUrlFor(slug, prNumber),
+    return _createNeutralCheckRun(
+      slug: slug,
+      prNumber: prNumber,
+      headSha: mergeGroupSha,
       output: const CheckRunOutput(title: title, summary: summary),
     );
   }
@@ -172,14 +205,10 @@ final class WantLgtmCheckWriter {
   }) async {
     const title = 'WANT_LGTM: satisfied (no directive)';
     const summary = 'No WANT_LGTM directive declared on this pull request.';
-    return _githubChecksUtil.createCheckRun(
-      _config,
-      slug,
-      headSha,
-      Config.kWantLgtmCheckName,
-      status: .completed,
-      conclusion: .neutral,
-      detailsUrl: detailsUrlFor(slug, prNumber),
+    return _createNeutralCheckRun(
+      slug: slug,
+      prNumber: prNumber,
+      headSha: headSha,
       output: const CheckRunOutput(title: title, summary: summary),
     );
   }
@@ -196,27 +225,19 @@ final class WantLgtmCheckWriter {
   }) async {
     final title = 'WANT_LGTM: waived ($reason)';
     final summary = 'WANT_LGTM directive was removed or waived: $reason.';
-    final checkRun = await _githubChecksUtil.createCheckRun(
-      _config,
-      slug,
-      headSha,
-      Config.kWantLgtmCheckName,
-      status: .completed,
-      conclusion: .neutral,
-      detailsUrl: detailsUrlFor(slug, prNumber),
+    final checkRun = await _createNeutralCheckRun(
+      slug: slug,
+      prNumber: prNumber,
+      headSha: headSha,
       output: CheckRunOutput(title: title, summary: summary),
     );
 
-    existingState
-      ..headSha = headSha
-      ..checkRunId = checkRun.id!
-      ..checkRunStatus = 'completed'
-      ..checkRunConclusion = 'neutral'
-      ..checkRunTitle = title
-      ..directive = null
-      ..updatedAt = DateTime.now().toUtc();
-    await existingState.save(_firestoreService);
-    return existingState;
+    return _saveNeutralState(
+      existingState,
+      headSha: headSha,
+      checkRunId: checkRun.id!,
+      title: title,
+    );
   }
 
   /// Updates an active check run to neutral/waived when the directive is removed or PR closed.
@@ -251,15 +272,12 @@ final class WantLgtmCheckWriter {
           checkRunTitle: title,
           checkRunConclusion: 'neutral',
         );
-    state.checkRunId = checkRunId;
-    state.headSha = headSha;
-    state.checkRunStatus = 'completed';
-    state.checkRunConclusion = 'neutral';
-    state.checkRunTitle = title;
-    state.directive = null;
-    state.updatedAt = DateTime.now().toUtc();
-    await state.save(_firestoreService);
-    return state;
+    return _saveNeutralState(
+      state,
+      headSha: headSha,
+      checkRunId: checkRunId,
+      title: title,
+    );
   }
 
   /// Updates an active check run to neutral/waived when the feature is rolled back.
@@ -294,14 +312,13 @@ final class WantLgtmCheckWriter {
           checkRunTitle: title,
           checkRunConclusion: 'neutral',
         );
-    state.checkRunId = checkRunId;
-    state.headSha = headSha;
-    state.checkRunStatus = 'completed';
-    state.checkRunConclusion = 'neutral';
-    state.checkRunTitle = title;
-    state.updatedAt = DateTime.now().toUtc();
-    await state.save(_firestoreService);
-    return state;
+    return _saveNeutralState(
+      state,
+      headSha: headSha,
+      checkRunId: checkRunId,
+      title: title,
+      clearDirective: false,
+    );
   }
 
   /// Sweeps in-progress WANT_LGTM states on disabled repositories and waives

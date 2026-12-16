@@ -517,8 +517,8 @@ void main() {
             slug,
             headSha,
             Config.kWantLgtmCheckName,
-            status: github.CheckRunStatus.completed,
-            conclusion: github.CheckRunConclusion.neutral,
+            status: .completed,
+            conclusion: .neutral,
             detailsUrl: 'https://github.com/flutter/flutter/pull/12345',
             output: argThat(
               isA<github.CheckRunOutput>()
@@ -588,8 +588,8 @@ void main() {
             slug,
             'new_sha_222',
             Config.kWantLgtmCheckName,
-            status: github.CheckRunStatus.completed,
-            conclusion: github.CheckRunConclusion.neutral,
+            status: .completed,
+            conclusion: .neutral,
             detailsUrl: 'https://github.com/flutter/flutter/pull/12345',
             output: argThat(
               isA<github.CheckRunOutput>()
