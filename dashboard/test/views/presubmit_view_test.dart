@@ -36,6 +36,10 @@ void main() {
 
   setUp(() {
     Intl.defaultLocale = 'en_US';
+    // Job details are rendered by a [DeferredMarkdown], which remembers from
+    // one test to the next that the renderer has been loaded. Start each
+    // test without it, whatever order they run in.
+    DeferredMarkdown.resetForTesting();
     mockCocoonService = MockCocoonService();
     mockAuthService = MockFirebaseAuthService();
 
