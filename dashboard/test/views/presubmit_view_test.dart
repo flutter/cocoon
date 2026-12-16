@@ -14,6 +14,7 @@ import 'package:flutter_dashboard/service/cocoon.dart';
 import 'package:flutter_dashboard/state/build.dart';
 import 'package:flutter_dashboard/state/presubmit.dart';
 import 'package:flutter_dashboard/views/presubmit_view.dart';
+import 'package:flutter_dashboard/widgets/deferred_markdown.dart';
 import 'package:flutter_dashboard/widgets/sha_selector.dart';
 import 'package:flutter_dashboard/widgets/state_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +36,10 @@ void main() {
 
   setUp(() {
     Intl.defaultLocale = 'en_US';
+    // Job details are rendered by a [DeferredMarkdown], which remembers from
+    // one test to the next that the renderer has been loaded. Start each
+    // test without it, whatever order they run in.
+    DeferredMarkdown.resetForTesting();
     mockCocoonService = MockCocoonService();
     mockAuthService = MockFirebaseAuthService();
 
@@ -467,12 +472,19 @@ void main() {
         }
       });
       await tester.pumpAndSettle();
+      final selectableMarkdown = find.byWidgetPredicate(
+        (widget) =>
+            widget is SelectionArea &&
+            widget.child is SingleChildScrollView &&
+            (widget.child as SingleChildScrollView).child is DeferredMarkdown,
+      );
+      expect(selectableMarkdown, findsOneWidget);
+      // The Markdown renderer is loaded on demand; once it has been, it is
+      // what renders the details.
       expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is SelectionArea &&
-              widget.child is SingleChildScrollView &&
-              (widget.child as SingleChildScrollView).child is GptMarkdown,
+        find.descendant(
+          of: selectableMarkdown,
+          matching: find.byType(GptMarkdown),
         ),
         findsOneWidget,
       );
