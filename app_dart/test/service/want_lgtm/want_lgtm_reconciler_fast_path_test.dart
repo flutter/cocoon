@@ -218,6 +218,97 @@ void main() {
     });
 
     test(
+      'non-required repo with eligible trigger skips without GraphQL or GitHub calls',
+      () async {
+        var graphQLQueries = 0;
+        fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+          graphQLQueries++;
+          return createFakeQueryResult(data: const {});
+        };
+
+        for (final sha in <String>[headSha, '']) {
+          final pr = github.PullRequest(
+            number: prNumber,
+            state: 'open',
+            body: 'No directive here',
+            user: github.User(login: 'author1'),
+            head: github.PullRequestHead(sha: sha),
+          );
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: pr,
+            triggerReason: 'opened',
+          );
+          expect(result, isA<WantLgtmReconcileSkipped>());
+          expect(
+            (result as WantLgtmReconcileSkipped).reason,
+            'No WANT_LGTM directive declared',
+          );
+        }
+
+        expect(graphQLQueries, 0);
+        verifyNever(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            any,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: anyNamed('status'),
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'non-required repo with completed/neutral state on older SHA skips GraphQL on new push',
+      () async {
+        final existing = WantLgtmState.initialize(
+          slug: slug,
+          pr: prNumber,
+          headSha: 'sha_old_1',
+          checkRunId: 777009,
+          checkRunStatus: 'completed',
+          checkRunConclusion: 'neutral',
+          checkRunTitle: 'WANT_LGTM: waived (directive removed)',
+        );
+        firestoreService.putDocument(existing);
+
+        var graphQLQueries = 0;
+        fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+          graphQLQueries++;
+          return createFakeQueryResult(data: const {});
+        };
+
+        final pr = github.PullRequest(
+          number: prNumber,
+          state: 'open',
+          body: 'No directive here',
+          user: github.User(login: 'author1'),
+          head: github.PullRequestHead(sha: 'sha_new_2'),
+        );
+
+        final result = await reconciler.reconcilePullRequest(
+          slug,
+          prNumber,
+          pullRequest: pr,
+          triggerReason: 'synchronize',
+        );
+
+        expect(graphQLQueries, 0);
+        expect(result, isA<WantLgtmReconcileSuccess>());
+        final success = result as WantLgtmReconcileSuccess;
+        expect(success.state.headSha, 'sha_old_1');
+        expect(success.state.checkRunId, 777009);
+        verifyZeroInteractions(mockGithubChecksUtil);
+      },
+    );
+
+    test(
       'open PR with valid directive falls back to GraphQL snapshot',
       () async {
         var graphQLQueries = 0;
@@ -284,5 +375,409 @@ void main() {
         expect(success.state.checkRunStatus, 'in_progress');
       },
     );
+
+    github.PullRequest openPr({
+      String body = 'Normal PR without directive',
+      String? sha = headSha,
+    }) => github.PullRequest(
+      number: prNumber,
+      state: 'open',
+      body: body,
+      user: github.User(login: 'author1'),
+      head: sha != null ? github.PullRequestHead(sha: sha) : null,
+    );
+
+    Map<String, Object?> emptyGraphQLSnapshot({
+      required String body,
+      required String? headRefOid,
+    }) {
+      const emptyPage = <String, Object?>{
+        'pageInfo': {'hasNextPage': false, 'endCursor': null},
+        'nodes': <Map<String, Object?>>[],
+      };
+      return {
+        'repository': {
+          'pullRequest': {
+            'state': 'OPEN',
+            'body': body,
+            'headRefOid': headRefOid,
+            'author': {'login': 'author1'},
+            'reviewRequests': emptyPage,
+            'reviews': emptyPage,
+            'timelineItems': emptyPage,
+          },
+        },
+      };
+    }
+
+    void stubCreateCheckRun(int checkRunId) {
+      when(
+        mockGithubChecksUtil.createCheckRun(
+          any,
+          any,
+          any,
+          any,
+          output: anyNamed('output'),
+          conclusion: anyNamed('conclusion'),
+          status: anyNamed('status'),
+          detailsUrl: anyNamed('detailsUrl'),
+        ),
+      ).thenAnswer((_) async => WantLgtmCheckWriter.checkRunWithId(checkRunId));
+    }
+
+    void verifyNoCreateCheckRun() {
+      verifyNever(
+        mockGithubChecksUtil.createCheckRun(
+          any,
+          any,
+          any,
+          any,
+          output: anyNamed('output'),
+          conclusion: anyNamed('conclusion'),
+          status: anyNamed('status'),
+          detailsUrl: anyNamed('detailsUrl'),
+        ),
+      );
+    }
+
+    test(
+      'missing head.sha with existing state falls back to GraphQL snapshot',
+      () async {
+        firestoreService.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: headSha,
+            checkRunId: 777005,
+            checkRunStatus: 'in_progress',
+            checkRunTitle: 'Waiting on alice',
+            directive: 'alice',
+          ),
+        );
+
+        var graphQLQueries = 0;
+        fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+          graphQLQueries++;
+          return createFakeQueryResult(
+            data: emptyGraphQLSnapshot(
+              body: 'Directive removed',
+              headRefOid: headSha,
+            ),
+          );
+        };
+
+        final result = await reconciler.reconcilePullRequest(
+          slug,
+          prNumber,
+          pullRequest: openPr(body: 'Directive removed', sha: null),
+          triggerReason: 'edited',
+        );
+
+        expect(graphQLQueries, 1);
+        expect(result, isA<WantLgtmReconcileSuccess>());
+        verify(
+          mockGithubChecksUtil.updateCheckRun(
+            config,
+            slug,
+            argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 777005)),
+            output: anyNamed('output'),
+            conclusion: github.CheckRunConclusion.neutral,
+            status: github.CheckRunStatus.completed,
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        ).called(1);
+      },
+    );
+
+    group('when WANT_LGTM is required for repo', () {
+      var graphQLQueries = 0;
+
+      setUp(() {
+        graphQLQueries = 0;
+        fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+          graphQLQueries++;
+          return createFakeQueryResult(data: const {});
+        };
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            useForAllRepos: false,
+            enabledRepos: ['flutter/flutter'],
+            requiredRepos: ['flutter/flutter'],
+          ),
+        );
+      });
+
+      for (final triggerReason in const [
+        'opened',
+        'synchronize',
+        'reopened',
+        'check_run_rerequested',
+        WantLgtmReconciler.kBackfillTriggerReason,
+      ]) {
+        test(
+          'posts stateless neutral check run on $triggerReason without GraphQL or Firestore',
+          () async {
+            stubCreateCheckRun(777100);
+
+            final result = await reconciler.reconcilePullRequest(
+              slug,
+              prNumber,
+              pullRequest: openPr(),
+              triggerReason: triggerReason,
+            );
+
+            expect(graphQLQueries, 0);
+            expect(result, isA<WantLgtmReconcileNeutral>());
+            expect((result as WantLgtmReconcileNeutral).checkRun.id, 777100);
+            expect(firestoreService.documents, isEmpty);
+
+            verify(
+              mockGithubChecksUtil.createCheckRun(
+                config,
+                slug,
+                headSha,
+                Config.kWantLgtmCheckName,
+                status: github.CheckRunStatus.completed,
+                conclusion: github.CheckRunConclusion.neutral,
+                detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+                output: argThat(
+                  isA<github.CheckRunOutput>().having(
+                    (o) => o.title,
+                    'title',
+                    'WANT_LGTM: satisfied (no directive)',
+                  ),
+                  named: 'output',
+                ),
+              ),
+            ).called(1);
+          },
+        );
+      }
+
+      for (final triggerReason in const ['edited', 'review_requested', null]) {
+        test(
+          'skips on triggerReason=$triggerReason when existingState is null',
+          () async {
+            final result = await reconciler.reconcilePullRequest(
+              slug,
+              prNumber,
+              pullRequest: openPr(),
+              triggerReason: triggerReason,
+            );
+
+            expect(graphQLQueries, 0);
+            expect(result, isA<WantLgtmReconcileSkipped>());
+            expect(
+              (result as WantLgtmReconcileSkipped).reason,
+              'No WANT_LGTM directive declared',
+            );
+            verifyZeroInteractions(mockGithubChecksUtil);
+            expect(firestoreService.documents, isEmpty);
+          },
+        );
+      }
+
+      test(
+        'falls back to GraphQL when head.sha is missing and posts stateless neutral',
+        () async {
+          fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+            graphQLQueries++;
+            return createFakeQueryResult(
+              data: emptyGraphQLSnapshot(
+                body: 'Normal PR without directive',
+                headRefOid: 'resolved_graphql_sha',
+              ),
+            );
+          };
+          stubCreateCheckRun(777200);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: openPr(sha: ''),
+            triggerReason: 'opened',
+          );
+
+          expect(graphQLQueries, 1);
+          expect(result, isA<WantLgtmReconcileNeutral>());
+          expect((result as WantLgtmReconcileNeutral).checkRun.id, 777200);
+          expect(firestoreService.documents, isEmpty);
+
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              config,
+              slug,
+              'resolved_graphql_sha',
+              Config.kWantLgtmCheckName,
+              status: github.CheckRunStatus.completed,
+              conclusion: github.CheckRunConclusion.neutral,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+              output: anyNamed('output'),
+            ),
+          ).called(1);
+        },
+      );
+
+      test(
+        'self-only directive (WANT_LGTM=@author) posts stateless neutral check run',
+        () async {
+          stubCreateCheckRun(777300);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: openPr(body: 'WANT_LGTM=@author1'),
+            triggerReason: 'opened',
+          );
+
+          expect(graphQLQueries, 0);
+          expect(result, isA<WantLgtmReconcileNeutral>());
+          expect((result as WantLgtmReconcileNeutral).checkRun.id, 777300);
+          expect(firestoreService.documents, isEmpty);
+        },
+      );
+
+      test(
+        'valid directive still evaluates normally as in_progress (never neutral)',
+        () async {
+          fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+            graphQLQueries++;
+            return createFakeQueryResult(
+              data: emptyGraphQLSnapshot(
+                body: 'WANT_LGTM=alice',
+                headRefOid: headSha,
+              ),
+            );
+          };
+          stubCreateCheckRun(777400);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: openPr(body: 'WANT_LGTM=alice'),
+            triggerReason: 'opened',
+          );
+
+          expect(graphQLQueries, 1);
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.verdict, isA<WantLgtmPending>());
+          expect(success.state.checkRunStatus, 'in_progress');
+          expect(success.state.checkRunConclusion, isNull);
+        },
+      );
+
+      test(
+        'invalid directive still evaluates as failure (never neutral)',
+        () async {
+          stubCreateCheckRun(777500);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: openPr(body: 'WANT_LGTM=bad/user'),
+            triggerReason: 'opened',
+          );
+
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.verdict, isA<WantLgtmInvalid>());
+          expect(success.state.checkRunStatus, 'completed');
+          expect(success.state.checkRunConclusion, 'failure');
+        },
+      );
+
+      test(
+        'missing head.sha on ineligible trigger skips without GraphQL fallback',
+        () async {
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: openPr(sha: ''),
+            triggerReason: 'edited',
+          );
+
+          expect(graphQLQueries, 0);
+          expect(result, isA<WantLgtmReconcileSkipped>());
+          expect(
+            (result as WantLgtmReconcileSkipped).reason,
+            'No WANT_LGTM directive declared',
+          );
+          verifyNoCreateCheckRun();
+        },
+      );
+
+      test(
+        'empty headRefOid from GraphQL on required repo skips with descriptive reason',
+        () async {
+          fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+            graphQLQueries++;
+            return createFakeQueryResult(
+              data: emptyGraphQLSnapshot(
+                body: 'Normal PR without directive',
+                headRefOid: null,
+              ),
+            );
+          };
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: openPr(sha: ''),
+            triggerReason: 'opened',
+          );
+
+          expect(graphQLQueries, 1);
+          expect(result, isA<WantLgtmReconcileSkipped>());
+          expect(
+            (result as WantLgtmReconcileSkipped).reason,
+            'Missing head SHA for required WANT_LGTM neutral check run',
+          );
+          verifyNoCreateCheckRun();
+        },
+      );
+
+      test(
+        'stale cross-SHA webhook falls back to GraphQL and does not rewind Firestore state',
+        () async {
+          firestoreService.putDocument(
+            WantLgtmState.initialize(
+              slug: slug,
+              pr: prNumber,
+              headSha: 'sha_newer_2',
+              checkRunId: 777600,
+              checkRunStatus: 'completed',
+              checkRunConclusion: 'neutral',
+              checkRunTitle: 'WANT_LGTM: waived (directive removed)',
+            ),
+          );
+
+          fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
+            graphQLQueries++;
+            return createFakeQueryResult(
+              data: emptyGraphQLSnapshot(
+                body: 'Normal PR without directive',
+                headRefOid: 'sha_newer_2',
+              ),
+            );
+          };
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: openPr(sha: 'sha_stale_1'),
+            triggerReason: 'edited',
+          );
+
+          expect(graphQLQueries, 1);
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.state.headSha, 'sha_newer_2');
+          expect(success.state.checkRunId, 777600);
+          verifyZeroInteractions(mockGithubChecksUtil);
+        },
+      );
+    });
   });
 }

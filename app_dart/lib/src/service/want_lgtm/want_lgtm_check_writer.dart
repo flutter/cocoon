@@ -163,6 +163,62 @@ final class WantLgtmCheckWriter {
     );
   }
 
+  /// Writes a completed, neutral check run for a pull request with no
+  /// WANT_LGTM directive without persisting state in Firestore.
+  Future<CheckRun> writeNeutralNoDirective({
+    required RepositorySlug slug,
+    required int prNumber,
+    required String headSha,
+  }) async {
+    const title = 'WANT_LGTM: satisfied (no directive)';
+    const summary = 'No WANT_LGTM directive declared on this pull request.';
+    return _githubChecksUtil.createCheckRun(
+      _config,
+      slug,
+      headSha,
+      Config.kWantLgtmCheckName,
+      status: .completed,
+      conclusion: .neutral,
+      detailsUrl: detailsUrlFor(slug, prNumber),
+      output: const CheckRunOutput(title: title, summary: summary),
+    );
+  }
+
+  /// Creates a new completed, neutral check run on [headSha] when a pull
+  /// request advances to a new commit after its directive was removed or
+  /// waived, and persists the updated [existingState].
+  Future<WantLgtmState> writeWaivedOnNewHeadSha({
+    required RepositorySlug slug,
+    required int prNumber,
+    required String headSha,
+    required String reason,
+    required WantLgtmState existingState,
+  }) async {
+    final title = 'WANT_LGTM: waived ($reason)';
+    final summary = 'WANT_LGTM directive was removed or waived: $reason.';
+    final checkRun = await _githubChecksUtil.createCheckRun(
+      _config,
+      slug,
+      headSha,
+      Config.kWantLgtmCheckName,
+      status: .completed,
+      conclusion: .neutral,
+      detailsUrl: detailsUrlFor(slug, prNumber),
+      output: CheckRunOutput(title: title, summary: summary),
+    );
+
+    existingState
+      ..headSha = headSha
+      ..checkRunId = checkRun.id!
+      ..checkRunStatus = 'completed'
+      ..checkRunConclusion = 'neutral'
+      ..checkRunTitle = title
+      ..directive = null
+      ..updatedAt = DateTime.now().toUtc();
+    await existingState.save(_firestoreService);
+    return existingState;
+  }
+
   /// Updates an active check run to neutral/waived when the directive is removed or PR closed.
   Future<WantLgtmState> writeWaivedCheckRun({
     required RepositorySlug slug,

@@ -378,7 +378,10 @@ void main() {
 
       fakeGraphQLClient.queryResultForOptions = (QueryOptions options) {
         return createFakeQueryResult(
-          data: createSnapshotResponse(body: 'Directive was removed by author'),
+          data: createSnapshotResponse(
+            body: 'Directive was removed by author',
+            headRefOid: headSha,
+          ),
         );
       };
 
@@ -421,6 +424,382 @@ void main() {
       );
       expect(secondResult, isA<WantLgtmReconcileSuccess>());
       verifyNoMoreInteractions(mockGithubChecksUtil);
+    });
+
+    group('cross-SHA directive removal waivers', () {
+      void setRequiredRepo() {
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            useForAllRepos: false,
+            enabledRepos: ['flutter/flutter'],
+            requiredRepos: ['flutter/flutter'],
+          ),
+        );
+      }
+
+      void setSnapshot({required String body, required String headRefOid}) {
+        fakeGraphQLClient.queryResultForOptions = (QueryOptions options) =>
+            createFakeQueryResult(
+              data: createSnapshotResponse(body: body, headRefOid: headRefOid),
+            );
+      }
+
+      void stubCreateCheckRun(int checkRunId) {
+        when(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            any,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: anyNamed('status'),
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        ).thenAnswer(
+          (_) async => WantLgtmCheckWriter.checkRunWithId(checkRunId),
+        );
+      }
+
+      void stubUpdateCheckRun({Object? error}) {
+        final call = when(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: anyNamed('status'),
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        );
+        if (error != null) {
+          call.thenThrow(error);
+        } else {
+          call.thenAnswer((_) async {});
+        }
+      }
+
+      void seedState({
+        required int checkRunId,
+        required String status,
+        String? conclusion,
+        String? directive,
+      }) {
+        firestoreService.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: prNumber,
+            headSha: 'sha_old_1',
+            checkRunId: checkRunId,
+            checkRunStatus: status,
+            checkRunConclusion: conclusion,
+            checkRunTitle: status == 'in_progress'
+                ? 'Waiting on alice'
+                : 'WANT_LGTM: waived (directive removed)',
+            directive: directive,
+          ),
+        );
+      }
+
+      test(
+        'creates new neutral check run on new headSha in required repo when prior state was completed/neutral',
+        () async {
+          setRequiredRepo();
+          seedState(
+            checkRunId: 555101,
+            status: 'completed',
+            conclusion: 'neutral',
+          );
+          setSnapshot(
+            body: 'PR without directive after new push',
+            headRefOid: 'sha_new_2',
+          );
+          stubCreateCheckRun(555102);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.state.headSha, 'sha_new_2');
+          expect(success.state.checkRunId, 555102);
+          expect(success.state.checkRunStatus, 'completed');
+          expect(success.state.checkRunConclusion, 'neutral');
+          expect(success.state.directive, isNull);
+
+          verifyNever(
+            mockGithubChecksUtil.updateCheckRun(
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          );
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              config,
+              slug,
+              'sha_new_2',
+              Config.kWantLgtmCheckName,
+              status: github.CheckRunStatus.completed,
+              conclusion: github.CheckRunConclusion.neutral,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+              output: anyNamed('output'),
+            ),
+          ).called(1);
+
+          // Subsequent reconcile on sha_new_2 is idempotent.
+          final secondResult = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(secondResult, isA<WantLgtmReconcileSuccess>());
+          verifyNoMoreInteractions(mockGithubChecksUtil);
+        },
+      );
+
+      test(
+        'waives old in_progress run AND creates new neutral check run on new headSha in required repo',
+        () async {
+          setRequiredRepo();
+          seedState(
+            checkRunId: 555201,
+            status: 'in_progress',
+            directive: 'alice',
+          );
+          setSnapshot(
+            body: 'Directive removed and new commit pushed',
+            headRefOid: 'sha_new_2',
+          );
+          stubUpdateCheckRun();
+          stubCreateCheckRun(555202);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.state.headSha, 'sha_new_2');
+          expect(success.state.checkRunId, 555202);
+          expect(success.state.checkRunStatus, 'completed');
+          expect(success.state.checkRunConclusion, 'neutral');
+          expect(success.state.directive, isNull);
+
+          verifyInOrder([
+            mockGithubChecksUtil.updateCheckRun(
+              config,
+              slug,
+              argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555201)),
+              output: anyNamed('output'),
+              conclusion: github.CheckRunConclusion.neutral,
+              status: github.CheckRunStatus.completed,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+            ),
+            mockGithubChecksUtil.createCheckRun(
+              config,
+              slug,
+              'sha_new_2',
+              Config.kWantLgtmCheckName,
+              status: github.CheckRunStatus.completed,
+              conclusion: github.CheckRunConclusion.neutral,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+              output: anyNamed('output'),
+            ),
+          ]);
+        },
+      );
+
+      test(
+        'does not create new check run on new headSha in non-required repo when prior state was completed/neutral',
+        () async {
+          seedState(
+            checkRunId: 555301,
+            status: 'completed',
+            conclusion: 'neutral',
+          );
+          setSnapshot(
+            body: 'PR without directive after new push',
+            headRefOid: 'sha_new_2',
+          );
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.state.headSha, 'sha_old_1');
+          expect(success.state.checkRunId, 555301);
+          verifyZeroInteractions(mockGithubChecksUtil);
+        },
+      );
+
+      test(
+        'waives old in_progress run without creating new run on new headSha in non-required repo',
+        () async {
+          seedState(
+            checkRunId: 555401,
+            status: 'in_progress',
+            directive: 'alice',
+          );
+          setSnapshot(
+            body: 'Directive removed and new commit pushed',
+            headRefOid: 'sha_new_2',
+          );
+          stubUpdateCheckRun();
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.state.headSha, 'sha_old_1');
+          expect(success.state.checkRunId, 555401);
+          expect(success.state.checkRunStatus, 'completed');
+          expect(success.state.checkRunConclusion, 'neutral');
+          expect(success.state.directive, isNull);
+
+          verify(
+            mockGithubChecksUtil.updateCheckRun(
+              config,
+              slug,
+              argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555401)),
+              output: anyNamed('output'),
+              conclusion: github.CheckRunConclusion.neutral,
+              status: github.CheckRunStatus.completed,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+            ),
+          ).called(1);
+          verifyNever(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          );
+        },
+      );
+
+      test(
+        'still posts neutral check run on new headSha when waiving stale in_progress run throws in required repo',
+        () async {
+          setRequiredRepo();
+          seedState(
+            checkRunId: 555501,
+            status: 'in_progress',
+            directive: 'alice',
+          );
+          setSnapshot(
+            body: 'Directive removed and new commit pushed',
+            headRefOid: 'sha_new_2',
+          );
+          stubUpdateCheckRun(error: Exception('stale check run 404'));
+          stubCreateCheckRun(555502);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(result, isA<WantLgtmReconcileSuccess>());
+          final success = result as WantLgtmReconcileSuccess;
+          expect(success.state.headSha, 'sha_new_2');
+          expect(success.state.checkRunId, 555502);
+          expect(success.state.checkRunStatus, 'completed');
+          expect(success.state.checkRunConclusion, 'neutral');
+          expect(success.state.directive, isNull);
+
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              config,
+              slug,
+              'sha_new_2',
+              Config.kWantLgtmCheckName,
+              status: github.CheckRunStatus.completed,
+              conclusion: github.CheckRunConclusion.neutral,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+              output: anyNamed('output'),
+            ),
+          ).called(1);
+        },
+      );
+
+      test(
+        'returns skipped when GraphQL returns empty headRefOid on required repo with existing state',
+        () async {
+          setRequiredRepo();
+          seedState(
+            checkRunId: 555601,
+            status: 'completed',
+            conclusion: 'neutral',
+          );
+          setSnapshot(body: 'Directive removed', headRefOid: '');
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(result, isA<WantLgtmReconcileSkipped>());
+          expect(
+            (result as WantLgtmReconcileSkipped).reason,
+            'Missing head SHA for required WANT_LGTM neutral check run',
+          );
+          verifyZeroInteractions(mockGithubChecksUtil);
+        },
+      );
+
+      test(
+        'rethrows stale in_progress waiver failure in non-required repo and when headRefOid is empty in required repo',
+        () async {
+          seedState(
+            checkRunId: 555701,
+            status: 'in_progress',
+            directive: 'alice',
+          );
+          setSnapshot(body: 'Directive removed', headRefOid: 'sha_new_2');
+          stubUpdateCheckRun(error: Exception('transient GitHub error'));
+
+          await expectLater(
+            reconciler.reconcilePullRequest(
+              slug,
+              prNumber,
+              triggerReason: 'synchronize',
+            ),
+            throwsA(isA<Exception>()),
+          );
+
+          setRequiredRepo();
+          setSnapshot(body: 'Directive removed', headRefOid: '');
+
+          await expectLater(
+            reconciler.reconcilePullRequest(
+              slug,
+              prNumber,
+              triggerReason: 'synchronize',
+            ),
+            throwsA(isA<Exception>()),
+          );
+        },
+      );
     });
 
     test(
