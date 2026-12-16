@@ -198,6 +198,38 @@ final class _FailOnceReconciler extends _FakeWantLgtmReconciler {
   }
 }
 
+final class _FailingMergeGroupReconciler extends _FakeWantLgtmReconciler {
+  _FailingMergeGroupReconciler({this.failCount, Object? error, this.onFail})
+    : error = error ?? Exception('transient merge_group WANT_LGTM failure');
+
+  final int? failCount;
+  final Object error;
+  final Never Function()? onFail;
+  var _attempts = 0;
+
+  int get attempts => _attempts;
+
+  @override
+  Future<github.CheckRun> reconcileMergeGroup({
+    required RepositorySlug slug,
+    required int prNumber,
+    required String mergeGroupSha,
+  }) async {
+    _attempts++;
+    if (failCount == null || _attempts <= failCount!) {
+      if (onFail != null) {
+        onFail!();
+      }
+      throw error;
+    }
+    return super.reconcileMergeGroup(
+      slug: slug,
+      prNumber: prNumber,
+      mergeGroupSha: mergeGroupSha,
+    );
+  }
+}
+
 final class _TrackingCacheService extends InMemoryCacheService {
   _TrackingCacheService(this.events);
 
@@ -1256,6 +1288,7 @@ void main() {
   GithubWebhookSubscription buildWebhook({
     CacheService? cacheOverride,
     WantLgtmReconciler? reconcilerOverride,
+    DateTime Function()? nowOverride,
   }) => GithubWebhookSubscription(
     cache: cacheOverride ?? CacheService.inMemory(),
     config: config,
@@ -1272,7 +1305,389 @@ void main() {
         }) => pullRequestLabelProcessor,
     wantLgtmReconciler: reconcilerOverride ?? fakeReconciler,
     githubChecksUtil: mockGithubChecksUtil,
+    now: nowOverride ?? DateTime.now,
   );
+
+  group('merge_group WANT_LGTM retry resilience and dedupe', () {
+    final fixedNow = DateTime.utc(2026, 12, 14, 12);
+    const mergeGroupHeadRef =
+        'refs/heads/gh-readonly-queue/master/pr-42-deadbeef1234';
+
+    test(
+      'required CI repo merge_group failure within 15m returns 503 and skips scheduler',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/flutter'],
+            requiredRepos: const <String>['flutter/flutter'],
+          ),
+        );
+        final recordingCache = _RecordingLockCacheService(<String>[]);
+        final failingReconciler = _FailingMergeGroupReconciler(failCount: 1);
+        final retryWebhook = buildWebhook(
+          cacheOverride: recordingCache,
+          reconcilerOverride: failingReconciler,
+          nowOverride: () => fixedNow,
+        );
+
+        tester.message = generateMergeGroupMessage(
+          action: 'checks_requested',
+          message: 'Checks requested for merge group',
+          repository: 'flutter/flutter',
+          headSha: headSha,
+          headRef: mergeGroupHeadRef,
+          publishTime: fixedNow.subtract(const Duration(minutes: 5)),
+        );
+
+        final firstResponse = await tester.post(retryWebhook);
+        expect(firstResponse.statusCode, 503);
+        expect(failingReconciler.mgCalls, isEmpty);
+        expect(
+          recordingCache.setTtls.containsKey(
+            'want_lgtm_mg_done:flutter_flutter_$headSha',
+          ),
+          isFalse,
+        );
+        verifyNever(
+          scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: anyNamed('mergeGroupEvent'),
+          ),
+        );
+
+        // Subsequent retry succeeds, caches done key, and schedules LUCI tasks.
+        final secondResponse = await tester.post(retryWebhook);
+        expect(secondResponse, same(Response.emptyOk));
+        expect(failingReconciler.mgCalls, hasLength(1));
+        expect(
+          recordingCache.setTtls['want_lgtm_mg_done:flutter_flutter_$headSha'],
+          const Duration(days: 7),
+        );
+        verify(
+          scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: anyNamed('mergeGroupEvent'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'required non-CI repo (flutter/rfc) merge_group failure within 15m returns 503',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/rfc'],
+            requiredRepos: const <String>['flutter/rfc'],
+          ),
+        );
+        gerritService.commitsValue = const [];
+        final failingReconciler = _FailingMergeGroupReconciler();
+        final retryWebhook = buildWebhook(
+          reconcilerOverride: failingReconciler,
+          nowOverride: () => fixedNow,
+        );
+
+        tester.message = generateMergeGroupMessage(
+          action: 'checks_requested',
+          message: 'Checks requested for merge group',
+          repository: 'flutter/rfc',
+          headSha: headSha,
+          headRef: 'refs/heads/gh-readonly-queue/main/pr-7-deadbeef1234',
+          publishTime: fixedNow.subtract(const Duration(minutes: 5)),
+        );
+
+        final response = await tester.post(retryWebhook);
+        expect(response.statusCode, 503);
+        expect(failingReconciler.attempts, 1);
+        verifyNever(
+          scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: anyNamed('mergeGroupEvent'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'required repo merge_group failure after >= 15m ACKs 200 OK and proceeds on CI repo',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/flutter', 'flutter/rfc'],
+            requiredRepos: const <String>['flutter/flutter', 'flutter/rfc'],
+          ),
+        );
+        final recordingCache = _RecordingLockCacheService(<String>[]);
+        final failingReconciler = _FailingMergeGroupReconciler();
+        final expiredWebhook = buildWebhook(
+          cacheOverride: recordingCache,
+          reconcilerOverride: failingReconciler,
+          nowOverride: () => fixedNow,
+        );
+
+        // Exact 15-minute boundary on CI repo: ACKs 200 and schedules CI tasks.
+        tester.message = generateMergeGroupMessage(
+          action: 'checks_requested',
+          message: 'Checks requested for merge group',
+          repository: 'flutter/flutter',
+          headSha: headSha,
+          headRef: mergeGroupHeadRef,
+          publishTime: fixedNow.subtract(const Duration(minutes: 15)),
+        );
+
+        final ciResponse = await tester.post(expiredWebhook);
+        expect(ciResponse, same(Response.emptyOk));
+        expect(failingReconciler.attempts, 1);
+        expect(
+          recordingCache.setTtls.containsKey(
+            'want_lgtm_mg_done:flutter_flutter_$headSha',
+          ),
+          isFalse,
+        );
+        verify(
+          scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: anyNamed('mergeGroupEvent'),
+          ),
+        ).called(1);
+
+        // Expired window on non-CI repo: ACKs 200 without looping or scheduling CI.
+        tester.message = generateMergeGroupMessage(
+          action: 'checks_requested',
+          message: 'Checks requested for merge group',
+          repository: 'flutter/rfc',
+          headSha: headSha,
+          headRef: 'refs/heads/gh-readonly-queue/main/pr-7-deadbeef1234',
+          publishTime: fixedNow.subtract(const Duration(minutes: 16)),
+        );
+
+        final nonCiResponse = await tester.post(expiredWebhook);
+        expect(nonCiResponse, same(Response.emptyOk));
+        expect(failingReconciler.attempts, 2);
+        expect(
+          recordingCache.setTtls.containsKey(
+            'want_lgtm_mg_done:flutter_rfc_$headSha',
+          ),
+          isFalse,
+        );
+        verifyNoMoreInteractions(scheduler);
+      },
+    );
+
+    test(
+      'retry after WANT_LGTM succeeded hits want_lgtm_mg_done cache and skips duplicate reconcileMergeGroup',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/flutter'],
+            requiredRepos: const <String>['flutter/flutter'],
+          ),
+        );
+        var schedulerAttempts = 0;
+        when(
+          scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: anyNamed('mergeGroupEvent'),
+          ),
+        ).thenAnswer((_) async {
+          schedulerAttempts++;
+          if (schedulerAttempts == 1) {
+            throw StateError('LUCI scheduling transient failure');
+          }
+        });
+
+        final recordingCache = _RecordingLockCacheService(<String>[]);
+        final retryWebhook = buildWebhook(
+          cacheOverride: recordingCache,
+          nowOverride: () => fixedNow,
+        );
+
+        tester.message = generateMergeGroupMessage(
+          action: 'checks_requested',
+          message: 'Checks requested for merge group',
+          repository: 'flutter/flutter',
+          headSha: headSha,
+          headRef: mergeGroupHeadRef,
+          publishTime: fixedNow.subtract(const Duration(minutes: 1)),
+        );
+
+        // Attempt 1: WANT_LGTM succeeds and writes cache key, then scheduler throws.
+        await expectLater(
+          tester.post(retryWebhook),
+          throwsA(isA<StateError>()),
+        );
+        expect(fakeReconciler.mgCalls, hasLength(1));
+        expect(
+          recordingCache.setTtls['want_lgtm_mg_done:flutter_flutter_$headSha'],
+          const Duration(days: 7),
+        );
+
+        // Attempt 2: Pub/Sub retry hits cache and skips reconcileMergeGroup.
+        final retryResponse = await tester.post(retryWebhook);
+        expect(retryResponse, same(Response.emptyOk));
+        expect(fakeReconciler.mgCalls, hasLength(1));
+        expect(schedulerAttempts, 2);
+      },
+    );
+
+    test(
+      'non-required repo merge_group failure preserves best-effort 200 OK behavior',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/flutter', 'flutter/rfc'],
+            requiredRepos: const <String>[],
+          ),
+        );
+        final bestEffortWebhook = buildWebhook(
+          reconcilerOverride: _FailingMergeGroupReconciler(),
+          nowOverride: () => fixedNow,
+        );
+
+        tester.message = generateMergeGroupMessage(
+          action: 'checks_requested',
+          message: 'Checks requested for merge group',
+          repository: 'flutter/flutter',
+          headSha: headSha,
+          headRef: mergeGroupHeadRef,
+          publishTime: fixedNow.subtract(const Duration(minutes: 2)),
+        );
+
+        final ciResponse = await tester.post(bestEffortWebhook);
+        expect(ciResponse, same(Response.emptyOk));
+        verify(
+          scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: anyNamed('mergeGroupEvent'),
+          ),
+        ).called(1);
+
+        tester.message = generateMergeGroupMessage(
+          action: 'checks_requested',
+          message: 'Checks requested for merge group',
+          repository: 'flutter/rfc',
+          headSha: headSha,
+          headRef: 'refs/heads/gh-readonly-queue/main/pr-7-deadbeef1234',
+          publishTime: fixedNow.subtract(const Duration(minutes: 2)),
+        );
+
+        final nonCiResponse = await tester.post(bestEffortWebhook);
+        expect(nonCiResponse, same(Response.emptyOk));
+      },
+    );
+
+    test(
+      'required repo merge_group permanent errors short-circuit to 200 OK and proceed',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/flutter'],
+            requiredRepos: const <String>['flutter/flutter'],
+          ),
+        );
+        final dummyGitHub = GitHub();
+        final permanentErrors = <Object>[
+          NotFound(dummyGitHub, 'merge group not found'),
+          BadRequest(dummyGitHub, 'bad request'),
+          ValidationFailed(dummyGitHub, 'validation failed'),
+          StateError('missing githubAppInstallations entry'),
+        ];
+
+        for (final error in permanentErrors) {
+          final recordingCache = _RecordingLockCacheService(<String>[]);
+          final failingReconciler = _FailingMergeGroupReconciler(error: error);
+          final webhook = buildWebhook(
+            cacheOverride: recordingCache,
+            reconcilerOverride: failingReconciler,
+            nowOverride: () => fixedNow,
+          );
+          tester.message = generateMergeGroupMessage(
+            action: 'checks_requested',
+            message: 'Checks requested for merge group',
+            repository: 'flutter/flutter',
+            headSha: headSha,
+            headRef: mergeGroupHeadRef,
+            publishTime: fixedNow.subtract(const Duration(minutes: 1)),
+          );
+
+          final response = await tester.post(webhook);
+          expect(
+            response,
+            same(Response.emptyOk),
+            reason: 'Permanent error ${error.runtimeType} must not retry',
+          );
+          expect(failingReconciler.attempts, 1);
+          expect(
+            recordingCache.setTtls.containsKey(
+              'want_lgtm_mg_done:flutter_flutter_$headSha',
+            ),
+            isFalse,
+          );
+        }
+
+        verify(
+          scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: anyNamed('mergeGroupEvent'),
+          ),
+        ).called(permanentErrors.length);
+      },
+    );
+
+    test(
+      'required repo merge_group retries AccessForbidden (HTTP 401) and TypeError with 503',
+      () async {
+        config.dynamicConfig = DynamicConfig(
+          wantLgtm: WantLgtmFlags(
+            enabled: true,
+            enabledRepos: const <String>['flutter/flutter'],
+            requiredRepos: const <String>['flutter/flutter'],
+          ),
+        );
+        final dummyGitHub = GitHub();
+        final retryableCases = <String, _FailingMergeGroupReconciler>{
+          'AccessForbidden (HTTP 401)': _FailingMergeGroupReconciler(
+            error: AccessForbidden(dummyGitHub),
+          ),
+          'TypeError (headerless 5xx)': _FailingMergeGroupReconciler(
+            onFail: () {
+              // Simulates package:github null-asserting a missing content-type header.
+              const Object raw = 'not-a-map';
+              throw (raw as Map<String, Object?>);
+            },
+          ),
+        };
+
+        for (final MapEntry(:key, :value) in retryableCases.entries) {
+          final webhook = buildWebhook(
+            reconcilerOverride: value,
+            nowOverride: () => fixedNow,
+          );
+          tester.message = generateMergeGroupMessage(
+            action: 'checks_requested',
+            message: 'Checks requested for merge group',
+            repository: 'flutter/flutter',
+            headSha: headSha,
+            headRef: mergeGroupHeadRef,
+            publishTime: fixedNow.subtract(const Duration(minutes: 1)),
+          );
+
+          final response = await tester.post(webhook);
+          expect(
+            response.statusCode,
+            503,
+            reason: 'Retryable error $key must return 503',
+          );
+        }
+
+        verifyNever(
+          scheduler.handleMergeGroupEvent(
+            mergeGroupEvent: anyNamed('mergeGroupEvent'),
+          ),
+        );
+      },
+    );
+  });
 
   group('WANT_LGTM-only repository routing (flutter/rfc)', () {
     final rfcSlug = RepositorySlug('flutter', 'rfc');
