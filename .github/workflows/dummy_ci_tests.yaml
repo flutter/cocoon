@@ -3,8 +3,10 @@
 # `app_dart_tests.yaml` and `dashboard_tests.yaml`) rather than part of
 # `packages_checks.yaml` because `dummy_ci` is intentionally outside the root
 # pub workspace (pure Dart, no Flutter dependency) and should not run on
-# unrelated Cocoon PRs. All `run` steps execute inside `dummy_ci/` via
-# `defaults.run.working-directory`.
+# unrelated Cocoon PRs, while still re-running when shared `packages/` path
+# dependencies or `Dockerfile.dummy_ci` change. All `run` steps execute inside
+# `dummy_ci/` via `defaults.run.working-directory` except the repository-root
+# Docker build step.
 name: Test dummy_ci
 
 permissions:
@@ -14,12 +16,24 @@ on:
   pull_request:
     paths:
       - "dummy_ci/**"
+      - "packages/cocoon_common/**"
+      - "packages/cocoon_server/**"
+      - "Dockerfile.dummy_ci"
+      - "Dockerfile.dummy_ci.dockerignore"
       - ".github/workflows/dummy_ci_tests.yaml"
   push:
     branches: [main]
     paths:
       - "dummy_ci/**"
+      - "packages/cocoon_common/**"
+      - "packages/cocoon_server/**"
+      - "Dockerfile.dummy_ci"
+      - "Dockerfile.dummy_ci.dockerignore"
       - ".github/workflows/dummy_ci_tests.yaml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test-dummy-ci:
@@ -50,3 +64,9 @@ jobs:
 
       - name: Dart test
         run: dart test --test-randomize-ordering-seed=random --reporter expanded
+
+      - name: Build Docker image
+        working-directory: .
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: docker build -f Dockerfile.dummy_ci .

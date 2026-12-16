@@ -11,7 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:jose_plus/jose.dart';
 import 'package:logging/logging.dart';
 
-import '../cache/ttl_value.dart';
+import 'ttl_value.dart';
 
 final Logger _log = Logger('JwksClient');
 

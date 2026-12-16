@@ -5,7 +5,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:dummy_ci/dummy_ci.dart';
+import 'package:cocoon_server/ttl_value.dart';
 import 'package:test/test.dart';
 
 void main() {

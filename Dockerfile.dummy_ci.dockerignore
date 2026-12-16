@@ -1,0 +1,44 @@
+# Copyright 2026 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# BuildKit per-Dockerfile ignore rules (and `--ignore-file` for `gcloud builds
+# submit`) for `Dockerfile.dummy_ci`.
+# Scoped to `Dockerfile.dummy_ci` rather than a repository-root `.dockerignore`
+# so sibling Dockerfiles (such as `Dockerfile.app_dart`, which copies
+# `app_dart/build` produced by `cloud_build/dashboard_build.sh`) are unaffected.
+#
+# Ignore everything in the repository root except the Dockerfile, this ignore
+# file, and the manifests/sources copied by `Dockerfile.dummy_ci`, explicitly
+# unlocking parent directories so BuildKit and `gcloud` both traverse only the
+# allowlisted subtrees.
+*
+!Dockerfile.dummy_ci
+!Dockerfile.dummy_ci.dockerignore
+!packages/
+packages/*
+!packages/cocoon_common/
+packages/cocoon_common/*
+!packages/cocoon_common/pubspec.yaml
+!packages/cocoon_common/lib/
+!packages/cocoon_common/lib/**
+!packages/cocoon_server/
+packages/cocoon_server/*
+!packages/cocoon_server/pubspec.yaml
+!packages/cocoon_server/lib/
+!packages/cocoon_server/lib/**
+!dummy_ci/
+dummy_ci/*
+!dummy_ci/pubspec.yaml
+!dummy_ci/pubspec.lock
+!dummy_ci/bin/
+!dummy_ci/bin/**
+!dummy_ci/lib/
+!dummy_ci/lib/**
+dummy_ci/lib/testing.dart
+dummy_ci/lib/src/fakes/
+dummy_ci/lib/src/fakes/**
+**/.*
+**/*~
+**/gha-creds-*.json
+dummy_ci/bin/*.exe

@@ -5,6 +5,7 @@
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server/jwks_client.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

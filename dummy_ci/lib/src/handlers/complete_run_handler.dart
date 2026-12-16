@@ -7,11 +7,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server/jwks_client.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
 import '../auth/ed25519_jwt_signer.dart';
-import '../auth/jwks_client.dart';
 import '../auth/oidc_verifier.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/task_record.dart';

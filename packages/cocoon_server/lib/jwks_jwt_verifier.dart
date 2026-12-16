@@ -7,8 +7,8 @@ import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:jose_plus/jose.dart';
 
-import '../model/ed25519_jwk.dart';
 import 'jwks_client.dart';
+import 'src/jwks_key_id.dart';
 
 final RegExp _controlCharsPattern = RegExp(r'[\x00-\x1F\x7F]');
 const int _kMaxDiagnosticChars = 80;
@@ -16,10 +16,10 @@ const int _kMaxDiagnosticChars = 80;
 /// Shared compact JWS signature and temporal-claim verifier backed by
 /// [JwksClient].
 ///
-/// Used internally by both `CocoonJwtVerifier` (`EdDSA`) and
-/// `GoogleOidcVerifier` (`RS256`) so structural parsing, JWK metadata checks,
-/// cryptographic verification, and `iat`/`exp`/`nbf` clock-skew validation
-/// share a single implementation.
+/// Used by algorithm-specific JWT verifiers (for example, `EdDSA`, `ES384`,
+/// or `RS256`) so structural parsing, JWK metadata checks, cryptographic
+/// verification, and `iat`/`exp`/`nbf` clock-skew validation share a single
+/// implementation.
 final class JwksJwtVerifier<E extends Exception> {
   /// Creates a [JwksJwtVerifier].
   JwksJwtVerifier({
@@ -42,7 +42,7 @@ final class JwksJwtVerifier<E extends Exception> {
 
   final JwksClient _jwksClient;
 
-  /// Expected JWS `alg` value (for example, `EdDSA` or `RS256`).
+  /// Expected JWS `alg` value (for example, `EdDSA`, `ES384`, or `RS256`).
   final String algorithm;
 
   /// Short label prefixed to verification error messages (`JWT` or `OIDC`).

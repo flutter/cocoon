@@ -14,6 +14,8 @@ environment:
 
 dependencies:
   clock: ^1.1.2
+  cocoon_server:
+    path: ../packages/cocoon_server
   collection: ^1.19.1
   crypto: ^3.0.6
   google_cloud: ^0.5.0

@@ -5,11 +5,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cocoon_server/jwks_client.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
 import '../auth/cocoon_jwt_verifier.dart';
-import '../auth/jwks_client.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/task_record.dart';
 import '../service/task_store.dart';

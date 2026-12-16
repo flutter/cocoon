@@ -14,6 +14,8 @@ import 'package:pointycastle/ecc/curves/secp384r1.dart';
 import 'package:pointycastle/ecc/ecc_fp.dart' as ec_fp;
 import 'package:x509_plus/x509.dart' as x509;
 
+export 'src/jwks_key_id.dart' show isValidJwksKeyId;
+
 /// Size in bytes of a NIST P-384 field coordinate (`x` or `y`) or scalar (`r`/`s`).
 const int kEcP384CoordinateLength = 48;
 
@@ -31,7 +33,6 @@ const int kEcP384Base64UrlCoordinateLength = 64;
 /// (RFC 7518 Section 3.4).
 const String kEs384Algorithm = 'ES384';
 
-const int _kMaxJwksKeyIdLength = 128;
 const String _kEcPublicKeyOid = '1.2.840.10045.2.1';
 const String _kSecp384r1Oid = '1.3.132.0.34';
 
@@ -42,14 +43,7 @@ final BigInt _p384A = _p384Curve.a!.toBigInteger()!;
 final BigInt _p384B = _p384Curve.b!.toBigInteger()!;
 final BigInt _p384Order = _p384Domain.n;
 
-final RegExp _validKidPattern = RegExp(r'^[A-Za-z0-9_-]+$');
 final RegExp _validP384CoordinatePattern = RegExp(r'^[A-Za-z0-9_-]{64}$');
-
-/// Returns whether [kid] is a non-empty base64url Key ID within length limits.
-bool isValidJwksKeyId(String kid) =>
-    kid.isNotEmpty &&
-    kid.length <= _kMaxJwksKeyIdLength &&
-    _validKidPattern.hasMatch(kid);
 
 /// RFC 7518 Section 6.2.1 Elliptic Curve (`EC`) JSON Web Key representation of
 /// a NIST `P-384` public key for `ES384` signature verification.
