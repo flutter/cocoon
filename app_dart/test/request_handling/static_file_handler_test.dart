@@ -346,6 +346,73 @@ void main() {
           throwsA(const TypeMatcher<NotFoundException>()),
         );
       });
+
+      group('reads the file to compute its ETag', () {
+        /// How many times the contents of main.dart.js were read whole,
+        /// which is how the handler computes the tag. (Serving the file
+        /// opens it instead.)
+        late int reads;
+
+        /// Makes the next read fail when set.
+        Object? readError;
+
+        setUp(() {
+          reads = 0;
+          readError = null;
+          fs = MemoryFileSystem.test(
+            opHandle: (String path, FileSystemOp operation) {
+              if (operation == FileSystemOp.read && path.endsWith(mainJs)) {
+                reads++;
+                if (readError case final error?) {
+                  readError = null;
+                  throw error;
+                }
+              }
+            },
+          );
+          fs.file('build/web/$mainJs')
+            ..createSync(recursive: true)
+            ..writeAsStringSync(mainJsContent);
+        });
+
+        test('once for requests that arrive together', () async {
+          final responses = await Future.wait([
+            for (var i = 0; i < 5; i++) getFile(mainJs),
+          ]);
+
+          expect(reads, 1);
+          final etags = {
+            for (final response in responses)
+              response.headers[HttpHeaders.etagHeader],
+          };
+          expect(etags, hasLength(1));
+          expect(etags.single, matches(RegExp(r'^"[0-9a-f]{32}"$')));
+          for (final response in responses) {
+            await expectFile(response, mainJsContent);
+          }
+
+          // And not again for the requests after those.
+          await getFile(mainJs);
+          expect(reads, 1);
+        });
+
+        test('again after it could not be read', () async {
+          readError = const FileSystemException('The disk is on fire');
+          final failed = [for (var i = 0; i < 3; i++) getFile(mainJs)];
+          for (final response in failed) {
+            await expectLater(response, throwsA(isA<FileSystemException>()));
+          }
+          expect(reads, 1);
+
+          final response = await getFile(mainJs);
+          await expectFile(response, mainJsContent);
+          expect(
+            response.headers[HttpHeaders.etagHeader],
+            matches(RegExp(r'^"[0-9a-f]{32}"$')),
+          );
+          expect(reads, 2);
+        });
+      });
     });
   });
 }

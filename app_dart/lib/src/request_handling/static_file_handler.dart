@@ -109,6 +109,12 @@ final class StaticFileHandler extends RequestHandler {
   /// time, on the other hand, is that of the build). Reading the whole file
   /// for each request would defeat the purpose, so the tag is remembered for
   /// as long as the size and modification time of the file stay the same.
+  ///
+  /// What is remembered is the computation, from the moment it starts.
+  /// Requests that arrive while a file is being read and hashed wait for
+  /// that one result instead of each doing the same again: for the compiled
+  /// dashboard that is several megabytes to read, and over a tenth of a
+  /// second of hashing during which the server answers nobody.
   Future<String> _entityTagFor(File file, FileStat stat) async {
     final tags = _entityTags[fs] ??= <String, _EntityTag>{};
     final known = tags[file.path];
@@ -117,10 +123,22 @@ final class StaticFileHandler extends RequestHandler {
         known.modified == stat.modified) {
       return known.value;
     }
+    final tag = _EntityTag(_computeEntityTag(file), stat.size, stat.modified);
+    tags[file.path] = tag;
+    try {
+      return await tag.value;
+    } catch (_) {
+      // A failure is not remembered: the next request reads the file again.
+      if (identical(tags[file.path], tag)) {
+        tags.remove(file.path);
+      }
+      rethrow;
+    }
+  }
+
+  static Future<String> _computeEntityTag(File file) async {
     final digest = sha256.convert(await file.readAsBytes());
-    final value = '"${digest.toString().substring(0, 32)}"';
-    tags[file.path] = _EntityTag(value, stat.size, stat.modified);
-    return value;
+    return '"${digest.toString().substring(0, 32)}"';
   }
 
   /// Whether [request] is conditional on the file having changed, and it has
@@ -162,7 +180,8 @@ final class StaticFileHandler extends RequestHandler {
 final class _EntityTag {
   const _EntityTag(this.value, this.size, this.modified);
 
-  final String value;
+  /// The tag, once it has been computed.
+  final Future<String> value;
   final int size;
   final DateTime modified;
 }
