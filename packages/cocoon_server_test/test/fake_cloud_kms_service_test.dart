@@ -4,37 +4,36 @@
 
 import 'dart:typed_data';
 
-import 'package:cocoon_integration_test/testing.dart';
+import 'package:cocoon_server/ec_p384_jwk.dart';
+import 'package:cocoon_server_test/fake_cloud_kms_service.dart';
+import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:cocoon_server_test/test_logging.dart';
-import 'package:cocoon_service/cocoon_service.dart';
 import 'package:test/test.dart';
 
 void main() {
   useTestLoggerPerTest();
 
   const cryptoKeyName =
-      'projects/flutter-dashboard/locations/global/keyRings/cocoon-jwks/cryptoKeys/pluggable-ci';
+      'projects/flutter-dashboard/locations/global/'
+      'keyRings/cocoon-jwks/cryptoKeys/pluggable-ci';
   const version1 = '$cryptoKeyName/cryptoKeyVersions/1';
   const version2 = '$cryptoKeyName/cryptoKeyVersions/2';
   const version10 = '$cryptoKeyName/cryptoKeyVersions/10';
-
-  const rfcPublicPem =
-      '-----BEGIN PUBLIC KEY-----\n'
-      'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n'
-      '-----END PUBLIC KEY-----';
 
   group('FakeCloudKmsService', () {
     test('constructor seeds valid initial versions', () async {
       final fake = FakeCloudKmsService(
         versions: const <String, FakeKmsKeyVersion>{
-          version1: FakeKmsKeyVersion(pem: rfcPublicPem),
+          version1: FakeKmsKeyVersion(pem: kTestEcP384PublicKeyPem),
         },
       );
       expect(
-        await fake.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+        await fake.listEnabledEcP384KeyVersionNames(cryptoKeyName),
         <String>[version1],
       );
-      expect(await fake.getPublicKeyPem(version1), rfcPublicPem);
+      expect(await fake.getPublicKeyPem(version1), kTestEcP384PublicKeyPem);
+      expect(fake.listCallCount, 1);
+      expect(fake.getPublicKeyCallCount, 1);
     });
 
     test('rejects invalid version names in constructor and putKeyVersion', () {
@@ -42,7 +41,7 @@ void main() {
         () => FakeCloudKmsService(
           versions: const <String, FakeKmsKeyVersion>{
             '$cryptoKeyName/cryptoKeyVersions/0': FakeKmsKeyVersion(
-              pem: rfcPublicPem,
+              pem: kTestEcP384PublicKeyPem,
             ),
           },
         ),
@@ -53,66 +52,66 @@ void main() {
       expect(
         () => fake.putKeyVersion(
           '$cryptoKeyName/cryptoKeyVersions/3/extra',
-          pem: rfcPublicPem,
+          pem: kTestEcP384PublicKeyPem,
         ),
         throwsFormatException,
       );
       expect(
         () => fake.putKeyVersion(
           '$cryptoKeyName/cryptoKeyVersions/abc',
-          pem: rfcPublicPem,
+          pem: kTestEcP384PublicKeyPem,
         ),
         throwsFormatException,
       );
     });
 
     test(
-      'listEnabledEd25519KeyVersionNames filters and sorts versions numerically',
+      'listEnabledEcP384KeyVersionNames filters and sorts versions numerically',
       () async {
         final fake = FakeCloudKmsService()
-          ..putKeyVersion(version10, pem: rfcPublicPem)
-          ..putKeyVersion(version2, pem: rfcPublicPem)
-          ..putKeyVersion(version1, pem: rfcPublicPem)
+          ..putKeyVersion(version10, pem: kTestEcP384PublicKeyPem)
+          ..putKeyVersion(version2, pem: kTestEcP384PublicKeyPem)
+          ..putKeyVersion(version1, pem: kTestEcP384PublicKeyPem)
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/3',
-            pem: rfcPublicPem,
+            pem: kTestEcP384PublicKeyPem,
             state: 'DISABLED',
           )
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/4',
-            pem: rfcPublicPem,
-            algorithm: 'EC_SIGN_P256_SHA256',
+            pem: kTestEcP384PublicKeyPem,
+            algorithm: 'EC_SIGN_ED25519',
           )
           ..putKeyVersion(
             'projects/other/locations/global/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1',
-            pem: rfcPublicPem,
+            pem: kTestEcP384PublicKeyPem,
           );
 
         expect(
-          await fake.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+          await fake.listEnabledEcP384KeyVersionNames(cryptoKeyName),
           <String>[version1, version2, version10],
         );
 
         fake.removeKeyVersion(version2);
         expect(
-          await fake.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+          await fake.listEnabledEcP384KeyVersionNames(cryptoKeyName),
           <String>[version1, version10],
         );
 
         fake.clear();
         expect(
-          await fake.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+          await fake.listEnabledEcP384KeyVersionNames(cryptoKeyName),
           isEmpty,
         );
 
         await expectLater(
-          fake.listEnabledEd25519KeyVersionNames('invalid/key'),
+          fake.listEnabledEcP384KeyVersionNames('invalid/key'),
           throwsFormatException,
         );
 
         fake.listError = StateError('boom');
         await expectLater(
-          fake.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+          fake.listEnabledEcP384KeyVersionNames(cryptoKeyName),
           throwsStateError,
         );
       },
@@ -125,27 +124,34 @@ void main() {
         const destroyedVersion = '$cryptoKeyName/cryptoKeyVersions/4';
         const pendingVersion = '$cryptoKeyName/cryptoKeyVersions/5';
         final fake = FakeCloudKmsService()
-          ..putKeyVersion(version1, pem: rfcPublicPem)
+          ..putKeyVersion(version1, pem: kTestEcP384PublicKeyPem)
           ..putKeyVersion(
             version2,
-            pem: rfcPublicPem,
-            algorithm: 'EC_SIGN_P256_SHA256',
+            pem: kTestEcP384PublicKeyPem,
+            algorithm: 'EC_SIGN_ED25519',
           )
-          ..putKeyVersion(disabledVersion, pem: rfcPublicPem, state: 'DISABLED')
+          ..putKeyVersion(
+            disabledVersion,
+            pem: kTestEcP384PublicKeyPem,
+            state: 'DISABLED',
+          )
           ..putKeyVersion(
             destroyedVersion,
-            pem: rfcPublicPem,
+            pem: kTestEcP384PublicKeyPem,
             state: 'DESTROYED',
           )
           ..putKeyVersion(
             pendingVersion,
-            pem: rfcPublicPem,
+            pem: kTestEcP384PublicKeyPem,
             state: 'PENDING_GENERATION',
           )
           ..putKeyVersion(version10, pem: '   ');
 
-        expect(await fake.getPublicKeyPem(version1), rfcPublicPem);
-        expect(await fake.getPublicKeyPem(disabledVersion), rfcPublicPem);
+        expect(await fake.getPublicKeyPem(version1), kTestEcP384PublicKeyPem);
+        expect(
+          await fake.getPublicKeyPem(disabledVersion),
+          kTestEcP384PublicKeyPem,
+        );
 
         await expectLater(
           fake.getPublicKeyPem('invalid/version'),
@@ -178,16 +184,20 @@ void main() {
     );
 
     test(
-      'asymmetricSign enforces version state, algorithm, payload bounds, and 64-byte signature length',
+      'asymmetricSign enforces version state, algorithm, non-empty payload, error injection, and 96-byte signature length',
       () async {
         final fake = FakeCloudKmsService()
-          ..putKeyVersion(version1, pem: rfcPublicPem, state: 'DISABLED')
+          ..putKeyVersion(
+            version1,
+            pem: kTestEcP384PublicKeyPem,
+            state: 'DISABLED',
+          )
           ..putKeyVersion(
             version2,
-            pem: rfcPublicPem,
-            algorithm: 'EC_SIGN_P256_SHA256',
+            pem: kTestEcP384PublicKeyPem,
+            algorithm: 'EC_SIGN_ED25519',
           )
-          ..putKeyVersion(version10, pem: rfcPublicPem);
+          ..putKeyVersion(version10, pem: kTestEcP384PublicKeyPem);
 
         await expectLater(
           fake.asymmetricSign('invalid/version', Uint8List.fromList(<int>[1])),
@@ -195,14 +205,7 @@ void main() {
         );
         await expectLater(
           fake.asymmetricSign(version10, Uint8List(0)),
-          throwsRangeError,
-        );
-        await expectLater(
-          fake.asymmetricSign(
-            version10,
-            Uint8List(CloudKmsService.maxPureEdDsaDataLength + 1),
-          ),
-          throwsRangeError,
+          throwsArgumentError,
         );
         await expectLater(
           fake.asymmetricSign(
@@ -220,18 +223,25 @@ void main() {
           throwsFormatException,
         );
 
+        fake.signError = StateError('sign boom');
+        await expectLater(
+          fake.asymmetricSign(version10, Uint8List.fromList(<int>[1, 2, 3])),
+          throwsStateError,
+        );
+        fake.signError = null;
+
         final defaultSig = await fake.asymmetricSign(
           version10,
           Uint8List.fromList(<int>[1, 2, 3]),
         );
-        expect(defaultSig, hasLength(kEd25519SignatureLength));
+        expect(defaultSig, hasLength(kEcP384SignatureLength));
 
         final expectedCustomSig = Uint8List.fromList(
-          List<int>.generate(kEd25519SignatureLength, (i) => i),
+          List<int>.generate(kEcP384SignatureLength, (int i) => i),
         );
         final customFake = FakeCloudKmsService(
           signHandler: (_, _) async => expectedCustomSig,
-        )..putKeyVersion(version10, pem: rfcPublicPem);
+        )..putKeyVersion(version10, pem: kTestEcP384PublicKeyPem);
         expect(
           await customFake.asymmetricSign(
             version10,
@@ -239,10 +249,11 @@ void main() {
           ),
           expectedCustomSig,
         );
+        expect(customFake.signCallCount, 1);
 
         final shortHandlerFake = FakeCloudKmsService(
-          signHandler: (_, _) async => Uint8List(32),
-        )..putKeyVersion(version10, pem: rfcPublicPem);
+          signHandler: (_, _) async => Uint8List(64),
+        )..putKeyVersion(version10, pem: kTestEcP384PublicKeyPem);
         await expectLater(
           shortHandlerFake.asymmetricSign(
             version10,
@@ -250,6 +261,7 @@ void main() {
           ),
           throwsFormatException,
         );
+        expect(fake.close, returnsNormally);
       },
     );
   });

@@ -56,17 +56,31 @@ Connect the `flutter/cocoon` repository (`main` branch) directly to Cloud Run in
 - **Authentication:** Allow unauthenticated invocations (endpoints perform application-level JWT/OIDC verification)
 - **Service account:** `dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com`
 - **Source:** Continuously deploy from a repository (`flutter/cocoon`, branch `^main$`)
-- **Build type:** Google Cloud's buildpacks (auto-detects Dart via `pubspec.yaml` and compiles `bin/server.dart`)
-- **Build context directory:** `dummy_ci/`
-- **Included files filter:** `dummy_ci/**`
+- **Build type:** Dockerfile
+- **Build context directory:** `/` (repository root, so `Dockerfile.dummy_ci` can copy shared path dependencies under `packages/`)
+- **Dockerfile path:** `Dockerfile.dummy_ci`
+- **Included files filter:** `dummy_ci/**`, `packages/cocoon_common/**`, `packages/cocoon_server/**`, `packages/cocoon_server_test/**`, `Dockerfile.dummy_ci`
 
-### Manual Source Deployment
+### Manual Container Deployment
 
-Deploy directly from source using Google Cloud's Dart buildpacks (built in GCP, no `Dockerfile` needed):
+Build from the repository root using `Dockerfile.dummy_ci` and deploy to Cloud Run:
 
 ```bash
+IMAGE="us-central1-docker.pkg.dev/flutter-dashboard-dev/cloud-run-source-deploy/dummy-ci:latest"
+
+gcloud builds submit \
+  --project flutter-dashboard-dev \
+  --region us-central1 \
+  --config - . <<EOF
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-f', 'Dockerfile.dummy_ci', '-t', '$IMAGE', '.']
+images:
+  - '$IMAGE'
+EOF
+
 gcloud run deploy dummy-ci \
-  --source dummy_ci \
+  --image "$IMAGE" \
   --project flutter-dashboard-dev \
   --region us-central1 \
   --service-account dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com \
@@ -75,7 +89,7 @@ gcloud run deploy dummy-ci \
 
 ## Cloud KMS Provisioning & Key Rotation
 
-`dummy_ci` signs outbound callback JWTs and publishes its Ed25519 JWKS from a Google Cloud KMS `EC_SIGN_ED25519` asymmetric signing key so private key material never leaves Cloud KMS.
+`dummy_ci` signs outbound callback JWTs and publishes its ECDSA P-384 (`ES384`) JWKS from a Google Cloud KMS `EC_SIGN_P384_SHA384` asymmetric signing key so private key material never leaves Cloud KMS.
 
 ### 1. Create the Key Ring, CryptoKey, and Initial Version
 
@@ -89,7 +103,7 @@ gcloud kms keys create dummy-ci \
   --location=global \
   --project=flutter-dashboard-dev \
   --purpose=asymmetric-signing \
-  --default-algorithm=ec-sign-ed25519 \
+  --default-algorithm=ec-sign-p384-sha384 \
   --protection-level=software
 
 # Inspect the initial public key:
@@ -120,7 +134,7 @@ gcloud kms keys add-iam-policy-binding dummy-ci \
 
 ### 3. Zero-Downtime Key Rotation
 
-1. Create a new enabled Ed25519 key version (`dummy_ci` publishes all enabled versions at `/api/v1/jwks` while continuing to sign callbacks with the oldest enabled numeric version):
+1. Create a new enabled ECDSA P-384 key version (`dummy_ci` publishes all enabled versions at `/api/v1/jwks` while continuing to sign callbacks with the oldest enabled numeric version):
    ```bash
    gcloud kms keys versions create \
      --key=dummy-ci \
@@ -245,7 +259,7 @@ Register `dummy_ci` in Cocoon's `flutter-dashboard-dev` Firestore `partner_confi
    curl -fsS "$BASE_URL/healthz"
    curl -fsS "$BASE_URL/api/v1/jwks" | jq .
    ```
-2. Trigger a post-submit Pluggable CI run from Cocoon dev targeting `dummy-ci` (or send an Ed25519-signed `POST $BASE_URL/webhook` with `Content-Type: application/jwt`).
+2. Trigger a post-submit Pluggable CI run from Cocoon dev targeting `dummy-ci` (or send an ES384-signed `POST $BASE_URL/webhook` with `Content-Type: application/jwt`).
 3. Confirm the task document appears in Firestore (`dummy-ci` database, `task` collection) with `status: "in_progress"` and `task_scheduled: true`, and that a delayed HTTP task is queued in `dummy-ci-delay-queue`.
 4. Query `GET $BASE_URL/status?uid=<uid>` with a signed Cocoon Bearer JWT to verify `in_progress` status and log URLs, and visit `GET $BASE_URL/logs/<uid>/device_1_test_suite_1` to confirm synthetic log rendering.
 5. Wait `TASK_DELAY_SECONDS` (default 300s) for Cloud Tasks to call `POST $BASE_URL/complete-run` with an OIDC token; confirm Firestore transitions to a terminal status with `callback_delivered: true` and Cocoon records the signed callback result.

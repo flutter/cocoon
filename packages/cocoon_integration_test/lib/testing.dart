@@ -2,13 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+export 'package:cocoon_server_test/fake_cloud_kms_service.dart';
+export 'package:cocoon_server_test/test_jwks_keys.dart';
+
 export 'src/fakes/fake_auth_client.dart';
 export 'src/fakes/fake_big_query_service.dart';
 export 'src/fakes/fake_build_bucket_client.dart';
 export 'src/fakes/fake_build_status_service.dart';
 export 'src/fakes/fake_cache_service.dart';
 export 'src/fakes/fake_ci_yaml_fetcher.dart';
-export 'src/fakes/fake_cloud_kms_service.dart';
 export 'src/fakes/fake_config.dart';
 export 'src/fakes/fake_content_aware_hash_service.dart';
 export 'src/fakes/fake_dashboard_authentication.dart';

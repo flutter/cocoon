@@ -6,14 +6,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server_test/fake_cloud_kms_service.dart';
+import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
-
-import 'test_keys.dart';
 
 void main() {
   group('createDummyCiHandler', () {
@@ -22,12 +22,12 @@ void main() {
     late FakeCloudKmsService cloudKms;
     late FakeTaskStore taskStore;
     late FakeTaskScheduler taskScheduler;
-    late TestEd25519KeyPair cocoonKey;
+    late TestEcP384KeyPair cocoonKey;
     late Handler handler;
 
     setUp(() {
       now = DateTime.utc(2026, 12, 3, 12, 0, 0);
-      cocoonKey = TestEd25519KeyPair.rfc8037();
+      cocoonKey = TestEcP384KeyPair.testKey1();
       config = DummyCiConfig(
         serviceBaseUrl: 'https://dummy-ci.example.run.app',
         cocoonJwksUrl: 'https://cocoon.example.com/api/v1/jwks',
@@ -36,7 +36,7 @@ void main() {
       cloudKms = FakeCloudKmsService()
         ..putKeyVersion(
           '${config.jwksKmsKeyName}/cryptoKeyVersions/1',
-          pem: kTestEd25519PublicKeyPem,
+          pem: kTestEcP384PublicKeyPem,
         );
       taskStore = FakeTaskStore();
       taskScheduler = FakeTaskScheduler();
@@ -87,7 +87,7 @@ void main() {
       });
     });
 
-    test('GET /api/v1/jwks serves active Ed25519 JWKS', () async {
+    test('GET /api/v1/jwks serves active ECDSA P-384 JWKS', () async {
       final response = await handler(
         Request('GET', Uri.parse('http://localhost/api/v1/jwks')),
       );
@@ -101,8 +101,8 @@ void main() {
         response.headers[HttpHeaders.cacheControlHeader],
         'public, max-age=300',
       );
-      final expectedJwk = Ed25519PublicJwk.fromPublicKeyPem(
-        kTestEd25519PublicKeyPem,
+      final expectedJwk = EcP384PublicJwk.fromPublicKeyPem(
+        kTestEcP384PublicKeyPem,
       );
       expect(jsonDecode(await response.readAsString()), <String, Object?>{
         'keys': <Map<String, Object>>[expectedJwk.toJson()],

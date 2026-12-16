@@ -9,11 +9,9 @@ import 'dart:typed_data';
 import 'package:clock/clock.dart';
 import 'package:http/http.dart' as http;
 import 'package:jose_plus/jose.dart';
-import 'package:logging/logging.dart';
 
-import '../cache/ttl_value.dart';
-
-final Logger _log = Logger('JwksClient');
+import 'logging.dart';
+import 'ttl_value.dart';
 
 /// Default maximum JWKS HTTP response size (64 KB).
 const int kDefaultJwksMaxResponseBytes = 64 * 1024;
@@ -287,7 +285,7 @@ final class JwksClient {
           keysByKid[kid] = key;
         }
       } catch (error) {
-        _log.warning('Skipping unparseable JWK with kid "$kid": $error');
+        log.warn('Skipping unparseable JWK with kid "$kid": $error');
       }
     }
     if (keysByKid.isEmpty) {

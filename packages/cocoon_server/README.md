@@ -1,10 +1,11 @@
 # Cocoon Server
 
-This package contains server-side functionality shared between [`app_dart`][]
-and [`auto_submit`][].
+This package contains server-side functionality shared between [`app_dart`][],
+[`auto_submit`][], and [`dummy_ci`][].
 
 [`app_dart`]: ../../app_dart/
 [`auto_submit`]: ../../auto_submit/
+[`dummy_ci`]: ../../dummy_ci/
 
 What should go into this package:
 

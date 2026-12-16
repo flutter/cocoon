@@ -24,30 +24,19 @@ void main() {
   const rotatedCryptoKeyName =
       'projects/flutter-dashboard/locations/global/keyRings/cocoon-jwks/cryptoKeys/pluggable-ci-v2';
 
-  // RFC 8037 Appendix A.1 Ed25519 public key PEM.
-  const pem1 =
-      '-----BEGIN PUBLIC KEY-----\n'
-      'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n'
-      '-----END PUBLIC KEY-----';
-  // RFC 8410 Section 4 Ed25519 public key PEM.
-  const pem2 =
-      '-----BEGIN PUBLIC KEY-----\n'
-      'MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n'
-      '-----END PUBLIC KEY-----';
-
   group('GetJwks', () {
     late CacheService cache;
     late FakeCloudKmsService cloudKms;
     late RequestHandlerTester tester;
-    late Ed25519PublicJwk jwk1;
-    late Ed25519PublicJwk jwk2;
+    late EcP384PublicJwk jwk1;
+    late EcP384PublicJwk jwk2;
 
     setUp(() {
       cache = CacheService.inMemory();
       cloudKms = FakeCloudKmsService();
       tester = RequestHandlerTester();
-      jwk1 = Ed25519PublicJwk.fromPublicKeyPem(pem1);
-      jwk2 = Ed25519PublicJwk.fromPublicKeyPem(pem2);
+      jwk1 = EcP384PublicJwk.fromPublicKeyPem(kTestEcP384PublicKeyPem);
+      jwk2 = EcP384PublicJwk.fromPublicKeyPem(kTestEcP384PublicKeyPem2);
     });
 
     Future<Map<String, Object?>> decodeJsonResponse(Response response) async {
@@ -56,20 +45,26 @@ void main() {
     }
 
     test(
-      'returns 200 OK with all ENABLED Ed25519 JWKS versions from Cloud KMS',
+      'returns 200 OK with all ENABLED ECDSA P-384 JWKS versions from Cloud KMS',
       () async {
         cloudKms
-          ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1)
-          ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/2', pem: pem2)
+          ..putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/1',
+            pem: kTestEcP384PublicKeyPem,
+          )
+          ..putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/2',
+            pem: kTestEcP384PublicKeyPem2,
+          )
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/3',
-            pem: pem2,
+            pem: kTestEcP384PublicKeyPem2,
             state: 'DISABLED',
           )
           ..putKeyVersion(
             '$cryptoKeyName/cryptoKeyVersions/4',
-            pem: pem2,
-            algorithm: 'EC_SIGN_P256_SHA256',
+            pem: kTestEcP384PublicKeyPem2,
+            algorithm: 'EC_SIGN_ED25519',
           );
 
         final config = FakeConfig(
@@ -93,20 +88,22 @@ void main() {
         expect(body, <String, Object?>{
           'keys': <Map<String, Object?>>[
             <String, Object?>{
-              'kty': 'OKP',
-              'crv': 'Ed25519',
+              'kty': 'EC',
+              'crv': 'P-384',
               'use': 'sig',
-              'alg': 'EdDSA',
+              'alg': 'ES384',
               'kid': jwk1.kid,
               'x': jwk1.x,
+              'y': jwk1.y,
             },
             <String, Object?>{
-              'kty': 'OKP',
-              'crv': 'Ed25519',
+              'kty': 'EC',
+              'crv': 'P-384',
               'use': 'sig',
-              'alg': 'EdDSA',
+              'alg': 'ES384',
               'kid': jwk2.kid,
               'x': jwk2.x,
+              'y': jwk2.y,
             },
           ],
         });
@@ -116,7 +113,10 @@ void main() {
     test(
       'caches JWKS response and ignores query parameters including flushCache',
       () async {
-        cloudKms.putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1);
+        cloudKms.putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/1',
+          pem: kTestEcP384PublicKeyPem,
+        );
         final config = FakeConfig(
           dynamicConfig: DynamicConfig(jwksKmsKeyName: cryptoKeyName),
         );
@@ -151,10 +151,13 @@ void main() {
       'serves updated JWKS immediately when DynamicConfig jwksKmsKeyName changes',
       () async {
         cloudKms
-          ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1)
+          ..putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/1',
+            pem: kTestEcP384PublicKeyPem,
+          )
           ..putKeyVersion(
             '$rotatedCryptoKeyName/cryptoKeyVersions/1',
-            pem: pem2,
+            pem: kTestEcP384PublicKeyPem2,
           );
         final config = FakeConfig(
           dynamicConfig: DynamicConfig(jwksKmsKeyName: cryptoKeyName),
@@ -199,7 +202,7 @@ void main() {
     );
 
     test(
-      'returns 503 and does not cache when KMS has no ENABLED Ed25519 versions',
+      'returns 503 and does not cache when KMS has no ENABLED P-384 versions',
       () async {
         final config = FakeConfig(
           dynamicConfig: DynamicConfig(jwksKmsKeyName: cryptoKeyName),
@@ -221,7 +224,10 @@ void main() {
         });
 
         // Verify empty result was not cached: enabling a key version now succeeds.
-        cloudKms.putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1);
+        cloudKms.putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/1',
+          pem: kTestEcP384PublicKeyPem,
+        );
         final okResponse = await tester.get(handler);
         expect(okResponse.statusCode, HttpStatus.ok);
         expect(
@@ -237,7 +243,10 @@ void main() {
       'returns 500 with message and does not cache when Cloud KMS fails',
       () async {
         cloudKms
-          ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1)
+          ..putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/1',
+            pem: kTestEcP384PublicKeyPem,
+          )
           ..listError = StateError('KMS unavailable');
 
         final config = FakeConfig(
@@ -286,7 +295,10 @@ void main() {
 
     test('returns 500 when KMS getPublicKeyPem fails', () async {
       cloudKms
-        ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1)
+        ..putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/1',
+          pem: kTestEcP384PublicKeyPem,
+        )
         ..getPublicKeyError = StateError('KMS public key unavailable');
       final config = FakeConfig(
         dynamicConfig: DynamicConfig(jwksKmsKeyName: cryptoKeyName),
@@ -304,7 +316,10 @@ void main() {
     test(
       'returns 405 with {"message": ...} and no-store on non-GET requests',
       () async {
-        cloudKms.putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1);
+        cloudKms.putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/1',
+          pem: kTestEcP384PublicKeyPem,
+        );
         final config = FakeConfig(
           dynamicConfig: DynamicConfig(jwksKmsKeyName: cryptoKeyName),
         );
@@ -314,7 +329,7 @@ void main() {
           cloudKms: cloudKms,
         );
 
-        for (final method in const ['POST', 'PUT', 'DELETE']) {
+        for (final method in const <String>['POST', 'PUT', 'DELETE']) {
           final request = FakeHttpRequest(method: method, path: '/api/v1/jwks');
           await handler.service(request.toRequest());
 
@@ -333,7 +348,10 @@ void main() {
     test(
       'writes Cache-Control: public, max-age=300 on GET through service()',
       () async {
-        cloudKms.putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1);
+        cloudKms.putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/1',
+          pem: kTestEcP384PublicKeyPem,
+        );
         final config = FakeConfig(
           dynamicConfig: DynamicConfig(jwksKmsKeyName: cryptoKeyName),
         );
@@ -359,9 +377,18 @@ void main() {
 
     test('deduplicates identical kids across enabled key versions', () async {
       cloudKms
-        ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1)
-        ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/2', pem: pem1)
-        ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/3', pem: pem2);
+        ..putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/1',
+          pem: kTestEcP384PublicKeyPem,
+        )
+        ..putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/2',
+          pem: kTestEcP384PublicKeyPem,
+        )
+        ..putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/3',
+          pem: kTestEcP384PublicKeyPem2,
+        );
       final config = FakeConfig(
         dynamicConfig: DynamicConfig(jwksKmsKeyName: cryptoKeyName),
       );
@@ -379,7 +406,10 @@ void main() {
         final enteredKms = Completer<void>();
         final releaseKms = Completer<void>();
         final innerKms = FakeCloudKmsService()
-          ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1);
+          ..putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/1',
+            pem: kTestEcP384PublicKeyPem,
+          );
         final countingKms = _CountingCloudKmsService(
           innerKms,
           onList: () async {
@@ -404,7 +434,10 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 10));
         releaseKms.complete();
 
-        final responses = await [firstFuture, secondFuture].wait;
+        final responses = await <Future<Response>>[
+          firstFuture,
+          secondFuture,
+        ].wait;
         expect(countingKms.listCalls, 1);
         for (final response in responses) {
           expect(response.statusCode, HttpStatus.ok);
@@ -432,8 +465,10 @@ void main() {
           },
         );
         final countingKms = _CountingCloudKmsService(
-          FakeCloudKmsService()
-            ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1),
+          FakeCloudKmsService()..putKeyVersion(
+            '$cryptoKeyName/cryptoKeyVersions/1',
+            pem: kTestEcP384PublicKeyPem,
+          ),
         );
         final handler = GetJwks(
           config: FakeConfig(
@@ -473,7 +508,10 @@ void main() {
         );
 
         // Enabled key present -> 200 OK and cached.
-        cloudKms.putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem1);
+        cloudKms.putKeyVersion(
+          '$cryptoKeyName/cryptoKeyVersions/1',
+          pem: kTestEcP384PublicKeyPem,
+        );
         final okResponse = await tester.get(handler);
         expect(okResponse.statusCode, HttpStatus.ok);
         final body = await decodeJsonResponse(okResponse);
@@ -486,7 +524,7 @@ void main() {
       for (var i = 1; i <= 12; i++) {
         innerKms.putKeyVersion(
           '$cryptoKeyName/cryptoKeyVersions/$i',
-          pem: i.isOdd ? pem1 : pem2,
+          pem: i.isOdd ? kTestEcP384PublicKeyPem : kTestEcP384PublicKeyPem2,
         );
       }
       final countingKms = _CountingCloudKmsService(
@@ -540,12 +578,12 @@ final class _CountingCloudKmsService implements CloudKmsService {
   int maxInFlightGetPublicKey = 0;
 
   @override
-  Future<List<String>> listEnabledEd25519KeyVersionNames(
+  Future<List<String>> listEnabledEcP384KeyVersionNames(
     String cryptoKeyName,
   ) async {
     listCalls++;
     await onList?.call();
-    return _inner.listEnabledEd25519KeyVersionNames(cryptoKeyName);
+    return _inner.listEnabledEcP384KeyVersionNames(cryptoKeyName);
   }
 
   @override
@@ -567,4 +605,7 @@ final class _CountingCloudKmsService implements CloudKmsService {
   @override
   Future<Uint8List> asymmetricSign(String keyVersionName, Uint8List data) =>
       _inner.asymmetricSign(keyVersionName, data);
+
+  @override
+  void close() => _inner.close();
 }

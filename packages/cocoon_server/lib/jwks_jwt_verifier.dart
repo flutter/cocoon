@@ -3,11 +3,12 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:jose_plus/jose.dart';
 
-import '../model/ed25519_jwk.dart';
+import 'ec_p384_jwk.dart';
 import 'jwks_client.dart';
 
 final RegExp _controlCharsPattern = RegExp(r'[\x00-\x1F\x7F]');
@@ -16,10 +17,10 @@ const int _kMaxDiagnosticChars = 80;
 /// Shared compact JWS signature and temporal-claim verifier backed by
 /// [JwksClient].
 ///
-/// Used internally by both `CocoonJwtVerifier` (`EdDSA`) and
-/// `GoogleOidcVerifier` (`RS256`) so structural parsing, JWK metadata checks,
-/// cryptographic verification, and `iat`/`exp`/`nbf` clock-skew validation
-/// share a single implementation.
+/// Used by `Es384JwtVerifier` (`ES384`) and `GoogleOidcVerifier` (`RS256`) so
+/// structural parsing, JWK metadata checks, signature length/cryptographic
+/// verification, and `iat`/`exp`/`nbf` clock-skew validation share a single
+/// implementation.
 final class JwksJwtVerifier<E extends Exception> {
   /// Creates a [JwksJwtVerifier].
   JwksJwtVerifier({
@@ -29,6 +30,8 @@ final class JwksJwtVerifier<E extends Exception> {
     required this.requireTypHeader,
     required this.validateKey,
     required this.createException,
+    this.requireKeyAlg = false,
+    this.expectedSignatureLength,
     this.clockSkew = const Duration(seconds: 60),
   }) : _jwksClient = jwksClient {
     if (clockSkew.isNegative) {
@@ -38,11 +41,18 @@ final class JwksJwtVerifier<E extends Exception> {
         'Must be non-negative.',
       );
     }
+    if (expectedSignatureLength != null && expectedSignatureLength! < 1) {
+      throw ArgumentError.value(
+        expectedSignatureLength,
+        'expectedSignatureLength',
+        'Must be positive when specified.',
+      );
+    }
   }
 
   final JwksClient _jwksClient;
 
-  /// Expected JWS `alg` value (for example, `EdDSA` or `RS256`).
+  /// Expected JWS `alg` value (for example, `ES384` or `RS256`).
   final String algorithm;
 
   /// Short label prefixed to verification error messages (`JWT` or `OIDC`).
@@ -53,6 +63,17 @@ final class JwksJwtVerifier<E extends Exception> {
   ///
   /// When `false`, `typ` may be omitted, but if present must still be `'JWT'`.
   final bool requireTypHeader;
+
+  /// Whether the resolved JWK must explicitly specify `"alg"` equal to
+  /// [algorithm].
+  ///
+  /// When `false`, a missing `"alg"` on the JWK is permitted, though a present
+  /// `"alg"` must still equal [algorithm].
+  final bool requireKeyAlg;
+
+  /// Optional exact decoded signature length in bytes (for example, `96` for
+  /// `ES384` IEEE P1363 raw `R || S` signatures).
+  final int? expectedSignatureLength;
 
   /// Key-type-specific validator (for example, checking `kty`/`crv`).
   ///
@@ -84,6 +105,7 @@ final class JwksJwtVerifier<E extends Exception> {
     }
 
     final kid = _parseAndValidateHeader(parts[0]);
+    _validateSignatureEncoding(parts[2]);
     final key = await _fetchAndValidateKey(kid);
     final claims = await _verifySignatureAndDecodePayload(trimmed, key);
     _validateTemporalClaims(claims);
@@ -111,6 +133,26 @@ final class JwksJwtVerifier<E extends Exception> {
     return kid;
   }
 
+  void _validateSignatureEncoding(String encodedSignature) {
+    final expectedLen = expectedSignatureLength;
+    if (expectedLen == null) {
+      return;
+    }
+    final Uint8List sigBytes;
+    try {
+      sigBytes = base64Url.decode(base64Url.normalize(encodedSignature));
+    } catch (error) {
+      throw createException(
+        'Malformed $tokenLabel signature: ${_safeErrorSummary(error)}',
+      );
+    }
+    if (sigBytes.length != expectedLen) {
+      throw createException(
+        '$tokenLabel signature length is invalid; expected $expectedLen bytes.',
+      );
+    }
+  }
+
   Future<JsonWebKey> _fetchAndValidateKey(String kid) async {
     final key = await _jwksClient.getKeyById(kid);
     if (key == null) {
@@ -126,6 +168,11 @@ final class JwksJwtVerifier<E extends Exception> {
       );
     }
     final keyAlg = key['alg'];
+    if (requireKeyAlg && keyAlg == null) {
+      throw createException(
+        'Key "$kid" is missing required "alg" value; expected "$algorithm".',
+      );
+    }
     if (keyAlg != null && keyAlg != algorithm) {
       throw createException(
         'Key "$kid" has unsupported "alg" value "$keyAlg"; '
