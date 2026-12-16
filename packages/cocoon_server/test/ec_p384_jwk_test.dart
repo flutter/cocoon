@@ -157,12 +157,28 @@ void main() {
           '${base64.encode(badUnusedBits)}\n'
           '-----END PUBLIC KEY-----\n';
 
+      final trailingBytePem =
+          '-----BEGIN PUBLIC KEY-----\n'
+          '${base64.encode(Uint8List.fromList(<int>[...validDer, 0x00]))}\n'
+          '-----END PUBLIC KEY-----\n';
+      const corruptPublicPem =
+          '-----BEGIN PUBLIC KEY-----\n'
+          '!!!not-base64!!!\n'
+          '-----END PUBLIC KEY-----\n';
+
       for (final invalidPem in <String>[
         'not-a-pem',
+        '-----BEGIN PUBLIC KEY-----\n-----END PUBLIC KEY-----',
+        corruptPublicPem,
         privatePem,
         ed25519Pem,
         p256Pem,
         '$kTestEcP384PublicKeyPem\n$kTestEcP384PublicKeyPem2',
+        '$privatePem\n$kTestEcP384PublicKeyPem',
+        '$corruptPublicPem\n$kTestEcP384PublicKeyPem',
+        trailingBytePem,
+        'Bag Attributes\n$kTestEcP384PublicKeyPem',
+        '$kTestEcP384PublicKeyPem\n# Trailing comment\n',
         badPem,
       ]) {
         expect(
@@ -170,6 +186,13 @@ void main() {
           throwsFormatException,
         );
       }
+
+      // Accepts a bare PUBLIC KEY block with CRLF line endings.
+      final crlfPem = kTestEcP384PublicKeyPem.trim().replaceAll('\n', '\r\n');
+      expect(
+        EcP384PublicJwk.fromPublicKeyPem('$crlfPem\r\n'),
+        EcP384PublicJwk.fromPublicKeyPem(kTestEcP384PublicKeyPem),
+      );
     });
 
     test(
