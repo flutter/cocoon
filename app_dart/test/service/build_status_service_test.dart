@@ -589,6 +589,38 @@ void main() {
         ],
       );
     });
+
+    test('fails with the cause when the tasks cannot be read', () async {
+      firestore.putDocuments([olderCommit, newerCommit]);
+      final gated = _GatedTaskQueries(firestore);
+      buildStatusService = BuildStatusService(
+        firestore: gated,
+        config: FakeConfig(),
+      );
+
+      final result = buildStatusService.retrieveCommitStatusFirestore(
+        slug: slug,
+        limit: 10,
+        branch: 'master',
+      );
+      // The cause has to be in what is thrown: that is all the log and the
+      // error response have to go on.
+      final failed = expectLater(
+        result,
+        throwsA(
+          predicate<Object>(
+            (error) => '$error'.contains('Firestore is down'),
+            'names the cause',
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      final [first, second] = gated.pending.toList();
+      first.completeError(StateError('Firestore is down'));
+      second.complete();
+
+      await failed;
+    });
   });
 }
 

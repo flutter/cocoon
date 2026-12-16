@@ -140,11 +140,11 @@ interface class BuildStatusService {
     // each other, so issue them together instead of waiting for one commit's
     // tasks before asking for the next commit's: a page of the dashboard is
     // 30 commits, which would be 30 round trips one after the other.
-    final tasks = await Future.wait([
+    final tasks = await [
       for (final commit in commits)
         // It's not obvious, but this is ordered by task creation time, descending.
         _firestore.queryAllTasksForCommit(commitSha: commit.sha),
-    ]);
+    ].wait;
     return [
       for (final (index, commit) in commits.indexed)
         CommitTasksStatus(commit, tasks[index]),
