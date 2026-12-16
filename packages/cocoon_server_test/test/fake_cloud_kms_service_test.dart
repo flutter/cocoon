@@ -4,9 +4,9 @@
 
 import 'dart:typed_data';
 
-import 'package:cocoon_integration_test/testing.dart';
+import 'package:cocoon_server/cloud_kms_service.dart';
+import 'package:cocoon_server_test/fake_cloud_kms_service.dart';
 import 'package:cocoon_server_test/test_logging.dart';
-import 'package:cocoon_service/cocoon_service.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -224,10 +224,10 @@ void main() {
           version10,
           Uint8List.fromList(<int>[1, 2, 3]),
         );
-        expect(defaultSig, hasLength(kEd25519SignatureLength));
+        expect(defaultSig, hasLength(CloudKmsService.ed25519SignatureLength));
 
         final expectedCustomSig = Uint8List.fromList(
-          List<int>.generate(kEd25519SignatureLength, (i) => i),
+          List<int>.generate(CloudKmsService.ed25519SignatureLength, (i) => i),
         );
         final customFake = FakeCloudKmsService(
           signHandler: (_, _) async => expectedCustomSig,
@@ -250,6 +250,74 @@ void main() {
           ),
           throwsFormatException,
         );
+      },
+    );
+
+    test(
+      'tracks call counts for list, getPublicKey, and sign across calls',
+      () async {
+        final fake = FakeCloudKmsService()
+          ..putKeyVersion(version1, pem: rfcPublicPem);
+        expect(fake.listCallCount, 0);
+        expect(fake.getPublicKeyCallCount, 0);
+        expect(fake.signCallCount, 0);
+
+        await expectLater(
+          fake.listEnabledEd25519KeyVersionNames('invalid/key'),
+          throwsFormatException,
+        );
+        expect(fake.listCallCount, 1);
+        await fake.listEnabledEd25519KeyVersionNames(cryptoKeyName);
+        expect(fake.listCallCount, 2);
+
+        await expectLater(
+          fake.getPublicKeyPem('invalid/version'),
+          throwsFormatException,
+        );
+        expect(fake.getPublicKeyCallCount, 1);
+        await fake.getPublicKeyPem(version1);
+        expect(fake.getPublicKeyCallCount, 2);
+
+        await expectLater(
+          fake.asymmetricSign('invalid/version', Uint8List.fromList(<int>[1])),
+          throwsFormatException,
+        );
+        expect(fake.signCallCount, 1);
+        await fake.asymmetricSign(version1, Uint8List.fromList(<int>[1]));
+        expect(fake.signCallCount, 2);
+      },
+    );
+
+    test(
+      'signError throws on sign and close is idempotent and blocks RPCs',
+      () async {
+        final fake = FakeCloudKmsService()
+          ..putKeyVersion(version1, pem: rfcPublicPem)
+          ..signError = StateError('kms sign down');
+
+        await expectLater(
+          fake.asymmetricSign(version1, Uint8List.fromList(<int>[1])),
+          throwsStateError,
+        );
+        expect(fake.signCallCount, 1);
+        fake.signError = null;
+
+        fake
+          ..close()
+          ..close();
+        expect(fake.closed, isTrue);
+        await expectLater(
+          fake.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+          throwsStateError,
+        );
+        await expectLater(fake.getPublicKeyPem(version1), throwsStateError);
+        await expectLater(
+          fake.asymmetricSign(version1, Uint8List.fromList(<int>[1])),
+          throwsStateError,
+        );
+        expect(fake.listCallCount, 0);
+        expect(fake.getPublicKeyCallCount, 0);
+        expect(fake.signCallCount, 1);
       },
     );
   });

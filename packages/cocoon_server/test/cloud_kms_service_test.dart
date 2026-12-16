@@ -5,9 +5,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cocoon_server/cloud_kms_service.dart';
 import 'package:cocoon_server_test/google_auth_provider.dart';
 import 'package:cocoon_server_test/test_logging.dart';
-import 'package:cocoon_service/src/service/cloud_kms_service.dart';
 import 'package:googleapis/cloudkms/v1.dart' as kms;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -66,14 +66,11 @@ void main() {
     test('from wires Cloud KMS OAuth scope and baseClient', () async {
       List<String>? capturedScopes;
       http.Client? capturedBaseClient;
-      final sentinelBase = MockClient((_) async => http.Response('{}', 200));
-      final auth = FakeGoogleAuthProvider.withCreateClient(({
-        required List<String> scopes,
-        http.Client? baseClient,
-      }) {
-        capturedScopes = scopes;
-        capturedBaseClient = baseClient;
-        return MockClient(
+      final sentinelBase = _CountingHttpClient(
+        MockClient((_) async => http.Response('{}', 200)),
+      );
+      final ownedClient = _CountingHttpClient(
+        MockClient(
           (_) async => http.Response(
             jsonEncode(<String, Object?>{
               'name': version1,
@@ -83,7 +80,15 @@ void main() {
             200,
             headers: const <String, String>{'content-type': 'application/json'},
           ),
-        );
+        ),
+      );
+      final auth = FakeGoogleAuthProvider.withCreateClient(({
+        required List<String> scopes,
+        http.Client? baseClient,
+      }) {
+        capturedScopes = scopes;
+        capturedBaseClient = baseClient;
+        return ownedClient;
       });
 
       final service = await CloudKmsService.from(
@@ -93,6 +98,20 @@ void main() {
       expect(await service.getPublicKeyPem(version1), rfcPublicPem);
       expect(capturedScopes, const <String>[kms.CloudKMSApi.cloudkmsScope]);
       expect(capturedBaseClient, same(sentinelBase));
+      service
+        ..close()
+        ..close();
+      expect(ownedClient.closeCount, 1);
+      expect(sentinelBase.closeCount, 0);
+      await expectLater(
+        service.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+        throwsStateError,
+      );
+      await expectLater(service.getPublicKeyPem(version1), throwsStateError);
+      await expectLater(
+        service.asymmetricSign(version1, Uint8List.fromList(<int>[1])),
+        throwsStateError,
+      );
     });
 
     test(
@@ -507,5 +526,63 @@ void main() {
         }
       },
     );
+
+    test('selectOldestKeyVersionName picks smallest numeric version and '
+        'rejects empty or invalid names', () {
+      expect(
+        CloudKmsService.selectOldestKeyVersionName(<String>[
+          '$cryptoKeyName/cryptoKeyVersions/10',
+          version2,
+          version1,
+        ]),
+        version1,
+      );
+      expect(
+        () => CloudKmsService.selectOldestKeyVersionName(const <String>[]),
+        throwsA(
+          isA<StateError>().having(
+            (StateError e) => e.message,
+            'message',
+            'No enabled Cloud KMS key versions available.',
+          ),
+        ),
+      );
+      expect(
+        () => CloudKmsService.selectOldestKeyVersionName(const <String>[
+          'bad/version',
+        ]),
+        throwsFormatException,
+      );
+    });
+
+    test('close is idempotent and blocks subsequent RPCs', () async {
+      final service = CloudKmsService.fromApi(
+        kms.CloudKMSApi(MockClient((_) async => http.Response('{}', 200))),
+      );
+      service
+        ..close()
+        ..close();
+      await expectLater(
+        service.listEnabledEd25519KeyVersionNames(cryptoKeyName),
+        throwsStateError,
+      );
+    });
   });
+}
+
+final class _CountingHttpClient extends http.BaseClient {
+  _CountingHttpClient(this._inner);
+
+  final http.Client _inner;
+  int closeCount = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      _inner.send(request);
+
+  @override
+  void close() {
+    closeCount++;
+    _inner.close();
+  }
 }

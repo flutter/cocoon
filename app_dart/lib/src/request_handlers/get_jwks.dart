@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cocoon_server/cloud_kms_service.dart';
 import 'package:cocoon_server/logging.dart';
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
@@ -16,7 +17,6 @@ import '../request_handling/public_api_request_handler.dart';
 import '../request_handling/request_handler.dart';
 import '../request_handling/response.dart';
 import '../service/cache_service.dart';
-import '../service/cloud_kms_service.dart';
 import '../service/config.dart';
 
 /// Public JSON Web Key Set (JWKS) endpoint serving Cocoon's active Ed25519 public keys.
