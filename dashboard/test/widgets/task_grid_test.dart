@@ -1247,6 +1247,159 @@ void main() {
       expect(latticeOf(tester).cells, hasLength(4));
     });
 
+    testWidgets('lets go of the lattice while another page is on top, once '
+        'the build state is on another repository', (
+      WidgetTester tester,
+    ) async {
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+        ]),
+      ];
+      final buildState = FakeBuildState(statuses: statuses);
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ValueProvider<BuildState>(
+          value: buildState,
+          child: MaterialApp(
+            navigatorKey: navigator,
+            home: const Material(child: TaskGridContainer()),
+          ),
+        ),
+      );
+      expect(latticeOf(tester).cells, hasLength(3));
+
+      // What choosing another repository does: the build state is told, and
+      // a page for that repository is put on top of this one.
+      unawaited(buildState.updateCurrentRepoBranch('cocoon', 'main'));
+      unawaited(
+        navigator.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Material(child: Text('on top')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LatticeScrollView), findsNothing);
+
+      LatticeScrollView covered() {
+        return tester.widget<LatticeScrollView>(
+          find.byType(LatticeScrollView, skipOffstage: false),
+        );
+      }
+
+      // Nothing of the repository that was left is kept under there, and
+      // that did not take hearing from the build state again.
+      expect(covered().cells, isEmpty);
+
+      // What the build state then loads is for the page on top.
+      statuses
+        ..clear()
+        ..add(
+          commitWith('2', [
+            generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+            generateTaskForTest(status: TaskStatus.succeeded, builderName: 'C'),
+          ]),
+        );
+      buildState.notifyListeners();
+      await tester.pump();
+      expect(covered().cells, isEmpty);
+
+      // Shown again, the grid shows what the build state has by then.
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      final cells = latticeOf(tester).cells;
+      expect(cells, hasLength(3));
+      expect(
+        [for (final cell in cells.first.skip(1)) cell.taskName],
+        ['B', 'C'],
+      );
+    });
+
+    testWidgets('starts afresh when the build state moves to another '
+        'repository or branch', (WidgetTester tester) async {
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+        ]),
+      ];
+      final buildState = FakeBuildState();
+      await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+      var before = latticeOf(tester).cells;
+
+      for (final (repo, branch) in [
+        ('flutter', 'beta'),
+        ('cocoon', 'beta'),
+        ('flutter', 'master'),
+      ]) {
+        unawaited(buildState.updateCurrentRepoBranch(repo, branch));
+        await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+        final after = latticeOf(tester).cells;
+
+        // Nothing is reused, not even for a commit that is the same object.
+        final reason = '$repo/$branch';
+        expect(after, isNot(same(before)), reason: reason);
+        expect(after[1][1], isNot(same(before[1][1])), reason: reason);
+        // It is the same lattice all the same.
+        expect(after, hasLength(before.length), reason: reason);
+        expect(
+          [for (final cell in after.first) cell.taskName],
+          [for (final cell in before.first) cell.taskName],
+          reason: reason,
+        );
+
+        // And it is kept from then on.
+        await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+        expect(latticeOf(tester).cells, same(after), reason: reason);
+        before = after;
+      }
+    });
+
+    testWidgets('shows the tasks of one repository after those of another', (
+      WidgetTester tester,
+    ) async {
+      // The repositories have a task of the same name, "B", and each has
+      // tasks that the other does not.
+      final flutter = [
+        commitWith('f', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+          generateTaskForTest(status: TaskStatus.failed, builderName: 'B'),
+        ]),
+      ];
+      final cocoon = [
+        commitWith('c', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+          generateTaskForTest(status: TaskStatus.failed, builderName: 'C'),
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'D'),
+        ]),
+      ];
+      final buildState = FakeBuildState();
+
+      /// The names of the columns, and the color of the task in each.
+      List<(String?, int)> columns() {
+        final cells = latticeOf(tester).cells;
+        expect(cells, hasLength(3));
+        return [
+          for (var i = 1; i < cells.first.length; i++)
+            (cells.first[i].taskName, colorOf(cells[1][i]).toARGB32()),
+        ];
+      }
+
+      final succeeded = TaskBox.statusColor[TaskStatus.succeeded]!.toARGB32();
+      final failed = TaskBox.statusColor[TaskStatus.failed]!.toARGB32();
+
+      for (var round = 0; round < 2; round++) {
+        unawaited(buildState.updateCurrentRepoBranch('flutter', 'master'));
+        await tester.pumpWidget(gridFor(flutter, buildState: buildState));
+        expect(columns(), [('B', failed), ('A', succeeded)]);
+
+        unawaited(buildState.updateCurrentRepoBranch('cocoon', 'main'));
+        await tester.pumpWidget(gridFor(cocoon, buildState: buildState));
+        expect(columns(), [('C', failed), ('B', succeeded), ('D', succeeded)]);
+      }
+    });
+
     testWidgets('adds and removes the row that loads more commits', (
       WidgetTester tester,
     ) async {

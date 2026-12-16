@@ -172,7 +172,9 @@ class _TaskGridState extends State<TaskGrid> {
       // we load.
       // TODO(ianh): Trigger the loading from the scroll offset,
       // rather than the current hack of loading during build.
-      cells: isShown ? _cellsFor(widget, canvasColor: canvasColor) : _cells,
+      cells: isShown
+          ? _cellsFor(widget, canvasColor: canvasColor)
+          : _cellsWhileCovered(widget),
       verticalController: verticalController,
       horizontalController: horizontalController,
     );
@@ -196,6 +198,13 @@ class _TaskGridState extends State<TaskGrid> {
   //    the most recent page keep theirs when the backend is polled, so only
   //    rows for new data are derived; the rest of the work per commit is a
   //    few array operations per task.
+  //
+  // All of it is for one repository and branch, [_source]. When the
+  // [BuildState] moves to another, everything is dropped, see [_forget].
+
+  /// The repository and branch that everything below was derived for, or
+  /// null while nothing is being kept.
+  (String, String)? _source;
 
   /// The inputs [_cells] was computed from, or null before the first build.
   _LatticeInputs? _inputs;
@@ -213,6 +222,11 @@ class _TaskGridState extends State<TaskGrid> {
   ///
   /// A task's index in this list identifies its column, which lets the
   /// per-build work use arrays instead of maps keyed by task name.
+  ///
+  /// Columns are only ever added, so that the rows kept in [_rows] can go on
+  /// referring to theirs by index. One that no commit has a task in any more
+  /// is left out of the lattice and costs next to nothing; they all go when
+  /// the [BuildState] moves to another repository or branch.
   final List<_Column> _columns = <_Column>[];
   final Map<String, _Column> _columnsByName = <String, _Column>{};
 
@@ -231,6 +245,11 @@ class _TaskGridState extends State<TaskGrid> {
     TaskGrid taskGrid, {
     required Color canvasColor,
   }) {
+    final source = _sourceOf(taskGrid);
+    if (source != _source) {
+      _forget();
+      _source = source;
+    }
     final inputs = _LatticeInputs(
       // The list is copied because [BuildState] appends to it in place.
       statuses: List<CommitStatus>.of(taskGrid.commitStatuses, growable: false),
@@ -266,6 +285,40 @@ class _TaskGridState extends State<TaskGrid> {
     _inputs = inputs;
     _cells = cells;
     return cells;
+  }
+
+  /// Returns what to hand to the [LatticeScrollView] while the page of this
+  /// grid is covered by another: the lattice as it was when the page was last
+  /// shown, unless the [BuildState] has moved to another repository or branch
+  /// since.
+  ///
+  /// The page on top is often there because another repository or branch was
+  /// chosen (see BuildDashboardPage). The lattice is of no use after that:
+  /// when this grid is shown again, it shows what the [BuildState] has then.
+  /// Keeping it would keep every commit and task that had been loaded for
+  /// the repository that was left, for as long as this page stays underneath.
+  List<List<LatticeCell>> _cellsWhileCovered(TaskGrid taskGrid) {
+    if (_source != null && _source != _sourceOf(taskGrid)) {
+      _forget();
+    }
+    return _cells;
+  }
+
+  static (String, String) _sourceOf(TaskGrid taskGrid) {
+    final buildState = taskGrid.buildState;
+    return (buildState.currentRepo, buildState.currentBranch);
+  }
+
+  /// Lets go of the lattice and of everything that was derived to make it.
+  void _forget() {
+    _source = null;
+    _inputs = null;
+    _cells = const <List<LatticeCell>>[];
+    _rowInputs = null;
+    _rows = Expando<_Row>();
+    _columns.clear();
+    _columnsByName.clear();
+    _painters.fillRange(0, _painters.length, null);
   }
 
   /// This is the logic for turning the raw data from the [BuildState] object, a list of
