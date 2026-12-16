@@ -158,6 +158,17 @@ class _FakeRequestResponse implements RequestResponse {
   @override
   MediaType? contentType;
 
+  /// Response headers set by the handler, keyed by header name in lower case.
+  ///
+  /// Header names are not case sensitive. [_FakeRequest] keeps the headers of
+  /// the request the same way.
+  final Map<String, String> headers = {};
+
+  @override
+  void setHeader(String name, String value) {
+    headers[name.toLowerCase()] = value;
+  }
+
   String get bodyString => utf8.decode(_chunks.expand((x) => x).toList());
 
   @override
