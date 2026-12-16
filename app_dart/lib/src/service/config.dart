@@ -422,9 +422,9 @@ interface class Config extends DynamicallyUpdatedConfig {
       'Tree is currently broken. Please do not merge this '
       'PR unless it contains a fix for the tree.';
 
-  /// Repository status description for GitHub PRs with the `emergency` label when the tree is red.
+  /// Repository status description for GitHub PRs with the `emergency` label.
   String get flutterTreeStatusEmergency =>
-      'The tree is currently broken; however, this PR is marked as `emergency` and will be allowed to merge.';
+      'PRs with the `emergency` label can be landed regardless of the tree status.';
 
   static gh.RepositorySlug get cocoonSlug =>
       gh.RepositorySlug('flutter', 'cocoon');

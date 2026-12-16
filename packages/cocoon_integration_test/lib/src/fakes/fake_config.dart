@@ -212,7 +212,7 @@ class FakeConfig implements Config {
           'PR unless it contains a fix for the tree.';
   @override
   String get flutterTreeStatusEmergency =>
-      'The tree is currently broken; however, this PR is marked as `emergency` and will be allowed to merge.';
+      'PRs with the `emergency` label can be landed regardless of the tree status.';
 
   @override
   Set<String> get rollerAccounts => rollerAccountsValue!;
