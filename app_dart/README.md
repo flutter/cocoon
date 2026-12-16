@@ -164,9 +164,10 @@ $ dart dev/deploy.dart --help
 
 ### Managing Pluggable CI JWKS keys (Cloud KMS)
 
-Cocoon publishes Ed25519 public keys at `GET /api/v1/jwks` from all `ENABLED`
-versions of the Cloud KMS CryptoKey configured in `jwksKmsKeyName` inside
-`app_dart/config.yaml`. Private keys stay in Google Cloud KMS and never leave GCP.
+Cocoon publishes ECDSA P-384 (`ES384`) public keys at `GET /api/v1/jwks` from
+all `ENABLED` `EC_SIGN_P384_SHA384` versions of the Cloud KMS CryptoKey
+configured in `jwksKmsKeyName` inside `app_dart/config.yaml`. Private keys stay
+in Google Cloud KMS and never leave GCP.
 
 #### Prerequisites
 
@@ -187,8 +188,10 @@ Run the script from the repository root. Without `--create`, it prints the
 ./app_dart/tool/generate_jwks_key.sh
 ```
 
-Pass `--create` to create the KeyRing and `EC_SIGN_ED25519` CryptoKey if they do
-not exist, and generate a new key version:
+Pass `--create` to create the KeyRing and `EC_SIGN_P384_SHA384` CryptoKey if
+they do not exist (or update an existing `EC_SIGN_ED25519` CryptoKey's default
+algorithm to `ec-sign-p384-sha384`; keys with any other purpose or algorithm are
+rejected), and generate a new key version:
 
 ```sh
 # Production (flutter-dashboard)
@@ -217,7 +220,7 @@ gcloud kms keyrings create cocoon-jwks \
 gcloud kms keys create pluggable-ci \
   --keyring=cocoon-jwks --location=global --project="$PROJECT" \
   --purpose=asymmetric-signing \
-  --default-algorithm=ec-sign-ed25519 \
+  --default-algorithm=ec-sign-p384-sha384 \
   --protection-level=software
 ```
 
@@ -225,10 +228,19 @@ This creates version `1` automatically.
 
 #### Rotating keys manually with gcloud
 
-1. Add a new `EC_SIGN_ED25519` key version:
+1. Set `PROJECT` and add a new `EC_SIGN_P384_SHA384` key version (when migrating
+   from `EC_SIGN_ED25519`, uncomment the `gcloud kms keys update` step and
+   create the new version before deploying the ES384 build; `/api/v1/jwks`
+   serves only `EC_SIGN_P384_SHA384` and does not co-publish the old Ed25519
+   key):
 
    ```sh
    PROJECT=flutter-dashboard
+
+   # Only when migrating an existing EC_SIGN_ED25519 CryptoKey:
+   # gcloud kms keys update pluggable-ci --keyring=cocoon-jwks \
+   #   --location=global --project="$PROJECT" \
+   #   --default-algorithm=ec-sign-p384-sha384
 
    gcloud kms keys versions create \
      --key=pluggable-ci --keyring=cocoon-jwks --location=global \
@@ -243,8 +255,11 @@ This creates version `1` automatically.
      --project="$PROJECT"
    ```
 
-   Both the old and new versions should be `ENABLED`. Verify they appear at
-   `https://dashboard.flutter.dev/api/v1/jwks`.
+   For same-algorithm `EC_SIGN_P384_SHA384` rotation, both the old and new
+   versions should be `ENABLED` and appear at
+   `https://dashboard.flutter.dev/api/v1/jwks`. (During an `EC_SIGN_ED25519`
+   migration, only the new `EC_SIGN_P384_SHA384` version appears once the ES384
+   build is deployed.)
 
 3. Wait at least 10 minutes so Cocoon and partners refresh their cached JWKS,
    then retire the old version:
