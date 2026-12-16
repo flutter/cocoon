@@ -45,7 +45,6 @@ void main() {
 
   const success = GithubBuildStatus.statusSuccess;
   const failure = GithubBuildStatus.statusFailure;
-  const neutral = GithubBuildStatus.statusNeutral;
   const unknown = GithubBuildStatus.statusUnknown;
 
   /// Every status sent to GitHub, as `<head sha>: <state>`, in order.
@@ -346,49 +345,63 @@ void main() {
     },
   );
 
-  test('updates github and Firestore if status is neutral', () async {
-    final pr = generatePullRequest(
-      id: 1,
-      headSha: 'sha1',
-      labels: [IssueLabel(name: kEmergencyLabel)],
-    );
-    when(
-      pullRequestsService.list(any, base: anyNamed('base')),
-    ).thenAnswer((_) => Stream<PullRequest>.value(pr));
-    buildStatusService.cumulativeStatus = BuildStatus.failure(const [
-      'all bad',
-    ]);
-    firestore.putDocument(
-      generateFirestoreGithubBuildStatus(
-        1,
-        pr: pr.number!,
-        head: pr.head!.sha!,
-        status: GithubBuildStatus.statusFailure,
-      ),
-    );
+  test(
+    'updates github and Firestore if the PR has the emergency label',
+    () async {
+      final pr = generatePullRequest(
+        id: 1,
+        headSha: 'sha1',
+        labels: [IssueLabel(name: kEmergencyLabel)],
+      );
+      when(
+        pullRequestsService.list(any, base: anyNamed('base')),
+      ).thenAnswer((_) => Stream<PullRequest>.value(pr));
+      buildStatusService.cumulativeStatus = BuildStatus.failure(const [
+        'all bad',
+      ]);
+      firestore.putDocument(
+        generateFirestoreGithubBuildStatus(
+          1,
+          pr: pr.number!,
+          head: pr.head!.sha!,
+          status: GithubBuildStatus.statusFailure,
+        ),
+      );
 
-    final body = await tester.get(handler);
-    expect(body, same(Response.emptyOk));
+      final body = await tester.get(handler);
+      expect(body, same(Response.emptyOk));
 
-    expect(
-      firestore,
-      existsInStorage(GithubBuildStatus.metadata, [
-        isGithubBuildStatus
-            .hasUpdates(1)
-            .hasStatus(GithubBuildStatus.statusNeutral),
-      ]),
-    );
+      expect(
+        firestore,
+        existsInStorage(GithubBuildStatus.metadata, [
+          isGithubBuildStatus
+              .hasUpdates(1)
+              .hasStatus(GithubBuildStatus.statusSuccess),
+        ]),
+      );
 
-    // GitHub has no neutral state for a status. It gets a success, which says
-    // that the pull request may be merged although the tree is broken.
+      // The pull request can be landed although the tree is red.
+      expect(posts, ['sha1: success']);
+      expect(descriptions, [config.flutterTreeStatusEmergency]);
+    },
+  );
+
+  test('posts the emergency description when the tree is green too', () async {
+    final pr = pullRequest(1, emergency: true);
+    open([pr]);
+
+    treeIsGreen();
+    await tester.get(handler);
+
     expect(posts, ['sha1: success']);
     expect(descriptions, [config.flutterTreeStatusEmergency]);
+    expect(recorded(), {1: success});
   });
 
   test('posts a failure again when the emergency label is removed', () async {
     final pr = pullRequest(1);
     open([pr]);
-    record([pr], neutral);
+    record([pr], success);
 
     treeIsRed();
     await tester.get(handler);
@@ -398,16 +411,17 @@ void main() {
     expect(recorded(), {1: failure});
   });
 
-  test('drops the emergency description when the tree turns green', () async {
+  test('posts again to a PR that has a neutral status on record', () async {
+    // A record used to say neutral for a pull request with the emergency label
+    // while the tree was red. GitHub does not have that state for a status.
     final pr = pullRequest(1, emergency: true);
     open([pr]);
-    record([pr], neutral);
+    record([pr], 'neutral');
 
-    treeIsGreen();
+    treeIsRed();
     await tester.get(handler);
 
     expect(posts, ['sha1: success']);
-    expect(descriptions, [null]);
     expect(recorded(), {1: success});
   });
 
@@ -620,7 +634,7 @@ void main() {
 
       // GitHub takes the status, so it is on record ...
       expect(posts, ['sha1: success']);
-      expect(recorded(), {1: neutral});
+      expect(recorded(), {1: success});
 
       // ... and it is not posted again on the next run.
       posts.clear();

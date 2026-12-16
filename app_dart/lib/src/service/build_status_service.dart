@@ -152,15 +152,12 @@ final class BuildStatus {
   const BuildStatus._(this.value, [this.failedTasks = const <String>[]])
     : assert(
         value == GithubBuildStatus.statusSuccess ||
-            value == GithubBuildStatus.statusFailure ||
-            value == GithubBuildStatus.statusNeutral,
+            value == GithubBuildStatus.statusFailure,
       );
   factory BuildStatus.success() =>
       const BuildStatus._(GithubBuildStatus.statusSuccess);
   factory BuildStatus.failure([List<String> failedTasks = const <String>[]]) =>
       BuildStatus._(GithubBuildStatus.statusFailure, failedTasks);
-  factory BuildStatus.neutral() =>
-      const BuildStatus._(GithubBuildStatus.statusNeutral);
 
   final String value;
   final List<String> failedTasks;

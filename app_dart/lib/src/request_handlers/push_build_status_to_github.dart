@@ -135,13 +135,13 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
     for (final (i, pr) in prList.indexed) {
       final githubBuildStatus = lastBuildStatuses[i];
 
-      // Look at the labels on the PR to figure out if we need to turn a failing status into a neutral one.
-      // This will have the side effect of flipping a neutral to (success|failure) if the emergency label is removed.
+      // A PR with the emergency label can be landed regardless of the tree
+      // status, so it always gets a success. Once the label is removed, it gets
+      // the status of the tree again.
       final hasEmergencyLabel =
           pr.labels?.any((label) => label.name == kEmergencyLabel) ?? false;
-      final status =
-          (realStatus != GithubBuildStatus.statusSuccess && hasEmergencyLabel)
-          ? GithubBuildStatus.statusNeutral
+      final status = hasEmergencyLabel
+          ? GithubBuildStatus.statusSuccess
           : realStatus;
       if (githubBuildStatus.status != status) {
         updates.add((
@@ -215,19 +215,13 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
       'Updating status of ${slug.fullName}#${pr.number} from '
       '$oldStatus to $status',
     );
-    // GitHub has no neutral state for a status: it only takes error, failure,
-    // pending and success. A neutral status is posted as a success, with a
-    // description that says the tree is broken.
-    final githubState = status == GithubBuildStatus.statusNeutral
-        ? GithubBuildStatus.statusSuccess
-        : status;
     final request = CreateStatus(
-      githubState,
+      status,
       targetUrl:
           'https://flutter-dashboard.appspot.com/#/build?repo=${slug.name}',
       context: 'tree-status',
       description: switch (status) {
-        GithubBuildStatus.statusNeutral => config.flutterTreeStatusEmergency,
+        _ when hasEmergencyLabel => config.flutterTreeStatusEmergency,
         GithubBuildStatus.statusSuccess => null,
         _ => config.flutterTreeStatusRed,
       },
@@ -250,11 +244,10 @@ final class PushBuildStatusToGithub extends ApiRequestHandler {
     // createStatus does not check the response code. If GitHub rejects the
     // status, say because of a rate limit, it returns what it could read from
     // the error response, which is a status without a state.
-    if (posted.state != githubState) {
+    if (posted.state != status) {
       log.error(
         'Failed to post status update to ${slug.fullName}#${pr.number}: '
-        'GitHub answered with the state ${posted.state} instead of '
-        '$githubState',
+        'GitHub answered with the state ${posted.state} instead of $status',
       );
       return false;
     }
