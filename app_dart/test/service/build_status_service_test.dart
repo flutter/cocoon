@@ -620,13 +620,14 @@ void main() {
       second.complete();
 
       await failed;
+      expect(gated.pending, isEmpty);
     });
   });
 }
 
 /// A [FirestoreService] that answers from [_delegate], but holds back the
 /// answer to each query for tasks until the corresponding entry of [pending]
-/// is completed.
+/// is completed. Completing the entry with an error makes that query fail.
 final class _GatedTaskQueries
     with FirestoreQueries
     implements FirestoreService {
@@ -649,8 +650,11 @@ final class _GatedTaskQueries
     if (collectionId == kTaskCollectionId) {
       final gate = Completer<void>();
       pending.add(gate);
-      await gate.future;
-      pending.remove(gate);
+      try {
+        await gate.future;
+      } finally {
+        pending.remove(gate);
+      }
     }
     return _delegate.query(
       collectionId,
