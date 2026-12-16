@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show gzip;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -123,6 +124,54 @@ abstract class CacheService {
     return created;
   }
 
+  /// Returns [value] in the form in which this cache would rather be given a
+  /// large value to store; [decompress] turns it back.
+  ///
+  /// This is for callers with values that are large and compress well, where
+  /// what it costs to move the value in and out of the cache matters more
+  /// than what it costs to compress it. Whether anything is done at all is up
+  /// to the cache: by default the value is kept as it is.
+  ///
+  /// The result starts with a byte that says what was done to the value, so
+  /// [decompress] can turn it back whichever cache made it. The instances of
+  /// the server share one cache, and while a new version is being rolled out
+  /// they need not agree on whether to compress, or how.
+  Uint8List compress(Uint8List value) => _marked(_uncompressed, value);
+
+  /// Returns the value that a cache's [compress] was given to produce
+  /// [compressed].
+  ///
+  /// Throws a [FormatException] if [compressed] is not something [compress]
+  /// returns.
+  static Uint8List decompress(Uint8List compressed) {
+    if (compressed.isEmpty) {
+      throw const FormatException('Nothing to decompress');
+    }
+    final value = Uint8List.sublistView(compressed, 1);
+    return switch (compressed.first) {
+      _uncompressed => value,
+      _gzipped => switch (gzip.decode(value)) {
+        final Uint8List bytes => bytes,
+        final bytes => Uint8List.fromList(bytes),
+      },
+      final unknown => throw FormatException(
+        'Compressed in an unknown way: $unknown',
+      ),
+    };
+  }
+
+  // What the first byte of a result of [compress] can be.
+  static const int _uncompressed = 0;
+  static const int _gzipped = 1;
+
+  /// Returns [value] with [how] it is compressed in front of it.
+  static Uint8List _marked(int how, List<int> value) {
+    final marked = BytesBuilder(copy: false)
+      ..addByte(how)
+      ..add(value);
+    return marked.takeBytes();
+  }
+
   /// Clear the value stored in subcache [subcacheName] for key [key].
   Future<void> purge(String subcacheName, String key);
 
@@ -224,6 +273,16 @@ class RedisCacheService extends CacheService {
       return await action(client);
     }
   }
+
+  // Every byte that goes through Redis is expensive here: values are sent as
+  // base64 text, and the Redis client builds requests and reads replies one
+  // byte at a time. Storing or fetching a few megabytes takes hundreds of
+  // milliseconds, all of it on the one thread that serves every request.
+  // Compressing first costs a fraction of what the smaller value saves.
+
+  @override
+  Uint8List compress(Uint8List value) =>
+      CacheService._marked(CacheService._gzipped, gzip.encode(value));
 
   @override
   Future<Uint8List?> get(String subcacheName, String key) async {

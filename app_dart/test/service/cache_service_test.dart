@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cocoon_server_test/test_logging.dart';
@@ -33,6 +34,70 @@ void main() {
       final value = await cache.get(testSubcacheName, testKey);
 
       expect(value, expectedValue);
+    });
+
+    group('compress', () {
+      // What a cached response looks like: long and repetitive.
+      final value = utf8.encode(
+        '{"Status":"Succeeded","BuilderName":"Linux analyze"},' * 2000,
+      );
+      final anyBytes = Uint8List.fromList([
+        for (var i = 0; i < 1000; i++) (i * 7919) % 256,
+      ]);
+
+      // Neither method talks to Redis, so this needs no server.
+      final redis = CacheService.redis();
+
+      test('in-memory cache keeps values as they are', () {
+        final kept = cache.compress(value);
+
+        expect(kept, hasLength(value.length + 1));
+        expect(kept.sublist(1), value);
+        expect(CacheService.decompress(kept), value);
+      });
+
+      test('Redis cache makes values smaller', () {
+        final compressed = redis.compress(value);
+
+        expect(compressed.length, lessThan(value.length ~/ 10));
+        expect(CacheService.decompress(compressed), value);
+      });
+
+      test('gets back any bytes, including none, from either cache', () {
+        for (final service in [cache, redis]) {
+          for (final bytes in [anyBytes, Uint8List(0)]) {
+            expect(
+              CacheService.decompress(service.compress(bytes)),
+              bytes,
+              reason: '${service.runtimeType}, ${bytes.length} bytes',
+            );
+          }
+        }
+      });
+
+      test('what was compressed says how', () {
+        // That is what lets one cache read what another one wrote.
+        expect(
+          cache.compress(anyBytes).first,
+          isNot(redis.compress(anyBytes).first),
+        );
+      });
+
+      test('refuses what compress did not make', () {
+        for (final notCompressed in [
+          Uint8List(0),
+          // Says it was compressed in a way that does not exist.
+          Uint8List.fromList([250, ...anyBytes]),
+          // Says it is what the Redis cache makes, and is not.
+          Uint8List.fromList([redis.compress(anyBytes).first, ...anyBytes]),
+        ]) {
+          expect(
+            () => CacheService.decompress(notCompressed),
+            throwsFormatException,
+            reason: '${notCompressed.take(4)}',
+          );
+        }
+      });
     });
 
     test('getOrCreate retrieves or creates value', () async {
