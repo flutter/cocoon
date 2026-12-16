@@ -112,7 +112,7 @@ final class DynamicConfig {
   @JsonKey()
   final WantLgtmFlags wantLgtm;
 
-  /// Cloud KMS CryptoKey resource name storing Ed25519 signing keys exposed by `GET /api/v1/jwks`.
+  /// Cloud KMS CryptoKey resource name storing ECDSA P-384 (`ES384`) signing keys exposed by `GET /api/v1/jwks`.
   ///
   /// Format: `projects/{project}/locations/{location}/keyRings/{keyRing}/cryptoKeys/{cryptoKey}`.
   @JsonKey()

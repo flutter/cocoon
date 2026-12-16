@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 export 'package:cocoon_server_test/fake_cloud_kms_service.dart';
+export 'package:cocoon_server_test/test_jwks_keys.dart';
 
 export 'src/fakes/fake_auth_client.dart';
 export 'src/fakes/fake_big_query_service.dart';
