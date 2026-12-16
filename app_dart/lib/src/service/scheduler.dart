@@ -200,6 +200,42 @@ class Scheduler {
     final tasks = [
       ...targets.map((t) => fs.Task.initialFromTarget(t, commit: commit)),
     ];
+    final toBeScheduled = await _evaluateSchedulingPolicies(
+      commit: commit,
+      targets: targets,
+      tasks: tasks,
+      scheduling: scheduling,
+    );
+
+    log.info(
+      'Initial targets created for $commit: '
+      '${targets.map((t) => '"${t.name}"').join(', ')}',
+    );
+    final wasAdded = await _addCommitFirestore(commit, tasks);
+    if (!wasAdded) {
+      return;
+    }
+
+    log.info(
+      'Immediately scheduled tasks for $commit: '
+      '${toBeScheduled.map((t) => '"${t.taskName}"').join(', ')}',
+    );
+    await _batchScheduleBuilds(
+      commit.toRef(),
+      toBeScheduled,
+      contentHash: contentHash,
+    );
+    await _uploadToBigQuery(commit);
+  }
+
+  /// Evaluates postsubmit scheduling policies for [targets], updating [tasks]
+  /// in place and returning the subset of tasks to schedule immediately.
+  Future<List<PendingTask>> _evaluateSchedulingPolicies({
+    required fs.Commit commit,
+    required List<Target> targets,
+    required List<fs.Task> tasks,
+    required _TaskCommitScheduling scheduling,
+  }) async {
     final tasksByName = <String, fs.Task>{};
     for (final task in tasks) {
       if (tasksByName.containsKey(task.taskName)) {
@@ -237,55 +273,48 @@ class Scheduler {
         i,
         min(i + _maxConcurrentTaskQueries, targetsToEvaluate.length),
       );
-      final priorities = await Future.wait(
-        batch.map((entry) async {
-          final recentTasks = await _firestore.queryRecentTasks(
-            name: entry.task.taskName,
-          );
-          return entry.target.schedulerPolicy.triggerPriority(
-            taskName: entry.task.taskName,
-            commitSha: commit.sha,
-            recentTasks: recentTasks,
-          );
-        }),
+      toBeScheduled.addAll(
+        await _evaluatePolicyBatch(commitSha: commit.sha, batch: batch),
       );
-      for (var j = 0; j < batch.length; j++) {
-        final priority = priorities[j];
-        if (priority != null) {
-          final (:target, :task) = batch[j];
-          // Mark task as in progress to ensure it isn't scheduled over
-          task.setStatus(TaskStatus.inProgress);
-          toBeScheduled.add(
-            PendingTask(
-              target: target,
-              taskName: task.taskName,
-              priority: priority,
-              currentAttempt: 1,
-            ),
-          );
-        }
+    }
+    return toBeScheduled;
+  }
+
+  Future<List<PendingTask>> _evaluatePolicyBatch({
+    required String commitSha,
+    required List<({Target target, fs.Task task})> batch,
+  }) async {
+    final priorities = await Future.wait(
+      batch.map((entry) async {
+        final recentTasks = await _firestore.queryRecentTasks(
+          name: entry.task.taskName,
+        );
+        return entry.target.schedulerPolicy.triggerPriority(
+          taskName: entry.task.taskName,
+          commitSha: commitSha,
+          recentTasks: recentTasks,
+        );
+      }),
+    );
+
+    final scheduled = <PendingTask>[];
+    for (var i = 0; i < batch.length; i++) {
+      final priority = priorities[i];
+      if (priority != null) {
+        final (:target, :task) = batch[i];
+        // Mark task as in progress to ensure it isn't scheduled over
+        task.setStatus(TaskStatus.inProgress);
+        scheduled.add(
+          PendingTask(
+            target: target,
+            taskName: task.taskName,
+            priority: priority,
+            currentAttempt: 1,
+          ),
+        );
       }
     }
-
-    log.info(
-      'Initial targets created for $commit: '
-      '${targets.map((t) => '"${t.name}"').join(', ')}',
-    );
-    final wasAdded = await _addCommitFirestore(commit, tasks);
-    if (!wasAdded) {
-      return;
-    }
-
-    log.info(
-      'Immediately scheduled tasks for $commit: '
-      '${toBeScheduled.map((t) => '"${t.taskName}"').join(', ')}',
-    );
-    await _batchScheduleBuilds(
-      commit.toRef(),
-      toBeScheduled,
-      contentHash: contentHash,
-    );
-    await _uploadToBigQuery(commit);
+    return scheduled;
   }
 
   /// Writes [commit] and its [tasks] to Firestore in a single transaction if
@@ -299,21 +328,8 @@ class Scheduler {
     List<fs.Task> tasks,
   ) async {
     final transaction = await _firestore.beginTransaction();
-    try {
-      final existing = await fs.Commit.tryFromFirestoreBySha(
-        _firestore,
-        sha: commit.sha,
-        transaction: transaction,
-      );
-      if (existing != null) {
-        await _firestore.rollback(transaction);
-        log.info(
-          'Commit ${commit.sha} already exists in Firestore; skipping write '
-          'and build scheduling.',
-        );
-        return false;
-      }
-    } catch (_) {
+
+    Future<void> rollbackQuietly() async {
       try {
         await _firestore.rollback(transaction);
       } catch (rollbackError, rollbackStack) {
@@ -323,7 +339,27 @@ class Scheduler {
           rollbackStack,
         );
       }
+    }
+
+    final fs.Commit? existing;
+    try {
+      existing = await fs.Commit.tryFromFirestoreBySha(
+        _firestore,
+        sha: commit.sha,
+        transaction: transaction,
+      );
+    } catch (_) {
+      await rollbackQuietly();
       rethrow;
+    }
+
+    if (existing != null) {
+      await rollbackQuietly();
+      log.info(
+        'Commit ${commit.sha} already exists in Firestore; skipping write '
+        'and build scheduling.',
+      );
+      return false;
     }
 
     // Do not roll back if commit fails; Firestore automatically aborts the

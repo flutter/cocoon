@@ -5,6 +5,9 @@
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/model/firestore/commit.dart';
+import 'package:cocoon_service/src/service/firestore.dart';
+import 'package:googleapis/firestore/v1.dart';
+import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -52,10 +55,11 @@ void main() {
   test('tryFromFirestoreBySha supports transactional reads', () async {
     final storedCommit = generateFirestoreCommit(1);
     firestoreService.putDocument(storedCommit);
+    final recordingFirestore = _RecordingFirestoreService(firestoreService);
 
     final transaction = await firestoreService.beginTransaction();
     final found = await Commit.tryFromFirestoreBySha(
-      firestoreService,
+      recordingFirestore,
       sha: storedCommit.sha,
       transaction: transaction,
     );
@@ -63,11 +67,29 @@ void main() {
     expect(found!.sha, storedCommit.sha);
 
     final notFound = await Commit.tryFromFirestoreBySha(
-      firestoreService,
+      recordingFirestore,
       sha: 'nonexistent_sha',
       transaction: transaction,
     );
     expect(notFound, isNull);
+    expect(recordingFirestore.getDocumentOrNullTransactions, [
+      transaction,
+      transaction,
+    ]);
     await firestoreService.rollback(transaction);
   });
+}
+
+final class _RecordingFirestoreService extends Fake
+    implements FirestoreService {
+  _RecordingFirestoreService(this._delegate);
+
+  final FakeFirestoreService _delegate;
+  final List<Transaction?> getDocumentOrNullTransactions = <Transaction?>[];
+
+  @override
+  Future<Document?> getDocumentOrNull(String name, {Transaction? transaction}) {
+    getDocumentOrNullTransactions.add(transaction);
+    return _delegate.getDocumentOrNull(name, transaction: transaction);
+  }
 }

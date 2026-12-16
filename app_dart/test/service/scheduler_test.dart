@@ -791,6 +791,75 @@ void main() {
 
           expect(interceptingFirestore.commitCalls, 0);
           expect(interceptingFirestore.rollbackCalls, 1);
+          expect(interceptingFirestore.begunTransactions, hasLength(1));
+          expect(
+            interceptingFirestore.getDocumentOrNullCalls.last.transaction,
+            interceptingFirestore.begunTransactions.single,
+          );
+          verifyNever(
+            luciBuildService.schedulePostsubmitBuilds(
+              commit: anyNamed('commit'),
+              toBeScheduled: anyNamed('toBeScheduled'),
+              contentHash: anyNamed('contentHash'),
+            ),
+          );
+          verifyNever(tabledataResource.insertAll(any, any, any, any));
+        },
+      );
+
+      test(
+        'gracefully skips when rollback fails for an already-existing commit',
+        () async {
+          final tabledataResource = MockTabledataResource();
+          final luciBuildService = MockLuciBuildService();
+          final interceptingFirestore = _InterceptingFirestoreService(
+            firestore,
+            onBeginTransaction: () {
+              firestore.putDocument(
+                generateFirestoreCommit(
+                  1,
+                  repo: 'packages',
+                  branch: 'main',
+                  sha: 'rollback-fail-sha',
+                ),
+              );
+            },
+            onRollback: (_) async {
+              throw DetailedApiRequestError(
+                HttpStatus.internalServerError,
+                'Transient rollback failure',
+              );
+            },
+          );
+
+          scheduler = Scheduler(
+            githubService: config.githubService ?? FakeGithubService(),
+            cache: cache,
+            config: config,
+            githubChecksService: GithubChecksService(
+              config,
+              githubChecksUtil: mockGithubChecksUtil,
+            ),
+            getFilesChanged: getFilesChanged,
+            ciYamlFetcher: ciYamlFetcher,
+            luciBuildService: luciBuildService,
+            contentAwareHash: fakeContentAwareHash,
+            firestore: interceptingFirestore,
+            bigQuery: BigQueryService.forTesting(
+              tabledataResource,
+              MockJobsResource(),
+            ),
+          );
+
+          final mergedPr = generatePullRequest(
+            repo: 'packages',
+            branch: 'main',
+            headSha: 'rollback-fail-sha',
+          );
+          await expectLater(scheduler.addPullRequest(mergedPr), completes);
+
+          expect(interceptingFirestore.commitCalls, 0);
+          expect(interceptingFirestore.rollbackCalls, 1);
           verifyNever(
             luciBuildService.schedulePostsubmitBuilds(
               commit: anyNamed('commit'),
@@ -5239,23 +5308,28 @@ final class _InterceptingFirestoreService extends Fake
     this._delegate, {
     this.onBeginTransaction,
     this.onCommit,
+    this.onRollback,
     this.onQueryTasks,
   });
 
   final FakeFirestoreService _delegate;
   final void Function()? onBeginTransaction;
   final Future<CommitResponse> Function(Transaction, List<Write>)? onCommit;
+  final Future<void> Function(Transaction)? onRollback;
   final Future<void> Function()? onQueryTasks;
 
   final List<String> queriedTaskNames = <String>[];
+  final List<Transaction> begunTransactions = <Transaction>[];
+  final List<({String name, Transaction? transaction})> getDocumentOrNullCalls =
+      <({String name, Transaction? transaction})>[];
   int commitCalls = 0;
   int rollbackCalls = 0;
 
   @override
-  Future<Document?> getDocumentOrNull(
-    String name, {
-    Transaction? transaction,
-  }) => _delegate.getDocumentOrNull(name, transaction: transaction);
+  Future<Document?> getDocumentOrNull(String name, {Transaction? transaction}) {
+    getDocumentOrNullCalls.add((name: name, transaction: transaction));
+    return _delegate.getDocumentOrNull(name, transaction: transaction);
+  }
 
   @override
   Future<List<Document>> query(
@@ -5287,7 +5361,9 @@ final class _InterceptingFirestoreService extends Fake
   @override
   Future<Transaction> beginTransaction() async {
     onBeginTransaction?.call();
-    return _delegate.beginTransaction();
+    final transaction = await _delegate.beginTransaction();
+    begunTransactions.add(transaction);
+    return transaction;
   }
 
   @override
@@ -5305,6 +5381,9 @@ final class _InterceptingFirestoreService extends Fake
   @override
   Future<void> rollback(Transaction transaction) async {
     rollbackCalls++;
+    if (onRollback != null) {
+      return onRollback!(transaction);
+    }
     return _delegate.rollback(transaction);
   }
 }
