@@ -44,7 +44,7 @@ final class StaticFileHandler extends RequestHandler {
   /// deployment to the next (`main.dart.js`, for example), so anything that
   /// lets browsers use them without checking would leave people running a
   /// stale dashboard, or a mix of old and new files.
-  static const String cacheControl = 'no-cache';
+  static const String _cacheControl = 'no-cache';
 
   /// The entity tags computed so far, for each file system and file path.
   ///
@@ -80,7 +80,7 @@ final class StaticFileHandler extends RequestHandler {
       final stat = file.statSync();
       final entityTag = await _entityTagFor(file, stat);
       final headers = <String, String>{
-        HttpHeaders.cacheControlHeader: cacheControl,
+        HttpHeaders.cacheControlHeader: _cacheControl,
         HttpHeaders.etagHeader: entityTag,
         HttpHeaders.lastModifiedHeader: formatHttpDate(stat.modified),
       };
@@ -112,32 +112,40 @@ final class StaticFileHandler extends RequestHandler {
   ///
   /// What is remembered is the computation, from the moment it starts.
   /// Requests that arrive while a file is being read and hashed wait for
-  /// that one result instead of each doing the same again: for the compiled
-  /// dashboard that is several megabytes to read, and over a tenth of a
-  /// second of hashing during which the server answers nobody.
+  /// that one result instead of each doing the same again.
   Future<String> _entityTagFor(File file, FileStat stat) async {
     final tags = _entityTags[fs] ??= <String, _EntityTag>{};
-    final known = tags[file.path];
+    // The path is as the client spelled it, and `a//b` is `a/b` to the file
+    // system. Go by what the path comes to, so that each file has one tag,
+    // however many ways of spelling its path there are.
+    final key = fs.path.normalize(file.path);
+    final known = tags[key];
     if (known != null &&
         known.size == stat.size &&
         known.modified == stat.modified) {
       return known.value;
     }
     final tag = _EntityTag(_computeEntityTag(file), stat.size, stat.modified);
-    tags[file.path] = tag;
+    tags[key] = tag;
     try {
       return await tag.value;
     } catch (_) {
       // A failure is not remembered: the next request reads the file again.
-      if (identical(tags[file.path], tag)) {
-        tags.remove(file.path);
+      if (identical(tags[key], tag)) {
+        tags.remove(key);
       }
       rethrow;
     }
   }
 
+  /// Hashes [file] as it is read, a block at a time.
+  ///
+  /// Reading the whole file and then hashing it in one go would keep the
+  /// server from answering anybody for as long as the hashing takes, which
+  /// for the compiled dashboard (several megabytes) is over a tenth of a
+  /// second. This way other requests get their turn between blocks.
   static Future<String> _computeEntityTag(File file) async {
-    final digest = sha256.convert(await file.readAsBytes());
+    final digest = await sha256.bind(file.openRead()).first;
     return '"${digest.toString().substring(0, 32)}"';
   }
 
@@ -153,12 +161,16 @@ final class StaticFileHandler extends RequestHandler {
   ) {
     final ifNoneMatch = request.header(HttpHeaders.ifNoneMatchHeader);
     if (ifNoneMatch != null) {
-      return ifNoneMatch.split(',').map((tag) => tag.trim()).any((tag) {
-        // Proxies that compress a response on the way out mark its tag as
-        // weak; it still identifies the same file.
-        final strong = tag.startsWith('W/') ? tag.substring(2) : tag;
-        return strong == '*' || strong == entityTag;
-      });
+      // Proxies that compress a response on the way out mark its tag as weak;
+      // it still identifies the same file.
+      final weakTag = 'W/$entityTag';
+      for (final part in ifNoneMatch.split(',')) {
+        final tag = part.trim();
+        if (tag == '*' || tag == entityTag || tag == weakTag) {
+          return true;
+        }
+      }
+      return false;
     }
     final ifModifiedSince = request.header(HttpHeaders.ifModifiedSinceHeader);
     if (ifModifiedSince != null) {
