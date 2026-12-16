@@ -503,68 +503,80 @@ void main() {
         );
       }
 
-      test(
-        'creates new neutral check run on new headSha in required repo when prior state was completed/neutral',
-        () async {
-          setRequiredRepo();
-          seedState(
-            checkRunId: 555101,
-            status: 'completed',
-            conclusion: 'neutral',
-          );
-          setSnapshot(
-            body: 'PR without directive after new push',
-            headRefOid: 'sha_new_2',
-          );
-          stubCreateCheckRun(555102);
+      for (final triggerReason in const [
+        'synchronize',
+        WantLgtmReconciler.kReopenedTriggerReason,
+      ]) {
+        test(
+          'creates new neutral check run on new headSha in required repo on $triggerReason when prior state was completed/neutral',
+          () async {
+            setRequiredRepo();
+            seedState(
+              checkRunId: 555101,
+              status: 'completed',
+              conclusion: 'neutral',
+            );
+            setSnapshot(
+              body: 'PR without directive after new push',
+              headRefOid: 'sha_new_2',
+            );
+            stubCreateCheckRun(555102);
 
-          final result = await reconciler.reconcilePullRequest(
-            slug,
-            prNumber,
-            triggerReason: 'synchronize',
-          );
-          expect(result, isA<WantLgtmReconcileSuccess>());
-          final success = result as WantLgtmReconcileSuccess;
-          expect(success.state.headSha, 'sha_new_2');
-          expect(success.state.checkRunId, 555102);
-          expect(success.state.checkRunStatus, 'completed');
-          expect(success.state.checkRunConclusion, 'neutral');
-          expect(success.state.directive, isNull);
-
-          verifyNever(
-            mockGithubChecksUtil.updateCheckRun(
-              any,
-              any,
-              any,
-              output: anyNamed('output'),
-              conclusion: anyNamed('conclusion'),
-              status: anyNamed('status'),
-              detailsUrl: anyNamed('detailsUrl'),
-            ),
-          );
-          verify(
-            mockGithubChecksUtil.createCheckRun(
-              config,
+            final result = await reconciler.reconcilePullRequest(
               slug,
-              'sha_new_2',
-              Config.kWantLgtmCheckName,
-              status: .completed,
-              conclusion: .neutral,
-              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
-              output: anyNamed('output'),
-            ),
-          ).called(1);
+              prNumber,
+              triggerReason: triggerReason,
+            );
+            expect(result, isA<WantLgtmReconcileSuccess>());
+            final success = result as WantLgtmReconcileSuccess;
+            expect(success.state.headSha, 'sha_new_2');
+            expect(success.state.checkRunId, 555102);
+            expect(success.state.checkRunStatus, 'completed');
+            expect(success.state.checkRunConclusion, 'neutral');
+            expect(success.state.directive, isNull);
 
-          // Subsequent reconcile on sha_new_2 is idempotent.
-          final secondResult = await reconciler.reconcilePullRequest(
-            slug,
-            prNumber,
-            triggerReason: 'synchronize',
-          );
-          expect(secondResult, isA<WantLgtmReconcileSuccess>());
-          verifyNoMoreInteractions(mockGithubChecksUtil);
-        },
-      );
+            final saved = await WantLgtmState.fromFirestoreOrNull(
+              firestoreService: firestoreService,
+              slug: slug,
+              pr: prNumber,
+            );
+            expect(saved?.headSha, 'sha_new_2');
+
+            verifyNever(
+              mockGithubChecksUtil.updateCheckRun(
+                any,
+                any,
+                any,
+                output: anyNamed('output'),
+                conclusion: anyNamed('conclusion'),
+                status: anyNamed('status'),
+                detailsUrl: anyNamed('detailsUrl'),
+              ),
+            );
+            verify(
+              mockGithubChecksUtil.createCheckRun(
+                config,
+                slug,
+                'sha_new_2',
+                Config.kWantLgtmCheckName,
+                status: .completed,
+                conclusion: .neutral,
+                detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+                output: anyNamed('output'),
+              ),
+            ).called(1);
+
+            // Subsequent reconcile on sha_new_2 is idempotent.
+            final secondResult = await reconciler.reconcilePullRequest(
+              slug,
+              prNumber,
+              triggerReason: triggerReason,
+            );
+            expect(secondResult, isA<WantLgtmReconcileSuccess>());
+            verifyNoMoreInteractions(mockGithubChecksUtil);
+          },
+        );
+      }
 
       test(
         'waives old in_progress run AND creates new neutral check run on new headSha in required repo',
