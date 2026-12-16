@@ -67,9 +67,18 @@ final class Commit extends AppDocument<Commit> {
   static Future<Commit?> tryFromFirestoreBySha(
     FirestoreService firestore, {
     required String sha,
+    Transaction? transaction,
   }) async {
-    final documentName = p.join(kDatabase, 'documents', collectionId, sha);
-    final document = await firestore.getDocumentOrNull(documentName);
+    final documentName = p.posix.join(
+      kDatabase,
+      'documents',
+      collectionId,
+      sha,
+    );
+    final document = await firestore.getDocumentOrNull(
+      documentName,
+      transaction: transaction,
+    );
     return document == null ? null : Commit.fromDocument(document);
   }
 

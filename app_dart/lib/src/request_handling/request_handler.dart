@@ -132,7 +132,9 @@ abstract class Request {
 
   /// Returns the value for the header with the given [name].
   ///
-  /// The value must not have more than one value.
+  /// If the request has the header in more than one line, the values of the
+  /// lines are joined with `, `, which is what such a request means (RFC
+  /// 9110, section 5.3).
   ///
   /// If the header is not set, returns `null`.
   String? header(String name);

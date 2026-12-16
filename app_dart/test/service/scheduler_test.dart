@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,6 +20,7 @@ import 'package:cocoon_service/src/model/firestore/ci_staging.dart';
 import 'package:cocoon_service/src/model/firestore/commit.dart' as fs;
 import 'package:cocoon_service/src/model/firestore/task.dart' as fs;
 import 'package:cocoon_service/src/model/github/checks.dart' as cocoon_checks;
+import 'package:cocoon_service/src/request_handling/exceptions.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
 import 'package:cocoon_service/src/service/luci_build_service/engine_artifacts.dart';
 import 'package:cocoon_service/src/service/luci_build_service/pending_task.dart';
@@ -658,6 +660,452 @@ void main() {
 
         expect(firestore, existsInStorage(fs.Commit.metadata, hasLength(1)));
       });
+
+      test(
+        'throws ServiceUnavailable when commit lock is already held',
+        () async {
+          final mergedPr = generatePullRequest(
+            repo: 'packages',
+            branch: 'main',
+            headSha: 'locked-sha',
+          );
+          final lockHeld = Completer<void>();
+          final releaseLock = Completer<void>();
+
+          final lockFuture = cache.tryLock(
+            'add_commit_locked-sha',
+            () async {
+              lockHeld.complete();
+              await releaseLock.future;
+            },
+            const Duration(minutes: 5),
+            0,
+          );
+          await lockHeld.future;
+
+          try {
+            await expectLater(
+              scheduler.addPullRequest(mergedPr),
+              throwsA(isA<ServiceUnavailable>()),
+            );
+          } finally {
+            releaseLock.complete();
+            await lockFuture;
+          }
+
+          expect(firestore, existsInStorage(fs.Commit.metadata, isEmpty));
+          expect(firestore, existsInStorage(fs.Task.metadata, isEmpty));
+        },
+      );
+
+      test(
+        'addCommits skips locked commit and still adds unlocked commits',
+        () async {
+          final lockHeld = Completer<void>();
+          final releaseLock = Completer<void>();
+
+          final lockFuture = cache.tryLock(
+            'add_commit_1',
+            () async {
+              lockHeld.complete();
+              await releaseLock.future;
+            },
+            const Duration(minutes: 5),
+            0,
+          );
+          await lockHeld.future;
+
+          try {
+            await scheduler.addCommits([
+              generateFirestoreCommit(
+                1,
+                repo: 'packages',
+                branch: 'main',
+                sha: '1',
+              ),
+              generateFirestoreCommit(
+                2,
+                repo: 'packages',
+                branch: 'main',
+                sha: '2',
+              ),
+            ]);
+          } finally {
+            releaseLock.complete();
+            await lockFuture;
+          }
+
+          expect(
+            firestore,
+            existsInStorage(fs.Commit.metadata, [isCommit.hasSha('2')]),
+          );
+        },
+      );
+
+      test(
+        'skips write, build scheduling, and BigQuery when commit appears before transaction',
+        () async {
+          final tabledataResource = MockTabledataResource();
+          final luciBuildService = MockLuciBuildService();
+          final interceptingFirestore = _InterceptingFirestoreService(
+            firestore,
+            onBeginTransaction: () {
+              // Simulate a concurrent writer creating the commit and tasks
+              // after the initial existence check but before our transaction.
+              firestore.putDocument(
+                generateFirestoreCommit(
+                  1,
+                  repo: 'packages',
+                  branch: 'main',
+                  sha: 'race-sha',
+                ),
+              );
+            },
+          );
+
+          scheduler = Scheduler(
+            githubService: config.githubService ?? FakeGithubService(),
+            cache: cache,
+            config: config,
+            githubChecksService: GithubChecksService(
+              config,
+              githubChecksUtil: mockGithubChecksUtil,
+            ),
+            getFilesChanged: getFilesChanged,
+            ciYamlFetcher: ciYamlFetcher,
+            luciBuildService: luciBuildService,
+            contentAwareHash: fakeContentAwareHash,
+            firestore: interceptingFirestore,
+            bigQuery: BigQueryService.forTesting(
+              tabledataResource,
+              MockJobsResource(),
+            ),
+          );
+
+          final mergedPr = generatePullRequest(
+            repo: 'packages',
+            branch: 'main',
+            headSha: 'race-sha',
+          );
+          await scheduler.addPullRequest(mergedPr);
+
+          expect(interceptingFirestore.commitCalls, 0);
+          expect(interceptingFirestore.rollbackCalls, 1);
+          expect(interceptingFirestore.begunTransactions, hasLength(1));
+          expect(
+            interceptingFirestore.getDocumentOrNullCalls.last.transaction,
+            interceptingFirestore.begunTransactions.single,
+          );
+          verifyNever(
+            luciBuildService.schedulePostsubmitBuilds(
+              commit: anyNamed('commit'),
+              toBeScheduled: anyNamed('toBeScheduled'),
+              contentHash: anyNamed('contentHash'),
+            ),
+          );
+          verifyNever(tabledataResource.insertAll(any, any, any, any));
+        },
+      );
+
+      test(
+        'gracefully skips when rollback fails for an already-existing commit',
+        () async {
+          final tabledataResource = MockTabledataResource();
+          final luciBuildService = MockLuciBuildService();
+          final interceptingFirestore = _InterceptingFirestoreService(
+            firestore,
+            onBeginTransaction: () {
+              firestore.putDocument(
+                generateFirestoreCommit(
+                  1,
+                  repo: 'packages',
+                  branch: 'main',
+                  sha: 'rollback-fail-sha',
+                ),
+              );
+            },
+            onRollback: (_) async {
+              throw DetailedApiRequestError(
+                HttpStatus.internalServerError,
+                'Transient rollback failure',
+              );
+            },
+          );
+
+          scheduler = Scheduler(
+            githubService: config.githubService ?? FakeGithubService(),
+            cache: cache,
+            config: config,
+            githubChecksService: GithubChecksService(
+              config,
+              githubChecksUtil: mockGithubChecksUtil,
+            ),
+            getFilesChanged: getFilesChanged,
+            ciYamlFetcher: ciYamlFetcher,
+            luciBuildService: luciBuildService,
+            contentAwareHash: fakeContentAwareHash,
+            firestore: interceptingFirestore,
+            bigQuery: BigQueryService.forTesting(
+              tabledataResource,
+              MockJobsResource(),
+            ),
+          );
+
+          final mergedPr = generatePullRequest(
+            repo: 'packages',
+            branch: 'main',
+            headSha: 'rollback-fail-sha',
+          );
+          await expectLater(scheduler.addPullRequest(mergedPr), completes);
+
+          expect(interceptingFirestore.commitCalls, 0);
+          expect(interceptingFirestore.rollbackCalls, 1);
+          verifyNever(
+            luciBuildService.schedulePostsubmitBuilds(
+              commit: anyNamed('commit'),
+              toBeScheduled: anyNamed('toBeScheduled'),
+              contentHash: anyNamed('contentHash'),
+            ),
+          );
+          verifyNever(tabledataResource.insertAll(any, any, any, any));
+        },
+      );
+
+      test(
+        'swallows 409 conflict on commit when commit already exists in Firestore',
+        () async {
+          final tabledataResource = MockTabledataResource();
+          final luciBuildService = MockLuciBuildService();
+          final interceptingFirestore = _InterceptingFirestoreService(
+            firestore,
+            onCommit: (tx, writes) async {
+              // Simulate another writer committing concurrently between our
+              // transactional read and commit call.
+              firestore.putDocument(
+                generateFirestoreCommit(
+                  1,
+                  repo: 'packages',
+                  branch: 'main',
+                  sha: 'conflict-sha',
+                ),
+              );
+              throw DetailedApiRequestError(
+                HttpStatus.conflict,
+                'Document already exists: projects/flutter-dashboard/databases/cocoon/documents/tasks/conflict-sha_Linux A_1',
+              );
+            },
+          );
+
+          scheduler = Scheduler(
+            githubService: config.githubService ?? FakeGithubService(),
+            cache: cache,
+            config: config,
+            githubChecksService: GithubChecksService(
+              config,
+              githubChecksUtil: mockGithubChecksUtil,
+            ),
+            getFilesChanged: getFilesChanged,
+            ciYamlFetcher: ciYamlFetcher,
+            luciBuildService: luciBuildService,
+            contentAwareHash: fakeContentAwareHash,
+            firestore: interceptingFirestore,
+            bigQuery: BigQueryService.forTesting(
+              tabledataResource,
+              MockJobsResource(),
+            ),
+          );
+
+          final mergedPr = generatePullRequest(
+            repo: 'packages',
+            branch: 'main',
+            headSha: 'conflict-sha',
+          );
+          await expectLater(scheduler.addPullRequest(mergedPr), completes);
+
+          expect(interceptingFirestore.commitCalls, 1);
+          // Do not roll back after a failed commit; Firestore aborts it.
+          expect(interceptingFirestore.rollbackCalls, 0);
+          verifyNever(
+            luciBuildService.schedulePostsubmitBuilds(
+              commit: anyNamed('commit'),
+              toBeScheduled: anyNamed('toBeScheduled'),
+              contentHash: anyNamed('contentHash'),
+            ),
+          );
+          verifyNever(tabledataResource.insertAll(any, any, any, any));
+        },
+      );
+
+      test(
+        'rethrows 409 conflict on commit when commit does not exist in Firestore',
+        () async {
+          final interceptingFirestore = _InterceptingFirestoreService(
+            firestore,
+            onCommit: (tx, writes) async {
+              throw DetailedApiRequestError(
+                HttpStatus.conflict,
+                'Too much contention on these documents. Please try again.',
+              );
+            },
+          );
+
+          scheduler = Scheduler(
+            githubService: config.githubService ?? FakeGithubService(),
+            cache: cache,
+            config: config,
+            githubChecksService: GithubChecksService(
+              config,
+              githubChecksUtil: mockGithubChecksUtil,
+            ),
+            getFilesChanged: getFilesChanged,
+            ciYamlFetcher: ciYamlFetcher,
+            luciBuildService: FakeLuciBuildService(
+              config: config,
+              githubChecksUtil: mockGithubChecksUtil,
+              gerritService: FakeGerritService(),
+              firestore: firestore,
+            ),
+            contentAwareHash: fakeContentAwareHash,
+            firestore: interceptingFirestore,
+            bigQuery: bigQuery,
+          );
+
+          final mergedPr = generatePullRequest(
+            repo: 'packages',
+            branch: 'main',
+            headSha: 'aborted-sha',
+          );
+          await expectLater(
+            scheduler.addPullRequest(mergedPr),
+            throwsA(
+              isA<DetailedApiRequestError>().having(
+                (e) => e.status,
+                'status',
+                HttpStatus.conflict,
+              ),
+            ),
+          );
+          expect(interceptingFirestore.rollbackCalls, 0);
+        },
+      );
+
+      test('skips queryRecentTasks for OmitPolicy targets', () async {
+        final interceptingFirestore = _InterceptingFirestoreService(firestore);
+
+        scheduler = Scheduler(
+          githubService: config.githubService ?? FakeGithubService(),
+          cache: cache,
+          config: config,
+          githubChecksService: GithubChecksService(
+            config,
+            githubChecksUtil: mockGithubChecksUtil,
+          ),
+          getFilesChanged: getFilesChanged,
+          ciYamlFetcher: ciYamlFetcher,
+          luciBuildService: FakeLuciBuildService(
+            config: config,
+            githubChecksUtil: mockGithubChecksUtil,
+            gerritService: FakeGerritService(),
+            firestore: firestore,
+          ),
+          contentAwareHash: fakeContentAwareHash,
+          firestore: interceptingFirestore,
+          bigQuery: bigQuery,
+        );
+
+        final mergedPr = generatePullRequest(repo: 'packages', branch: 'main');
+        await scheduler.addPullRequest(mergedPr);
+
+        // singleCiYaml defines 'Google Internal Roll' with scheduler: luci
+        // (OmitPolicy), which should not query Firestore for recent tasks.
+        expect(
+          interceptingFirestore.queriedTaskNames,
+          unorderedEquals(['Linux A', 'Linux runIf']),
+        );
+      });
+
+      test(
+        'concurrent addPullRequest and addCommits for same SHA only schedules once',
+        () async {
+          final luciBuildService = MockLuciBuildService();
+          when(
+            luciBuildService.schedulePostsubmitBuilds(
+              commit: anyNamed('commit'),
+              toBeScheduled: anyNamed('toBeScheduled'),
+              contentHash: anyNamed('contentHash'),
+            ),
+          ).thenAnswer((_) async => []);
+
+          final startedFirstQuery = Completer<void>();
+          final releaseFirstQuery = Completer<void>();
+          var firstQueryIntercepted = false;
+
+          final interceptingFirestore = _InterceptingFirestoreService(
+            firestore,
+            onQueryTasks: () async {
+              if (!firstQueryIntercepted) {
+                firstQueryIntercepted = true;
+                startedFirstQuery.complete();
+                await releaseFirstQuery.future;
+              }
+            },
+          );
+
+          scheduler = Scheduler(
+            githubService: config.githubService ?? FakeGithubService(),
+            cache: cache,
+            config: config,
+            githubChecksService: GithubChecksService(
+              config,
+              githubChecksUtil: mockGithubChecksUtil,
+            ),
+            getFilesChanged: getFilesChanged,
+            ciYamlFetcher: ciYamlFetcher,
+            luciBuildService: luciBuildService,
+            contentAwareHash: fakeContentAwareHash,
+            firestore: interceptingFirestore,
+            bigQuery: bigQuery,
+          );
+
+          final mergedPr = generatePullRequest(
+            repo: 'packages',
+            branch: 'main',
+            headSha: 'shared-sha',
+          );
+          final vacuumCommit = generateFirestoreCommit(
+            1,
+            repo: 'packages',
+            branch: 'main',
+            sha: 'shared-sha',
+          );
+
+          // Start addPullRequest and pause it mid-flight (after initial check
+          // and lock acquisition, before committing to Firestore).
+          final prFuture = scheduler.addPullRequest(mergedPr);
+          await startedFirstQuery.future;
+
+          // Concurrently invoke addCommits (simulating VacuumGithubCommits).
+          // It should skip cleanly without throwing 409 or scheduling builds.
+          await scheduler.addCommits([vacuumCommit]);
+
+          releaseFirstQuery.complete();
+          await prFuture;
+
+          expect(
+            firestore,
+            existsInStorage(fs.Commit.metadata, [
+              isCommit.hasSha('shared-sha'),
+            ]),
+          );
+          verify(
+            luciBuildService.schedulePostsubmitBuilds(
+              commit: anyNamed('commit'),
+              toBeScheduled: anyNamed('toBeScheduled'),
+              contentHash: anyNamed('contentHash'),
+            ),
+          ).called(1);
+        },
+      );
     });
 
     group('process check run', () {
@@ -4851,4 +5299,91 @@ final class _CapturingFakeLuciBuildService extends Fake
     required String sha,
     String? builderName,
   }) async => [];
+}
+
+final class _InterceptingFirestoreService extends Fake
+    with FirestoreQueries
+    implements FirestoreService {
+  _InterceptingFirestoreService(
+    this._delegate, {
+    this.onBeginTransaction,
+    this.onCommit,
+    this.onRollback,
+    this.onQueryTasks,
+  });
+
+  final FakeFirestoreService _delegate;
+  final void Function()? onBeginTransaction;
+  final Future<CommitResponse> Function(Transaction, List<Write>)? onCommit;
+  final Future<void> Function(Transaction)? onRollback;
+  final Future<void> Function()? onQueryTasks;
+
+  final List<String> queriedTaskNames = <String>[];
+  final List<Transaction> begunTransactions = <Transaction>[];
+  final List<({String name, Transaction? transaction})> getDocumentOrNullCalls =
+      <({String name, Transaction? transaction})>[];
+  int commitCalls = 0;
+  int rollbackCalls = 0;
+
+  @override
+  Future<Document?> getDocumentOrNull(String name, {Transaction? transaction}) {
+    getDocumentOrNullCalls.add((name: name, transaction: transaction));
+    return _delegate.getDocumentOrNull(name, transaction: transaction);
+  }
+
+  @override
+  Future<List<Document>> query(
+    String collectionId,
+    Map<String, Object> filterMap, {
+    int? limit,
+    Map<String, String>? orderMap,
+    String compositeFilterOp = kCompositeFilterOpAnd,
+    Transaction? transaction,
+  }) async {
+    if (collectionId == fs.kTaskCollectionId) {
+      if (filterMap['${fs.Task.fieldName} ='] case final String taskName) {
+        queriedTaskNames.add(taskName);
+      }
+      if (onQueryTasks != null) {
+        await onQueryTasks!();
+      }
+    }
+    return _delegate.query(
+      collectionId,
+      filterMap,
+      limit: limit,
+      orderMap: orderMap,
+      compositeFilterOp: compositeFilterOp,
+      transaction: transaction,
+    );
+  }
+
+  @override
+  Future<Transaction> beginTransaction() async {
+    onBeginTransaction?.call();
+    final transaction = await _delegate.beginTransaction();
+    begunTransactions.add(transaction);
+    return transaction;
+  }
+
+  @override
+  Future<CommitResponse> commit(
+    Transaction transaction,
+    List<Write> writes,
+  ) async {
+    commitCalls++;
+    if (onCommit != null) {
+      return onCommit!(transaction, writes);
+    }
+    return _delegate.commit(transaction, writes);
+  }
+
+  @override
+  Future<void> rollback(Transaction transaction) async {
+    rollbackCalls++;
+    if (onRollback != null) {
+      return onRollback!(transaction);
+    }
+    return _delegate.rollback(transaction);
+  }
 }

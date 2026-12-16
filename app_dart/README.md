@@ -161,3 +161,120 @@ For more options run:
 ```sh
 $ dart dev/deploy.dart --help
 ```
+
+### Managing Pluggable CI JWKS keys (Cloud KMS)
+
+Cocoon publishes Ed25519 public keys at `GET /api/v1/jwks` from all `ENABLED`
+versions of the Cloud KMS CryptoKey configured in `jwksKmsKeyName` inside
+`app_dart/config.yaml`. Private keys stay in Google Cloud KMS and never leave GCP.
+
+#### Prerequisites
+
+Your account needs `roles/cloudkms.admin` on the target GCP project. Add
+`roles/cloudkms.publicKeyViewer` if you also want to inspect public key PEMs
+directly from Cloud KMS.
+
+For `flutter-dashboard`, request temporary write access via `go/grants` using
+`flutter-infra-gcp-writers@twosync.google.com`, then authenticate with
+`gcloud auth login`.
+
+#### Provisioning or rotating a key with the helper script
+
+Run the script from the repository root. Without `--create`, it prints the
+`gcloud kms` commands without making changes:
+
+```sh
+./app_dart/tool/generate_jwks_key.sh
+```
+
+Pass `--create` to create the KeyRing and `EC_SIGN_ED25519` CryptoKey if they do
+not exist, and generate a new key version:
+
+```sh
+# Production (flutter-dashboard)
+./app_dart/tool/generate_jwks_key.sh --create
+
+# Development (flutter-dashboard-dev)
+./app_dart/tool/generate_jwks_key.sh --create --project flutter-dashboard-dev
+```
+
+Run `./app_dart/tool/generate_jwks_key.sh --help` to see all options
+(`--project`, `--location`, `--keyring`, and `--key`). When rotating an existing
+key, follow the verification and retirement steps below after creating the new
+version.
+
+#### Adding keys manually with gcloud
+
+Set `PROJECT` to `flutter-dashboard` (prod) or `flutter-dashboard-dev` (dev),
+then create the KeyRing and CryptoKey once per project:
+
+```sh
+PROJECT=flutter-dashboard
+
+gcloud kms keyrings create cocoon-jwks \
+  --location=global --project="$PROJECT"
+
+gcloud kms keys create pluggable-ci \
+  --keyring=cocoon-jwks --location=global --project="$PROJECT" \
+  --purpose=asymmetric-signing \
+  --default-algorithm=ec-sign-ed25519 \
+  --protection-level=software
+```
+
+This creates version `1` automatically.
+
+#### Rotating keys manually with gcloud
+
+1. Add a new `EC_SIGN_ED25519` key version:
+
+   ```sh
+   PROJECT=flutter-dashboard
+
+   gcloud kms keys versions create \
+     --key=pluggable-ci --keyring=cocoon-jwks --location=global \
+     --project="$PROJECT"
+   ```
+
+2. List active versions and verify the published key set:
+
+   ```sh
+   gcloud kms keys versions list \
+     --key=pluggable-ci --keyring=cocoon-jwks --location=global \
+     --project="$PROJECT"
+   ```
+
+   Both the old and new versions should be `ENABLED`. Verify they appear at
+   `https://dashboard.flutter.dev/api/v1/jwks`.
+
+3. Wait at least 10 minutes so Cocoon and partners refresh their cached JWKS,
+   then retire the old version:
+
+   ```sh
+   # Disable the old version (reversible)
+   gcloud kms keys versions disable <OLD_VERSION_NUMBER> \
+     --key=pluggable-ci --keyring=cocoon-jwks --location=global \
+     --project="$PROJECT"
+
+   # Or schedule permanent destruction (24-hour default grace period)
+   gcloud kms keys versions destroy <OLD_VERSION_NUMBER> \
+     --key=pluggable-ci --keyring=cocoon-jwks --location=global \
+     --project="$PROJECT"
+   ```
+
+#### Granting App Engine access
+
+After creating the CryptoKey for the first time, grant the App Engine service
+account key-scoped permissions. These roles let Cocoon list active versions,
+read public keys, and sign JWTs:
+
+```sh
+PROJECT=flutter-dashboard
+gcloud kms keys add-iam-policy-binding pluggable-ci \
+  --keyring=cocoon-jwks --location=global --project="$PROJECT" \
+  --member="serviceAccount:${PROJECT}@appspot.gserviceaccount.com" \
+  --role="roles/cloudkms.viewer"
+gcloud kms keys add-iam-policy-binding pluggable-ci \
+  --keyring=cocoon-jwks --location=global --project="$PROJECT" \
+  --member="serviceAccount:${PROJECT}@appspot.gserviceaccount.com" \
+  --role="roles/cloudkms.signerVerifier"
+```

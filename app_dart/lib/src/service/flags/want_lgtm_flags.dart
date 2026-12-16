@@ -17,6 +17,7 @@ final class WantLgtmFlags {
     enabled: false,
     useForAllRepos: false,
     enabledRepos: <String>[],
+    requiredRepos: <String>[],
   );
 
   /// Global kill-switch for WANT_LGTM reconciliation and check run mutations.
@@ -31,10 +32,16 @@ final class WantLgtmFlags {
   @JsonKey()
   final List<String> enabledRepos;
 
+  /// Specific repository slugs (e.g. 'flutter/cocoon') where WANT_LGTM is
+  /// configured as a required GitHub status check.
+  @JsonKey()
+  final List<String> requiredRepos;
+
   const WantLgtmFlags._({
     required this.enabled,
     required this.useForAllRepos,
     required this.enabledRepos,
+    required this.requiredRepos,
   });
 
   /// Creates [WantLgtmFlags] from the provided fields.
@@ -44,11 +51,15 @@ final class WantLgtmFlags {
     bool? enabled,
     bool? useForAllRepos,
     List<String>? enabledRepos,
+    List<String>? requiredRepos,
   }) {
     return WantLgtmFlags._(
       enabled: enabled ?? defaultInstance.enabled,
       useForAllRepos: useForAllRepos ?? defaultInstance.useForAllRepos,
       enabledRepos: enabledRepos ?? defaultInstance.enabledRepos,
+      requiredRepos: requiredRepos != null
+          ? List<String>.unmodifiable(requiredRepos)
+          : defaultInstance.requiredRepos,
     );
   }
 
@@ -70,5 +81,16 @@ final class WantLgtmFlags {
     }
     final normalized = slug.fullName.toLowerCase();
     return enabledRepos.any((repo) => repo.toLowerCase() == normalized);
+  }
+
+  /// Returns whether WANT_LGTM is a required status check for the given [slug].
+  ///
+  /// Always returns `false` unless [isEnabledForRepo] is also `true`.
+  bool isRequiredForRepo(RepositorySlug slug) {
+    if (!isEnabledForRepo(slug)) {
+      return false;
+    }
+    final normalized = slug.fullName.toLowerCase();
+    return requiredRepos.any((repo) => repo.toLowerCase() == normalized);
   }
 }

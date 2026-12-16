@@ -33,7 +33,9 @@ final class _HttpRequest implements Request {
 
   @override
   String? header(String name) {
-    return _request.headers.value(name);
+    // Not `HttpHeaders.value`, which throws when the header came in more than
+    // one line.
+    return _request.headers[name.toLowerCase()]?.join(', ');
   }
 
   @override
@@ -72,7 +74,21 @@ final class _HttpResponse implements RequestResponse {
   @override
   int get statusCode => _response.statusCode;
   @override
-  set statusCode(int value) => _response.statusCode = value;
+  set statusCode(int value) {
+    _response.statusCode = value;
+    // A response with one of these statuses ends with its headers (RFC 9110,
+    // section 6.4.1). dart:io does not see to that: given a body, even an
+    // empty one, it announces a chunked body and then sends the chunk that
+    // ends it, which the client takes for the start of the next response on
+    // the connection.
+    final endsWithHeaders =
+        value < 200 ||
+        value == HttpStatus.noContent ||
+        value == HttpStatus.notModified;
+    if (endsWithHeaders && _response.headers.chunkedTransferEncoding) {
+      _response.headers.chunkedTransferEncoding = false;
+    }
+  }
 
   @override
   set contentType(http_utils.MediaType? value) {
