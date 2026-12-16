@@ -13,6 +13,7 @@ class HttpStatus {
   static const int ok = 200;
   static const int created = 201;
   static const int accepted = 202;
+  static const int notModified = 304;
   static const int permanentRedirect = 308;
   static const int movedTemporarily = 302;
   static const int badRequest = 400;
@@ -34,6 +35,10 @@ class HttpHeaders {
   static const String acceptHeader = 'accept';
   static const String authorizationHeader = 'authorization';
   static const String cacheControlHeader = 'cache-control';
+  static const String etagHeader = 'etag';
+  static const String ifModifiedSinceHeader = 'if-modified-since';
+  static const String ifNoneMatchHeader = 'if-none-match';
+  static const String lastModifiedHeader = 'last-modified';
 }
 
 final MediaType kContentTypeText = MediaType('text', 'plain', {
