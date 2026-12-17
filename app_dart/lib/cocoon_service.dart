@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+export 'package:cocoon_server/cloud_kms_service.dart';
+
 export 'src/foundation/context.dart';
 export 'src/foundation/utils.dart';
 export 'src/model/firestore/base.dart' hide AppDocument;
@@ -60,7 +62,6 @@ export 'src/service/access_token_provider.dart';
 export 'src/service/branch_service.dart';
 export 'src/service/build_bucket_client.dart';
 export 'src/service/cache_service.dart';
-export 'src/service/cloud_kms_service.dart';
 export 'src/service/config.dart';
 export 'src/service/firestore.dart';
 export 'src/service/flags/dynamic_config.dart';

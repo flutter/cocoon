@@ -567,4 +567,7 @@ final class _CountingCloudKmsService implements CloudKmsService {
   @override
   Future<Uint8List> asymmetricSign(String keyVersionName, Uint8List data) =>
       _inner.asymmetricSign(keyVersionName, data);
+
+  @override
+  void close() => _inner.close();
 }

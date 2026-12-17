@@ -6,13 +6,13 @@
 /// @docImport 'dynamic_config_updater.dart';
 library;
 
+import 'package:cocoon_server/cloud_kms_service.dart';
 import 'package:github/github.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:meta/meta.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../generated_config.dart';
-import '../cloud_kms_service.dart';
 import 'ci_yaml_flags.dart';
 import 'content_aware_hashing_flags.dart';
 import 'dynamic_config_updater.dart';

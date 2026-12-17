@@ -4,7 +4,7 @@
 
 import 'dart:typed_data';
 
-import 'package:cocoon_service/cocoon_service.dart';
+import 'package:cocoon_server/cloud_kms_service.dart';
 import 'package:meta/meta.dart';
 
 /// In-memory fake implementation of [CloudKmsService] for tests and local dev.
@@ -31,6 +31,21 @@ final class FakeCloudKmsService implements CloudKmsService {
 
   /// Optional exception thrown by [getPublicKeyPem].
   Object? getPublicKeyError;
+
+  /// Optional exception thrown by [asymmetricSign].
+  Object? signError;
+
+  /// Number of calls to [listEnabledEd25519KeyVersionNames].
+  int listCallCount = 0;
+
+  /// Number of calls to [getPublicKeyPem].
+  int getPublicKeyCallCount = 0;
+
+  /// Number of calls to [asymmetricSign].
+  int signCallCount = 0;
+
+  /// Whether [close] has been called.
+  bool closed = false;
 
   static BigInt _parseVersionId(String versionName) {
     if (!CloudKmsService.isValidCryptoKeyVersionName(versionName)) {
@@ -64,10 +79,18 @@ final class FakeCloudKmsService implements CloudKmsService {
   /// Removes all registered KMS key versions.
   void clear() => _versions.clear();
 
+  void _ensureOpen() {
+    if (closed) {
+      throw StateError('FakeCloudKmsService has been closed.');
+    }
+  }
+
   @override
   Future<List<String>> listEnabledEd25519KeyVersionNames(
     String cryptoKeyName,
   ) async {
+    _ensureOpen();
+    listCallCount++;
     if (!CloudKmsService.isValidCryptoKeyName(cryptoKeyName)) {
       throw FormatException(
         'Invalid Cloud KMS CryptoKey resource name: "$cryptoKeyName".',
@@ -89,6 +112,8 @@ final class FakeCloudKmsService implements CloudKmsService {
 
   @override
   Future<String> getPublicKeyPem(String keyVersionName) async {
+    _ensureOpen();
+    getPublicKeyCallCount++;
     _parseVersionId(keyVersionName);
     if (getPublicKeyError != null) {
       throw getPublicKeyError!;
@@ -123,7 +148,12 @@ final class FakeCloudKmsService implements CloudKmsService {
     String keyVersionName,
     Uint8List data,
   ) async {
+    _ensureOpen();
+    signCallCount++;
     _parseVersionId(keyVersionName);
+    if (signError != null) {
+      throw signError!;
+    }
     if (data.isEmpty || data.length > CloudKmsService.maxPureEdDsaDataLength) {
       throw RangeError.range(
         data.length,
@@ -152,14 +182,19 @@ final class FakeCloudKmsService implements CloudKmsService {
     }
     final signature = signHandler != null
         ? await signHandler!(keyVersionName, data)
-        : Uint8List(kEd25519SignatureLength);
-    if (signature.length != kEd25519SignatureLength) {
+        : Uint8List(CloudKmsService.ed25519SignatureLength);
+    if (signature.length != CloudKmsService.ed25519SignatureLength) {
       throw FormatException(
-        'Expected $kEd25519SignatureLength-byte Ed25519 signature from Cloud KMS, '
-        'got ${signature.length} bytes.',
+        'Expected ${CloudKmsService.ed25519SignatureLength}-byte Ed25519 '
+        'signature from Cloud KMS, got ${signature.length} bytes.',
       );
     }
     return signature;
+  }
+
+  @override
+  void close() {
+    closed = true;
   }
 }
 
