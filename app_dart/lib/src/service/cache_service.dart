@@ -72,9 +72,13 @@ abstract class CacheService {
   ///
   /// On a cache miss, acquires a distributed lock on [lockKey] (defaulting to
   /// `'$subcacheName:$key'`) for [lockTtl], re-checks the cache, and invokes
-  /// [createFn] if still missing. If the lock cannot be acquired within
-  /// [retries] attempts, re-checks the cache once before falling back to
-  /// [createFn].
+  /// [createFn] if still missing.
+  ///
+  /// If the lock cannot be acquired within [retries] attempts, somebody else
+  /// is making the value: for as long as they hold the lock, which is at most
+  /// [lockTtl], this waits for the value to appear, and only then falls back
+  /// to [createFn]. When nobody holds the lock and still it could not be
+  /// acquired, as when the cache cannot be reached, it does not wait.
   ///
   /// When [createFn] returns `null`, nothing is written to the cache and `null`
   /// is returned without retrying [createFn].
@@ -92,24 +96,48 @@ abstract class CacheService {
       return cached;
     }
 
+    lockKey ??= '$subcacheName:$key';
     Uint8List? value;
-    final acquired = await tryLock(
-      lockKey ?? '$subcacheName:$key',
-      () async {
-        value =
-            await get(subcacheName, key) ??
-            await _createAndCache(subcacheName, key, createFn, ttl);
-      },
-      lockTtl,
-      retries,
-    );
-    if (acquired) {
+    Future<void> createUnderLock() async {
+      value =
+          await get(subcacheName, key) ??
+          await _createAndCache(subcacheName, key, createFn, ttl);
+    }
+
+    if (await tryLock(lockKey, createUnderLock, lockTtl, retries)) {
       return value;
+    }
+
+    // The lock is still held, so the value is still being made. Making it
+    // here as well would be the same work a second time, and every caller
+    // that arrives before either is done would add another: when making the
+    // value takes longer than the retries above wait for, that is exactly
+    // what used to happen. Wait for the value instead.
+    //
+    // The lock is tried along the way because its holder may finish without
+    // a value, or not finish at all; in both cases it becomes free.
+    //
+    // None of this applies when nobody holds the lock and still it could not
+    // be had, which is how a cache that cannot be reached looks.
+    final waited = Stopwatch()..start();
+    while (waited.elapsed < lockTtl && await _isLocked(_nameOfLock(lockKey))) {
+      await Future<void>.delayed(_waitBetweenLooks);
+      final made = await get(subcacheName, key);
+      if (made != null) {
+        return made;
+      }
+      if (await tryLock(lockKey, createUnderLock, lockTtl, 0)) {
+        return value;
+      }
     }
 
     return await get(subcacheName, key) ??
         await _createAndCache(subcacheName, key, createFn, ttl);
   }
+
+  /// How long [getOrCreateLocked] waits before it looks again for a value
+  /// that somebody else is making.
+  static const _waitBetweenLooks = Duration(milliseconds: 100);
 
   Future<Uint8List?> _createAndCache(
     String subcacheName,
@@ -191,7 +219,7 @@ abstract class CacheService {
     Duration ttl, [
     int retries = 5,
   ]) async {
-    final lockKey = 'lock:$key';
+    final lockKey = _nameOfLock(key);
     final token = _generateSecureToken();
 
     var acquired = false;
@@ -229,6 +257,14 @@ abstract class CacheService {
   /// Low-level atomic lock release primitive implemented by subclasses.
   @protected
   Future<void> _releaseLock(String lockKey, String token);
+
+  /// Whether somebody holds the lock. Also `false` when that cannot be found
+  /// out.
+  @protected
+  Future<bool> _isLocked(String lockKey);
+
+  /// What the lock on [key] is called where the locks are kept.
+  static String _nameOfLock(String key) => 'lock:$key';
 
   static String _generateSecureToken() {
     final random = Random.secure();
@@ -393,6 +429,19 @@ class RedisCacheService extends CacheService {
   }
 
   @override
+  Future<bool> _isLocked(String lockKey) async {
+    try {
+      final response = await _runCommand(
+        (client) => client.send_object(['EXISTS', lockKey]),
+      );
+      return response == 1;
+    } catch (e) {
+      log.warn('Failed to look at the lock for $lockKey', e);
+      return false;
+    }
+  }
+
+  @override
   Future<void> _releaseLock(String lockKey, String token) async {
     const releaseLockScript = '''
       if redis.call("get", KEYS[1]) == ARGV[1] then
@@ -539,6 +588,17 @@ class InMemoryCacheService extends CacheService {
       if (existing != null && existing.token == token) {
         _locks.remove(lockKey);
       }
+    } finally {
+      _mutex.release();
+    }
+  }
+
+  @override
+  Future<bool> _isLocked(String lockKey) async {
+    await _mutex.acquire();
+    try {
+      final existing = _locks[lockKey];
+      return existing != null && !existing.isExpired;
     } finally {
       _mutex.release();
     }
