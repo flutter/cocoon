@@ -205,10 +205,9 @@ abstract base class _FakeInMemoryFirestoreService
     }
 
     for (final transform in updateTransforms ?? const <FieldTransform>[]) {
-      if (transform.setToServerValue == 'REQUEST_TIME') {
-        fields[transform.fieldPath!] = Value(
-          timestampValue: _now().toUtc().toIso8601String(),
-        );
+      final path = transform.fieldPath;
+      if (path != null && transform.setToServerValue == 'REQUEST_TIME') {
+        fields[path] = Value(timestampValue: _now().toUtc().toIso8601String());
         continue;
       }
       final field = fields[transform.fieldPath];

@@ -303,5 +303,16 @@ void main() {
       );
       expect(firestore.tryPeekDocumentByName(task.name!), isNull);
     });
+
+    test('refuses to set the time of a field that is not named', () {
+      expect(
+        () => firestore.putDocument(
+          task,
+          updateTransforms: [FieldTransform(setToServerValue: 'REQUEST_TIME')],
+        ),
+        throwsArgumentError,
+      );
+      expect(firestore.tryPeekDocumentByName(task.name!), isNull);
+    });
   });
 }
