@@ -22,6 +22,7 @@ import 'package:cocoon_service/src/model/firestore/task.dart' as fs;
 import 'package:cocoon_service/src/model/github/checks.dart' as cocoon_checks;
 import 'package:cocoon_service/src/request_handling/exceptions.dart';
 import 'package:cocoon_service/src/service/big_query.dart';
+import 'package:cocoon_service/src/service/firestore/unified_check_run.dart';
 import 'package:cocoon_service/src/service/luci_build_service/engine_artifacts.dart';
 import 'package:cocoon_service/src/service/luci_build_service/pending_task.dart';
 import 'package:cocoon_service/src/service/luci_build_service/user_data.dart';
@@ -2677,6 +2678,124 @@ targets:
               any,
               any,
               any,
+              Config.kDashboardCheckName,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          );
+        },
+      );
+
+      test(
+        'switching omitDashboardChecks.useForAll from true to false restores Dashboard Checks for new PRs without breaking in-flight guards',
+        () async {
+          getFilesChanged.cannedFiles = ['README.md'];
+          config.dynamicConfig = DynamicConfig(
+            omitDashboardChecks: OmitDashboardChecks(useForAll: true),
+          );
+
+          var nextCheckRunId = 100;
+          when(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).thenAnswer((Invocation invocation) async {
+            return generateCheckRun(
+              ++nextCheckRunId,
+              name: invocation.positionalArguments[3] as String,
+            );
+          });
+
+          // 1. Trigger a PR while omitDashboardChecks.useForAll is true.
+          final prBeforeRollback = generatePullRequest(
+            id: 101,
+            number: 101,
+            branch: 'main',
+            repo: 'packages',
+            headSha: 'sha_before',
+            authorLogin: 'otheruser',
+          );
+          await scheduler.triggerPresubmitTargets(
+            pullRequest: prBeforeRollback,
+          );
+
+          final guardsBefore =
+              await UnifiedCheckRun.getPresubmitGuardsForCommitSha(
+                firestoreService: firestore,
+                slug: Config.packagesSlug,
+                commitSha: 'sha_before',
+              );
+          expect(guardsBefore, hasLength(1));
+          expect(guardsBefore.single.isMergeQueueGuardPrimary, isTrue);
+          expect(guardsBefore.single.checkRunGuard, isNull);
+
+          // 2. Flip omitDashboardChecks.useForAll back to false.
+          config.dynamicConfig = DynamicConfig(
+            omitDashboardChecks: OmitDashboardChecks(useForAll: false),
+          );
+
+          // 3. Verify a new PR triggered after rollback creates Dashboard Checks again.
+          final prAfterRollback = generatePullRequest(
+            id: 102,
+            number: 102,
+            branch: 'main',
+            repo: 'packages',
+            headSha: 'sha_after',
+            authorLogin: 'otheruser',
+          );
+          await scheduler.triggerPresubmitTargets(pullRequest: prAfterRollback);
+
+          final guardsAfter =
+              await UnifiedCheckRun.getPresubmitGuardsForCommitSha(
+                firestoreService: firestore,
+                slug: Config.packagesSlug,
+                commitSha: 'sha_after',
+              );
+          expect(guardsAfter, hasLength(1));
+          expect(guardsAfter.single.isMergeQueueGuardPrimary, isFalse);
+          expect(guardsAfter.single.checkRun.name, Config.kDashboardCheckName);
+          expect(
+            guardsAfter.single.checkRunGuard?.name,
+            Config.kMergeQueueLockName,
+          );
+
+          // 4. Verify the in-flight guard from before rollback still resolves as
+          // Merge Queue Guard-only when queried after rollback.
+          final inFlightGuard =
+              await UnifiedCheckRun.getLatestPresubmitGuardForCheckRun(
+                firestoreService: firestore,
+                checkRunId: guardsBefore.single.checkRunId,
+              );
+          expect(inFlightGuard, isNotNull);
+          expect(inFlightGuard!.isMergeQueueGuardPrimary, isTrue);
+          expect(inFlightGuard.checkRunGuard, isNull);
+
+          verify(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              Config.packagesSlug,
+              'sha_after',
+              Config.kDashboardCheckName,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          ).called(1);
+          verifyNever(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              Config.packagesSlug,
+              'sha_before',
               Config.kDashboardCheckName,
               output: anyNamed('output'),
               conclusion: anyNamed('conclusion'),

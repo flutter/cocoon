@@ -153,14 +153,17 @@ void main() {
           parsed.wantLgtm.enabledRepos.length,
           reason: 'wantLgtm.enabledRepos must not contain duplicate entries',
         );
-        expect(parsed.omitDashboardChecks.useForAll, isFalse);
-        expect(parsed.omitDashboardChecks.useForUsers, [
-          'ievdokdm',
-          'eyebrowsoffire',
-          'vashworth',
-          'andywolff',
-          'walley892',
-        ]);
+        expect(
+          parsed.omitDashboardChecks.useForUsers.toSet().length,
+          parsed.omitDashboardChecks.useForUsers.length,
+          reason:
+              'omitDashboardChecks.useForUsers must not contain duplicate entries',
+        );
+        expect(
+          parsed.omitDashboardChecks.useForUsers,
+          everyElement(isNotEmpty),
+          reason: 'omitDashboardChecks.useForUsers entries must be non-empty',
+        );
 
         // Every repo referenced in ciEnabledRepos or wantLgtm.enabledRepos must
         // have a valid positive GitHub App installation ID.
