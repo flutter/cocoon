@@ -565,15 +565,32 @@ void main() {
     });
 
     test('tries again to connect after it could not', () async {
-      final port = redis.port;
       await redis.stop();
 
       expect(await cache.get('test', 'key'), isNull);
       expect(await cache.set('test', 'key', bytes('value')), isNull);
+      // Concurrent commands share one connection attempt. When it fails,
+      // every one of them fails cleanly.
+      expect(
+        await Future.wait([
+          for (var i = 0; i < 10; i++) cache.get('test', 'key'),
+        ]),
+        everyElement(isNull),
+      );
 
-      redis = await _FakeRedis.start(port: port);
+      // A new server on a new port: binding the old port again could race
+      // with another process taking it.
+      redis = await _FakeRedis.start();
+      CacheService.memorystoreUri = Uri.parse(
+        'redis://${redis.host}:${redis.port}',
+      );
       expect(await cache.set('test', 'key', bytes('value')), bytes('value'));
-      expect(await cache.get('test', 'key'), bytes('value'));
+      expect(
+        await Future.wait([
+          for (var i = 0; i < 10; i++) cache.get('test', 'key'),
+        ]),
+        everyElement(bytes('value')),
+      );
       expect(redis.connections, 1);
     });
 
@@ -587,14 +604,46 @@ void main() {
 
       expect(await cache.get('test', 'key'), isNull);
       expect(await cache.set('test', 'key', bytes('value')), isNull);
+      // Concurrent commands share one connection attempt. When it throws,
+      // every one of them fails cleanly.
+      expect(
+        await Future.wait([
+          for (var i = 0; i < 10; i++) cache.get('test', 'key'),
+        ]),
+        everyElement(isNull),
+      );
       expect(redis.connections, 0);
 
       CacheService.memorystoreUri = Uri.parse(
         'redis://${redis.host}:${redis.port}',
       );
       expect(await cache.set('test', 'key', bytes('value')), bytes('value'));
-      expect(await cache.get('test', 'key'), bytes('value'));
+      expect(
+        await Future.wait([
+          for (var i = 0; i < 10; i++) cache.get('test', 'key'),
+        ]),
+        everyElement(bytes('value')),
+      );
       expect(redis.connections, 1);
+    });
+
+    test('does not store a connection that was still being made when '
+        'dispose() ran', () async {
+      // The first command starts connecting; dispose() runs before the
+      // connection is established.
+      final first = cache.get('test', 'key');
+      await cache.dispose();
+
+      // The command that was waiting still gets its response.
+      expect(await first, isNull);
+      expect(redis.connections, 1);
+
+      // But the cache did not keep that connection: the next command opens
+      // a new one, and that one is reused.
+      expect(await cache.get('test', 'key'), isNull);
+      expect(redis.connections, 2);
+      expect(await cache.get('test', 'key'), isNull);
+      expect(redis.connections, 2);
     });
 
     test('keeps the connection it made when a command fails late on the '
@@ -612,7 +661,9 @@ void main() {
       expect(redis.connections, 2);
 
       // The second fails on the connection that is no longer in use. That
-      // says nothing about the one that is.
+      // says nothing about the one that is. Wait until the server has
+      // received it: the two commands need not arrive in one TCP chunk.
+      await redis.holding('test/second');
       redis.release();
       expect(await second, isNull);
       expect(redis.connections, 2);
@@ -626,9 +677,9 @@ final class _FakeRedis {
     _server.listen(_serve);
   }
 
-  static Future<_FakeRedis> start({int port = 0}) async {
+  static Future<_FakeRedis> start() async {
     return _FakeRedis._(
-      await ServerSocket.bind(InternetAddress.loopbackIPv4, port),
+      await ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
     );
   }
 
@@ -649,6 +700,13 @@ final class _FakeRedis {
   /// time they are asked.
   final held = <String>{};
   final _heldAnswers = <void Function()>[];
+  final _holding = <String, Completer<void>>{};
+
+  /// Completes once the command for [key] has arrived and its answer is
+  /// being [held].
+  Future<void> holding(String key) {
+    return (_holding[key] ??= Completer<void>()).future;
+  }
 
   /// Answers what was [held].
   void release() {
@@ -660,7 +718,12 @@ final class _FakeRedis {
 
   /// Closes every connection, as Redis does when it restarts.
   Future<void> dropConnections() async {
+    // The held answers belong to the sockets that are about to be destroyed.
+    _heldAnswers.clear();
     final dropped = [..._sockets];
+    if (dropped.isEmpty) {
+      return;
+    }
     _sockets.clear();
     for (final socket in dropped) {
       socket.destroy();
@@ -690,8 +753,10 @@ final class _FakeRedis {
           }
           pending = pending.sublist(command.length);
           final answer = _answer(command.arguments);
-          if (held.remove(latin1.decode(command.arguments[1]))) {
+          final key = latin1.decode(command.arguments[1]);
+          if (held.remove(key)) {
             _heldAnswers.add(() => socket.add(answer));
+            (_holding[key] ??= Completer<void>()).complete();
           } else {
             socket.add(answer);
           }

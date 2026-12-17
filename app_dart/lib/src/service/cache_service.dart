@@ -265,17 +265,27 @@ class RedisCacheService extends CacheService {
     }
     final connecting = _connecting = _connect();
     try {
-      return await connecting;
+      final client = await connecting;
+      // Only adopt the connection if this attempt is still the current one.
+      // If dispose() ran while it was connecting, the callers that are
+      // already waiting still get this connection, but it is not stored, and
+      // a newer attempt is left untouched.
+      if (identical(_connecting, connecting)) {
+        _client = client;
+      }
+      return client;
     } finally {
-      // Whether or not it worked, it is over: the next command that finds no
-      // connection makes one.
-      _connecting = null;
+      // Success or failure, this attempt is finished: the next command that
+      // finds no connection starts a new one.
+      if (identical(_connecting, connecting)) {
+        _connecting = null;
+      }
     }
   }
 
-  /// Connects to Redis, and makes that the connection in use.
-  Future<Command> _connect() async {
-    return _client = await RedisConnection().connect(
+  /// Connects to Redis.
+  Future<Command> _connect() {
+    return RedisConnection().connect(
       CacheService.memorystoreUri.host,
       CacheService.memorystoreUri.port,
     );
@@ -394,6 +404,9 @@ class RedisCacheService extends CacheService {
   @override
   Future<void> dispose() async {
     _client = null;
+    // Also drop a connection attempt that is in flight, so that its result
+    // is not stored after dispose().
+    _connecting = null;
   }
 
   @override
