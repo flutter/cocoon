@@ -205,13 +205,12 @@ mixin FirestoreQueries {
     );
   }
 
-  /// Returns the tasks that were written after [since], in the order in which
-  /// they were written.
+  /// Returns the tasks that were written after [since], oldest write first.
   ///
-  /// The time of a write is the one that Firestore records with every write
-  /// of a task that [FirestoreService] makes ([Task.fieldUpdateTimestamp]). A
-  /// task that has none, because nothing has written to it since that was
-  /// begun, is not returned.
+  /// The write time is [Task.fieldUpdateTimestamp], which Firestore sets on
+  /// every task write made through [FirestoreService]. A task without that
+  /// field (one that has not been written since the field was introduced)
+  /// is not returned.
   Future<List<Task>> queryTasksWrittenAfter(DateTime since) async {
     final documents = await query(
       kTaskCollectionId,

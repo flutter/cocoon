@@ -875,9 +875,9 @@ void main() {
       firestore.putDocument(task(1, 1, TaskStatus.failed));
 
       // Not in the first two thirds of that time.
-      await minutes(StatusRowCache.checkedEvery.inMinutes * 2 ~/ 3);
+      await minutes(StatusRowCache.recheckAfter.inMinutes * 2 ~/ 3);
       expect(await statusFrom(service(rows: true)), BuildStatus.success());
-      await minutes(StatusRowCache.checkedEvery.inMinutes ~/ 3 + 1);
+      await minutes(StatusRowCache.recheckAfter.inMinutes ~/ 3 + 1);
       expect(
         await statusFrom(service(rows: true)),
         BuildStatus.failure(const ['task1']),

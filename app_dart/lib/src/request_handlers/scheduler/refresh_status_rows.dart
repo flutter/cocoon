@@ -11,10 +11,10 @@ import '../../request_handling/request_handler.dart';
 import '../../request_handling/response.dart';
 import '../../service/status_row_cache.dart';
 
-/// Makes again the status rows of the commits whose tasks were written
-/// since this last ran: see [StatusRowCache.refresh].
+/// Cron handler that rebuilds the cached status rows of the commits whose
+/// tasks were written since its previous run. See [StatusRowCache.refresh].
 ///
-/// To be requested about once a minute. Does nothing while the
+/// Meant to be called about once a minute. A no-op while the
 /// `statusRowCache` flag is off.
 ///
 /// GET: /api/scheduler/refresh-status-rows
@@ -30,14 +30,14 @@ final class RefreshStatusRows extends ApiRequestHandler {
 
   @override
   Future<Response> get(Request request) async {
-    final done = await _statusRows.refresh();
-    if (done == null) {
+    final result = await _statusRows.refresh();
+    if (result == null) {
       return Response.emptyOk;
     }
     return Response.json({
-      'Began': done.began,
-      'TasksWritten': done.tasksWritten,
-      'CommitsMade': done.commitsMade,
+      'NewGeneration': result.newGeneration,
+      'TasksChanged': result.tasksChanged,
+      'RowsRebuilt': result.rowsRebuilt,
     });
   }
 }

@@ -33,17 +33,17 @@ final class GetStatus extends PublicApiRequestHandler {
   final BuildStatusService _buildStatusService;
   final DateTime Function() _now;
 
-  /// Where the tasks of a commit are taken from, if this is given and
-  /// [StatusRowCache.enabled], instead of from Firestore.
+  /// If set and [StatusRowCache.enabled], the tasks of each commit are
+  /// read from this cache instead of from Firestore.
   final StatusRowCache? _statusRows;
 
   static const String kLastCommitShaParam = 'lastCommitSha';
   static const String kBranchParam = 'branch';
   static const String kRepoParam = 'repo';
 
-  /// With `true`, asks for what Firestore has now. The same parameter makes
-  /// the [CacheRequestHandler] that this is served through forget the
-  /// response that it has.
+  /// When `true`, every row of the page is rebuilt from Firestore. The
+  /// [CacheRequestHandler] that wraps this handler uses the same parameter
+  /// to purge its cached response.
   static const String kFlushCacheParam = 'flushCache';
 
   static final RegExp _shaPattern = RegExp(r'^[0-9a-f]{1,64}$');
@@ -88,9 +88,10 @@ final class GetStatus extends PublicApiRequestHandler {
         created: created,
         branch: branch,
         slug: slug,
-        // The first page is the one with the commits that are being tested.
-        noOlderThan: lastCommitSha == null ? StatusRowCache.checkedEvery : null,
-        remake: request.uri.queryParameters[kFlushCacheParam] == 'true',
+        // The first page has the commits whose tasks are still running, so
+        // its rows are re-checked against Firestore periodically.
+        maxAge: lastCommitSha == null ? StatusRowCache.recheckAfter : null,
+        rebuild: request.uri.queryParameters[kFlushCacheParam] == 'true',
       );
     }
 
@@ -113,20 +114,21 @@ final class GetStatus extends PublicApiRequestHandler {
     });
   }
 
-  /// Answers what [get] answers without rows, byte for byte, but reads the
-  /// tasks of a commit from Firestore only when [rows] has no row of them
-  /// that may be used.
+  /// Builds the same response as [get] does without rows, byte for byte,
+  /// but reads a commit's tasks from Firestore only when [rows] has no
+  /// usable row for that commit.
   ///
-  /// The commits themselves are read from Firestore every time: it is one
-  /// query, and which commits are on the page is what changes most.
+  /// The list of commits is still read from Firestore on every call: it is
+  /// a single query, and which commits are on the page changes more often
+  /// than anything else.
   Future<Response> _getFromRows(
     StatusRowCache rows, {
     required int limit,
     required TimeRange created,
     required String branch,
     required RepositorySlug slug,
-    required Duration? noOlderThan,
-    required bool remake,
+    required Duration? maxAge,
+    required bool rebuild,
   }) async {
     final commits = await _firestore.queryRecentCommits(
       limit: limit,
@@ -136,8 +138,8 @@ final class GetStatus extends PublicApiRequestHandler {
     );
     final tasks = await rows.tasksJsonOf(
       [for (final commit in commits) commit.sha],
-      noOlderThan: noOlderThan,
-      remake: remake,
+      maxAge: maxAge,
+      rebuild: rebuild,
     );
 
     // {"Commits":[{"Commit":{...},"Tasks":[...]},...]}

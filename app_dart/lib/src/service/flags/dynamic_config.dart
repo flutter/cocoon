@@ -105,19 +105,18 @@ final class DynamicConfig {
   @JsonKey()
   final bool dynamicTestSuppression;
 
-  /// Whether the tasks of a commit are taken from its status row in the
-  /// cache, instead of read from Firestore each time, for
-  /// `/api/public/get-status` and for the tree status. This also turns on
-  /// the job that keeps the rows up to date, which `cron.yaml` requests once
-  /// a minute.
+  /// Enables the status row cache: `/api/public/get-status` and the tree
+  /// status read each commit's tasks from a cached row in Redis instead of
+  /// from Firestore, and the cron job `/api/scheduler/refresh-status-rows`
+  /// keeps the rows up to date.
   ///
-  /// The job finds what was written by the time that Firestore records on
-  /// each write to a task. Turn this on only once every instance runs a
-  /// version that has Firestore record it, and turn it off before rolling
-  /// back to one that does not: the job does not see a write by an instance
-  /// that records nothing, and the row of its commit stays as it was.
+  /// The job finds changed tasks by the `updateTimestamp` that Firestore
+  /// sets on every task write. Enable this only once every instance runs a
+  /// version that sets it, and disable it before rolling back to a version
+  /// that does not: the job cannot see writes from such an instance, and
+  /// the affected rows would stay stale.
   ///
-  /// Turning it off takes effect at once and is always safe.
+  /// Disabling it takes effect immediately and is always safe.
   @JsonKey()
   final bool statusRowCache;
 

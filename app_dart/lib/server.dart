@@ -274,8 +274,8 @@ Server createServer({
           buildBucketClient: buildBucketClient,
           presubmitBuildCompletionService: presubmitBuildCompletionService,
         ),
-    // Requested by cron.yaml once a minute. Does nothing while the
-    // statusRowCache flag is off.
+    // Called by cron.yaml once a minute. A no-op while the statusRowCache
+    // flag is off.
     if (statusRows != null)
       '/api/scheduler/refresh-status-rows': RefreshStatusRows(
         config: config,

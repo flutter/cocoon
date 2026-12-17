@@ -82,9 +82,9 @@ void main() {
     await write('abc', TaskStatus.inProgress);
     now = now.add(const Duration(minutes: 1));
     expect(json.decode(await answerOf(handler(flag: true))), {
-      'Began': true,
-      'TasksWritten': 0,
-      'CommitsMade': 0,
+      'NewGeneration': true,
+      'TasksChanged': 0,
+      'RowsRebuilt': 0,
     });
     expect(await statusIn('abc'), 'In Progress');
 
@@ -94,9 +94,9 @@ void main() {
 
     now = now.add(const Duration(minutes: 1));
     expect(json.decode(await answerOf(handler(flag: true))), {
-      'Began': false,
-      'TasksWritten': 2,
-      'CommitsMade': 2,
+      'NewGeneration': false,
+      'TasksChanged': 2,
+      'RowsRebuilt': 2,
     });
     expect(await statusIn('abc'), 'Succeeded');
   });
@@ -109,7 +109,7 @@ void main() {
     expect(
       await cache.get(
         StatusRowCache.subcacheName,
-        '${StatusRowCache.format}/position',
+        '${StatusRowCache.format}/checkpoint',
       ),
       isNull,
     );

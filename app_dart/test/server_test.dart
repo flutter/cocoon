@@ -131,9 +131,9 @@ void main() {
 
       expect(request.response.statusCode, HttpStatus.ok);
       expect(jsonDecode(request.response.body), {
-        'Began': true,
-        'TasksWritten': 0,
-        'CommitsMade': 0,
+        'NewGeneration': true,
+        'TasksChanged': 0,
+        'RowsRebuilt': 0,
       });
     });
 

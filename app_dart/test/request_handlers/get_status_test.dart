@@ -584,7 +584,7 @@ void main() {
       expect(nextPage, contains(older.sha));
 
       firestore.putDocument(changed(TaskStatus.failed));
-      await minutes(StatusRowCache.checkedEvery.inMinutes + 1);
+      await minutes(StatusRowCache.recheckAfter.inMinutes + 1);
 
       // The page after the first still has the row as it was.
       expect(await answerOf(getStatus(rows: true)), nextPage);
