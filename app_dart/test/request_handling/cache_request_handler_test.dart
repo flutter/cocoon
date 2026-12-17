@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -9,6 +10,7 @@ import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/request_handling/cache_request_handler.dart';
 import 'package:cocoon_service/src/request_handling/http_utils.dart';
+import 'package:cocoon_service/src/request_handling/request_handler.dart';
 import 'package:cocoon_service/src/request_handling/response.dart';
 import 'package:cocoon_service/src/service/cache_service.dart';
 import 'package:test/test.dart';
@@ -319,6 +321,270 @@ void main() {
 
     await expectLater(tester.get(cacheRequestHandler), throwsStateError);
   });
+
+  group('once the response is to be made again', () {
+    const ttl = Duration(seconds: 60);
+    late DateTime now;
+    late _Numbered delegate;
+    late _RecordingCache recording;
+    late CacheRequestHandler handler;
+
+    Future<String> ask() async {
+      return utf8.decode(await bodyOf(await tester.get(handler)));
+    }
+
+    setUp(() {
+      now = DateTime.utc(2026, 12, 16, 12);
+      delegate = _Numbered(config: config);
+      recording = _RecordingCache();
+      handler = CacheRequestHandler(
+        delegate: delegate,
+        cache: recording,
+        config: config,
+        ttl: ttl,
+        now: () => now,
+      );
+    });
+
+    test('serves the same response until then', () async {
+      expect(await ask(), 'response 1');
+      now = now.add(ttl - const Duration(milliseconds: 1));
+      expect(await ask(), 'response 1');
+      expect(delegate.calls, 1);
+    });
+
+    test('the next request makes it and gets the new one', () async {
+      expect(await ask(), 'response 1');
+      now = now.add(ttl);
+
+      expect(await ask(), 'response 2');
+      expect(delegate.calls, 2);
+      // And that is what the cache has from then on.
+      expect(await ask(), 'response 2');
+      expect(delegate.calls, 2);
+    });
+
+    test('requests that arrive meanwhile get the one that is there, '
+        'without waiting', () async {
+      expect(await ask(), 'response 1');
+      now = now.add(ttl);
+
+      delegate.hold = Completer<void>();
+      final making = ask();
+      await delegate.entered.future;
+
+      // Nothing has been made yet, and these are answered all the same.
+      expect(await [ask(), ask(), ask()].wait, [
+        'response 1',
+        'response 1',
+        'response 1',
+      ]);
+      expect(delegate.calls, 2);
+      // Nor did any of them stay to try again for the lock that is taken.
+      expect(recording.lockRetries.skip(1), [0, 0, 0, 0]);
+
+      delegate.hold!.complete();
+      expect(await making, 'response 2');
+      expect(await ask(), 'response 2');
+      expect(delegate.calls, 2);
+    });
+
+    test('counts the time from when a response was made', () async {
+      delegate.hold = Completer<void>();
+      final first = ask();
+      await delegate.entered.future;
+      // Making it took ten seconds.
+      now = now.add(const Duration(seconds: 10));
+      delegate.hold!.complete();
+      expect(await first, 'response 1');
+      delegate.hold = null;
+
+      now = now.add(ttl - const Duration(seconds: 1));
+      expect(await ask(), 'response 1');
+      now = now.add(const Duration(seconds: 1));
+      expect(await ask(), 'response 2');
+    });
+
+    test('keeps it in the cache for a while longer than that', () async {
+      await ask();
+      expect(recording.ttls, [ttl + CacheRequestHandler.keptWhileMadeAgain]);
+
+      now = now.add(ttl);
+      await ask();
+      expect(recording.ttls, [
+        ttl + CacheRequestHandler.keptWhileMadeAgain,
+        ttl + CacheRequestHandler.keptWhileMadeAgain,
+      ]);
+    });
+
+    test(
+      'does not make it twice when another request has just made it',
+      () async {
+        expect(await ask(), 'response 1');
+        now = now.add(ttl);
+
+        // This request finds response 1 past its time. Before it gets the
+        // lock, another one has made response 2 and let go of the lock.
+        recording.beforeNextLock = () async {
+          recording.beforeNextLock = null;
+          expect(await ask(), 'response 2');
+        };
+
+        expect(await ask(), 'response 2');
+        expect(delegate.calls, 2);
+      },
+    );
+
+    test('a request that fails to make it does not take the one that is '
+        'there away', () async {
+      expect(await ask(), 'response 1');
+      now = now.add(ttl);
+
+      delegate.fail = true;
+      await expectLater(ask(), throwsStateError);
+      delegate.fail = false;
+
+      // The next one tries again, and until it is done the old one is there.
+      delegate.hold = Completer<void>();
+      final making = ask();
+      await delegate.entered.future;
+      expect(await ask(), 'response 1');
+      delegate.hold!.complete();
+      expect(await making, 'response 3');
+    });
+
+    test('a request that finds nothing while it is being made again waits '
+        'for that', () async {
+      expect(await ask(), 'response 1');
+      now = now.add(ttl);
+
+      delegate.hold = Completer<void>();
+      final making = ask();
+      await delegate.entered.future;
+
+      // Making it takes so long that the old one is gone from the cache.
+      await recording.purge(
+        CacheRequestHandler.responseSubcacheName,
+        '$testHttpPath:',
+      );
+      final other = ask();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(delegate.calls, 2);
+
+      delegate.hold!.complete();
+      expect(await making, 'response 2');
+      expect(await other, 'response 2');
+      expect(delegate.calls, 2);
+    });
+
+    test('flushCache makes it again there and then', () async {
+      expect(await ask(), 'response 1');
+
+      tester.request = FakeHttpRequest(
+        path: testHttpPath,
+        queryParametersValue: {
+          CacheRequestHandler.flushCacheQueryParam: 'true',
+        },
+      );
+      expect(await ask(), 'response 2');
+    });
+
+    test('serves an entry that does not say when to make it again for as '
+        'long as it is there', () async {
+      // What the entries looked like before they said so.
+      final metadata = utf8.encode(json.encode({'statusCode': 200}));
+      final entry = BytesBuilder()
+        ..add(
+          (ByteData(8)
+                ..setUint32(0, 0xFACEFEEE)
+                ..setUint32(4, metadata.length))
+              .buffer
+              .asUint8List(),
+        )
+        ..add(metadata)
+        ..add(recording.compress(utf8.encode('from before')));
+      await recording.set(
+        CacheRequestHandler.responseSubcacheName,
+        '$testHttpPath:',
+        entry.takeBytes(),
+      );
+
+      now = now.add(const Duration(days: 1));
+      expect(await ask(), 'from before');
+      expect(delegate.calls, 0);
+    });
+  });
+}
+
+/// Answers `response 1`, `response 2` and so on, and can be held back or
+/// made to fail.
+// ignore: must_be_immutable
+final class _Numbered extends RequestHandler {
+  _Numbered({required super.config});
+
+  /// How many times it was asked.
+  int calls = 0;
+
+  /// While this is set and not completed, a response is not finished.
+  Completer<void>? hold;
+
+  /// Completes when a response that is being held back has been started.
+  Completer<void> entered = Completer<void>();
+
+  /// Whether making a response fails.
+  bool fail = false;
+
+  @override
+  Future<Response> get(Request request) async {
+    final number = ++calls;
+    if (hold case final hold?) {
+      entered.complete();
+      await hold.future;
+      entered = Completer<void>();
+    }
+    if (fail) {
+      throw StateError('Firestore is down');
+    }
+    return Response.string('response $number');
+  }
+}
+
+/// A cache that remembers how long it was asked to keep each value and how
+/// it was asked for each lock, and lets a test do something just before a
+/// lock is taken.
+final class _RecordingCache extends InMemoryCacheService {
+  final List<Duration> ttls = [];
+
+  /// For each time a lock was asked for, how many times it was to be tried
+  /// again if it was taken.
+  final List<int> lockRetries = [];
+
+  Future<void> Function()? beforeNextLock;
+
+  @override
+  Future<Uint8List?> set(
+    String subcacheName,
+    String key,
+    Uint8List? value, {
+    Duration ttl = const Duration(minutes: 1),
+  }) {
+    if (value != null) {
+      ttls.add(ttl);
+    }
+    return super.set(subcacheName, key, value, ttl: ttl);
+  }
+
+  @override
+  Future<bool> tryLock(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl, [
+    int retries = 5,
+  ]) async {
+    await beforeNextLock?.call();
+    lockRetries.add(retries);
+    return super.tryLock(key, block, ttl, retries);
+  }
 }
 
 /// A cache that compresses large values the way the one backed by Redis does,
