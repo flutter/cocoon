@@ -20,7 +20,7 @@ jobs:
           architecture: x64 # only needed for running locally (mac)
 
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
 
@@ -40,3 +40,6 @@ jobs:
         run: |
           flutter pub get
           dart run check_licenses.dart
+
+      - name: Test verify_provenance.sh
+        run: test_utilities/bin/verify_provenance_test.sh

@@ -112,16 +112,3 @@ updates:
       default-days: 7
     labels:
       - "autosubmit"
-  # Go ecosystem.
-  - package-ecosystem: "gomod"
-    directory: "/tooling"
-    schedule:
-      interval: "weekly"
-      time: "02:00" # 2 AM MTV
-      timezone: "America/Los_Angeles"
-    cooldown:
-      default-days: 7
-    labels:
-      - "autosubmit"
-    allow:
-      - dependency-name: "github.com/slsa-framework/slsa-verifier/v2"

@@ -38,8 +38,7 @@ steps:
           unverified_provenance.json
 
   # Verify provenance is valid before proceeding with deployment.
-  # This name is a dockerhub tag
-  - name: 'golang:1.26-bookworm'
+  - name: gcr.io/cloud-builders/gcloud
     entrypoint: '/bin/bash'
     args:
       - '-c'
