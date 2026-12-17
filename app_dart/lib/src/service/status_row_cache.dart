@@ -184,11 +184,19 @@ final class StatusRowCache {
     List<String> commits, {
     required Future<Uint8List> Function(String commit) read,
   }) async {
-    // One round trip for all there is to know.
-    final found = await _cache.getAll(subcacheName, [
-      for (final commit in commits) _rowKey(commit),
-      for (final commit in commits) _writeKey(commit),
-    ]);
+    // One round trip for all there is to know. If the cache fails, that is
+    // as if it held nothing: rows are there to save work, and a request is
+    // not to fail for want of them.
+    List<Uint8List?> found;
+    try {
+      found = await _cache.getAll(subcacheName, [
+        for (final commit in commits) _rowKey(commit),
+        for (final commit in commits) _writeKey(commit),
+      ]);
+    } catch (e) {
+      log.warn('Could not look for the status rows of a page', e);
+      found = List.filled(commits.length * 2, null);
+    }
 
     var used = 0;
     Future<Uint8List> rowOf(int index) async {
@@ -255,12 +263,16 @@ final class StatusRowCache {
       ..add(ascii.encode('${readAt.millisecondsSinceEpoch}'))
       ..addByte(_lineFeed)
       ..add(_cache.compress(row));
-    await _cache.set(
-      subcacheName,
-      _rowKey(commit),
-      entry.takeBytes(),
-      ttl: left,
-    );
+    try {
+      await _cache.set(
+        subcacheName,
+        _rowKey(commit),
+        entry.takeBytes(),
+        ttl: left,
+      );
+    } catch (e) {
+      log.warn('Could not keep the status row of $commit', e);
+    }
   }
 
   static const int _lineFeed = 0x0A;

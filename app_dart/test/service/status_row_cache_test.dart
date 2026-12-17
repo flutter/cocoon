@@ -162,6 +162,46 @@ void main() {
       expect(read, ['a']);
     });
 
+    test('reads the tasks when the cache fails, rather than fail', () async {
+      await rowsOf(['a']);
+      read.clear();
+
+      // To be asked for the rows, and to be given one to keep.
+      cache.throwsOnGetAll = true;
+      cache.throwsOnSet = true;
+      expect(await rowsOf(['a', 'b']), ['tasks of a', 'tasks of b']);
+      expect(read, unorderedEquals(['a', 'b']));
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: contains('Could not look for the status rows'),
+              severity: atLeastWarning,
+            ),
+          ),
+        ),
+      );
+      expect(
+        log,
+        bufferedLoggerOf(
+          contains(
+            logThat(
+              message: contains('Could not keep the status row of b'),
+              severity: atLeastWarning,
+            ),
+          ),
+        ),
+      );
+
+      // And it uses the rows again when the cache is back.
+      cache.throwsOnGetAll = false;
+      cache.throwsOnSet = false;
+      read.clear();
+      expect(await rowsOf(['a']), ['tasks of a']);
+      expect(read, isEmpty);
+    });
+
     test('does not use the rows of another version of the server', () async {
       final older = StatusRowCache(cache, version: '1', now: () => now);
       final newer = StatusRowCache(cache, version: '2', now: () => now);
@@ -672,6 +712,7 @@ final class _RecordingCache extends InMemoryCacheService {
   bool failsToSet = false;
   bool throwsOnSet = false;
   bool hangsOnSet = false;
+  bool throwsOnGetAll = false;
 
   @override
   Future<Uint8List?> get(String subcacheName, String key) {
@@ -681,6 +722,9 @@ final class _RecordingCache extends InMemoryCacheService {
   @override
   Future<List<Uint8List?>> getAll(String subcacheName, List<String> keys) {
     lookups++;
+    if (throwsOnGetAll) {
+      throw StateError('No cache');
+    }
     return [for (final key in keys) super.get(subcacheName, key)].wait;
   }
 
