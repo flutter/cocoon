@@ -75,10 +75,11 @@ abstract class CacheService {
   /// [createFn] if still missing.
   ///
   /// If the lock cannot be acquired within [retries] attempts, somebody else
-  /// is making the value: for as long as they hold the lock, which is at most
-  /// [lockTtl], this waits for the value to appear, and only then falls back
-  /// to [createFn]. When nobody holds the lock and still it could not be
-  /// acquired, as when the cache cannot be reached, it does not wait.
+  /// is making the value: this waits for them to let go of the lock, which
+  /// takes at most [lockTtl], takes the value they made, and only without
+  /// one falls back to [createFn]. When nobody holds the lock and still it
+  /// could not be acquired, as when the cache cannot be reached, it does not
+  /// wait.
   ///
   /// When [createFn] returns `null`, nothing is written to the cache and `null`
   /// is returned without retrying [createFn].
@@ -112,31 +113,39 @@ abstract class CacheService {
     // here as well would be the same work a second time, and every caller
     // that arrives before either is done would add another: when making the
     // value takes longer than the retries above wait for, that is exactly
-    // what used to happen. Wait for the value instead.
-    //
-    // The lock is tried along the way because its holder may finish without
-    // a value, or not finish at all; in both cases it becomes free.
+    // what used to happen. Wait for the lock to be let go instead: its holder
+    // stores the value before that.
     //
     // None of this applies when nobody holds the lock and still it could not
     // be had, which is how a cache that cannot be reached looks.
+    final lock = _nameOfLock(lockKey);
     final waited = Stopwatch()..start();
-    while (waited.elapsed < lockTtl && await _isLocked(_nameOfLock(lockKey))) {
+    var held = await _isLocked(lock);
+    while (held && waited.elapsed < lockTtl) {
       await Future<void>.delayed(_waitBetweenLooks);
+      held = await _isLocked(lock);
+      if (held) {
+        continue;
+      }
       final made = await get(subcacheName, key);
       if (made != null) {
         return made;
       }
+      // The lock is free and there is no value: its holder finished without
+      // one, or did not finish at all. Whoever gets the lock now makes it.
       if (await tryLock(lockKey, createUnderLock, lockTtl, 0)) {
         return value;
       }
+      // Somebody else who was waiting got it: wait for them.
+      held = await _isLocked(lock);
     }
 
     return await get(subcacheName, key) ??
         await _createAndCache(subcacheName, key, createFn, ttl);
   }
 
-  /// How long [getOrCreateLocked] waits before it looks again for a value
-  /// that somebody else is making.
+  /// How long [getOrCreateLocked] waits before it looks again at a lock that
+  /// somebody else holds.
   static const _waitBetweenLooks = Duration(milliseconds: 100);
 
   Future<Uint8List?> _createAndCache(

@@ -511,6 +511,62 @@ void main() {
         never.complete();
       }, timeout: const Timeout(Duration(seconds: 10)));
 
+      test('waits for whoever got the lock first when the one making the '
+          'value gave up', () async {
+        final raced = _RacedCacheService();
+        final enteredCreate = Completer<void>();
+        final releaseCreate = Completer<void>();
+        final theirs = Uint8List.fromList('theirs'.codeUnits);
+
+        final first = raced.getOrCreateLocked(
+          testSubcacheName,
+          'raced',
+          createFn: () async {
+            enteredCreate.complete();
+            await releaseCreate.future;
+            return null;
+          },
+        );
+        await enteredCreate.future;
+
+        var createCalls = 0;
+        final second = raced.getOrCreateLocked(
+          testSubcacheName,
+          'raced',
+          retries: 0,
+          createFn: () async {
+            createCalls++;
+            return Uint8List.fromList('mine'.codeUnits);
+          },
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+
+        // The first gives up. When the second then tries for the lock,
+        // somebody else who was waiting has just got it, and takes a while
+        // to make the value.
+        raced.beforeNextLock = () async {
+          final taken = Completer<void>();
+          unawaited(
+            raced.tryLock(
+              '$testSubcacheName:raced',
+              () async {
+                taken.complete();
+                await Future<void>.delayed(const Duration(milliseconds: 50));
+                await raced.set(testSubcacheName, 'raced', theirs);
+              },
+              const Duration(seconds: 15),
+              0,
+            ),
+          );
+          await taken.future;
+        };
+        releaseCreate.complete();
+
+        expect(await first, isNull);
+        expect(await second, theirs);
+        expect(createCalls, 0);
+      });
+
       test('makes the value when the one making it fails', () async {
         final enteredCreate = Completer<void>();
         final releaseCreate = Completer<void>();
@@ -696,5 +752,24 @@ final class _ContendedCacheService extends InMemoryCacheService {
   ]) async {
     await onTryLockContended?.call(this);
     return false;
+  }
+}
+
+/// A cache in which a test can have something happen just before the next
+/// attempt at a lock, once.
+final class _RacedCacheService extends InMemoryCacheService {
+  Future<void> Function()? beforeNextLock;
+
+  @override
+  Future<bool> tryLock(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl, [
+    int retries = 5,
+  ]) async {
+    final before = beforeNextLock;
+    beforeNextLock = null;
+    await before?.call();
+    return super.tryLock(key, block, ttl, retries);
   }
 }

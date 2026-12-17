@@ -69,6 +69,7 @@ void main() {
       await entered.future;
 
       // It gives up on the lock at once, long before the value is there.
+      redis.commands.clear();
       final second = other.getOrCreateLocked(
         'test',
         'slow',
@@ -80,6 +81,10 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 350));
       expect(calls, 1);
+      // All it asks while it waits is whether the lock is still held.
+      expect(redis.commands.take(2), ['GET test/slow', 'SET lock:test:slow']);
+      expect(redis.commands.skip(2), isNotEmpty);
+      expect(redis.commands.skip(2), everyElement('EXISTS lock:test:slow'));
       release.complete();
 
       expect(await first, value);
