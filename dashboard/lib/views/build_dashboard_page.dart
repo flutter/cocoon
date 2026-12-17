@@ -79,6 +79,27 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Changing the repository or branch pushes a new page on top of this one
+    // (so that "back" works), and all of the pages share the one BuildState.
+    // Only the page that is being shown may say what that state should track.
+    // Otherwise, every time something the pages depend on changes (the size
+    // of the window, for example) each page in turn points the state at its
+    // own repository, and each time the state discards its data and fetches
+    // everything again.
+    //
+    // Whether this page is the one being shown is itself something it
+    // depends on, so this runs again when the page on top of it goes away.
+    if (ModalRoute.isCurrentOf(context) ?? true) {
+      Provider.of<BuildState>(
+        context,
+        listen: false,
+      ).updateCurrentRepoBranch(repo!, branch!);
+    }
+  }
+
+  @override
   void dispose() {
     unawaited(_flutterAppIconsPlugin.setIcon(icon: 'favicon.png'));
     super.dispose();
@@ -415,7 +436,6 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
       'https://github.com/orgs/flutter/projects/81',
     );
     final buildState = Provider.of<BuildState>(context);
-    buildState.updateCurrentRepoBranch(repo!, branch!);
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
