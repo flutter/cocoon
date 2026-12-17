@@ -36,6 +36,14 @@ final class WantLgtmReconcileSkipped extends WantLgtmReconcileResult {
   final String reason;
 }
 
+/// A stateless neutral check run was posted for a pull request without a
+/// WANT_LGTM directive in a repository where WANT_LGTM is required.
+final class WantLgtmReconcileNeutral extends WantLgtmReconcileResult {
+  const WantLgtmReconcileNeutral({required this.checkRun});
+
+  final CheckRun checkRun;
+}
+
 /// Orchestrates atomic, race-free reconciliation of WANT_LGTM check runs on pull requests.
 interface class WantLgtmReconciler {
   WantLgtmReconciler({
@@ -53,16 +61,51 @@ interface class WantLgtmReconciler {
   final WantLgtmCheckWriter _checkWriter;
   final FirestoreService _firestoreService;
 
+  /// Trigger reason used by backfill callers to emit neutral check runs for
+  /// directive-free pull requests on required repositories.
+  static const kBackfillTriggerReason = 'backfill';
+
+  /// Trigger reason emitted when a closed pull request is reopened.
+  static const kReopenedTriggerReason = 'reopened';
+
+  /// Synthetic trigger reason emitted when a check run is rerequested.
+  static const kCheckRunRerequestedTriggerReason = 'check_run_rerequested';
+
+  static const _kNeutralTriggerReasons = <String>{
+    'opened',
+    'synchronize',
+    kReopenedTriggerReason,
+    kCheckRunRerequestedTriggerReason,
+    kBackfillTriggerReason,
+  };
+
+  static bool _isCompletedNeutral(WantLgtmState state) =>
+      state.checkRunStatus == 'completed' &&
+      state.checkRunConclusion == 'neutral';
+
+  static const _kWaivedDirectiveRemovedVerdict = WantLgtmSatisfied(
+    approvedBy: [],
+    latestApprovalAt: null,
+    title: 'WANT_LGTM: waived (directive removed)',
+    summary: 'WANT_LGTM directive was removed.',
+  );
+
   /// Reconciles the WANT_LGTM check run for a pull request.
   ///
-  /// Callers should hold the per-PR WANT_LGTM distributed lock.
+  /// Callers should hold the per-PR WANT_LGTM distributed lock. Pass
+  /// [triggerReason] (such as `'opened'`, `'synchronize'`,
+  /// [kReopenedTriggerReason], [kCheckRunRerequestedTriggerReason], or
+  /// [kBackfillTriggerReason]) to control stateless neutral check-run creation
+  /// on required repositories.
   Future<WantLgtmReconcileResult> reconcilePullRequest(
     RepositorySlug slug,
     int prNumber, {
     PullRequest? pullRequest,
     String? triggerReason,
   }) async {
-    final isEnabled = _config.flags.wantLgtm.isEnabledForRepo(slug);
+    final wantLgtmFlags = _config.flags.wantLgtm;
+    final isEnabled = wantLgtmFlags.isEnabledForRepo(slug);
+    final isRequired = wantLgtmFlags.isRequiredForRepo(slug);
 
     final existingState = await WantLgtmState.fromFirestoreOrNull(
       firestoreService: _firestoreService,
@@ -78,10 +121,9 @@ interface class WantLgtmReconciler {
     // was waived to neutral, while keeping reopened retries idempotent once an
     // active or terminal non-neutral check run exists for the same head SHA.
     final shouldRecreateOnReopen =
-        triggerReason == 'reopened' &&
+        triggerReason == kReopenedTriggerReason &&
         existingState != null &&
-        existingState.checkRunStatus == 'completed' &&
-        existingState.checkRunConclusion == 'neutral';
+        _isCompletedNeutral(existingState);
     final stateForUpdate = shouldRecreateOnReopen ? null : existingState;
 
     if (pullRequest != null) {
@@ -91,6 +133,8 @@ interface class WantLgtmReconciler {
         pullRequest,
         existingState: existingState,
         stateForUpdate: stateForUpdate,
+        triggerReason: triggerReason,
+        isRequired: isRequired,
       );
       if (result != null) {
         return result;
@@ -102,6 +146,8 @@ interface class WantLgtmReconciler {
       prNumber,
       existingState: existingState,
       stateForUpdate: stateForUpdate,
+      triggerReason: triggerReason,
+      isRequired: isRequired,
     );
   }
 
@@ -146,12 +192,22 @@ interface class WantLgtmReconciler {
   /// - Closed pull requests: skips reconciliation.
   /// - Invalid directives ([InvalidWantLgtmDirective]): writes a failed check
   ///   run immediately.
-  /// - Missing directives ([NoWantLgtmDirective]): waives an existing check run
-  ///   to neutral, or skips reconciliation.
+  /// - Missing directives ([NoWantLgtmDirective]):
+  ///   - When [existingState] is present, returns early without GraphQL only if
+  ///     [existingState] is already `completed`/`neutral` and either WANT_LGTM is
+  ///     not required or `head.sha` matches [existingState.headSha]. Any
+  ///     non-neutral existing state falls back to GraphQL so stale webhook
+  ///     bodies cannot waive a live gate.
+  ///   - When [existingState] is absent, posts a stateless neutral check run on
+  ///     required repos for eligible triggers (when `head.sha` is non-empty), or
+  ///     skips reconciliation.
   ///
   /// Returns `null` when the pull request is open with a
-  /// [ValidWantLgtmDirective]. The REST payload omits review history and
-  /// requested reviewers, so [reconcilePullRequest] falls back to
+  /// [ValidWantLgtmDirective], when [existingState] is present and not already
+  /// short-circuited above (including cross-SHA updates on required repos and
+  /// any non-neutral gate), or when [pullRequest] omits `head.sha` on a
+  /// [NoWantLgtmDirective] while WANT_LGTM is required for [slug] on an
+  /// eligible [triggerReason], so [reconcilePullRequest] falls back to
   /// [_reconcileSnapshot].
   ///
   /// GitHub API and Firestore write errors propagate to the caller. If
@@ -163,6 +219,8 @@ interface class WantLgtmReconciler {
     PullRequest pullRequest, {
     required WantLgtmState? existingState,
     required WantLgtmState? stateForUpdate,
+    required String? triggerReason,
+    required bool isRequired,
   }) async {
     if (pullRequest.state == 'closed') {
       return const WantLgtmReconcileSkipped(reason: 'PR is closed or merged');
@@ -197,7 +255,32 @@ interface class WantLgtmReconciler {
     }
 
     if (directive is NoWantLgtmDirective) {
-      return _handleDirectiveRemoved(slug, prNumber, existingState);
+      final headSha = pullRequest.head?.sha ?? '';
+      if (existingState != null) {
+        // Webhook bodies can be stale (Pub/Sub retries or reordering); only an
+        // authoritative GraphQL snapshot may lift a non-neutral gate.
+        final isAlreadyNeutral =
+            _isCompletedNeutral(existingState) &&
+            (!isRequired || headSha == existingState.headSha);
+        return isAlreadyNeutral
+            ? WantLgtmReconcileSuccess(
+                verdict: _kWaivedDirectiveRemovedVerdict,
+                state: existingState,
+              )
+            : null;
+      }
+      if (headSha.isEmpty &&
+          isRequired &&
+          _kNeutralTriggerReasons.contains(triggerReason)) {
+        return null;
+      }
+      return _postStatelessNeutralIfRequired(
+        slug,
+        prNumber,
+        currentHeadSha: headSha,
+        triggerReason: triggerReason,
+        isRequired: isRequired,
+      );
     }
 
     return null;
@@ -205,19 +288,41 @@ interface class WantLgtmReconciler {
 
   Future<WantLgtmReconcileResult> _handleDirectiveRemoved(
     RepositorySlug slug,
-    int prNumber,
-    WantLgtmState? existingState,
-  ) async {
+    int prNumber, {
+    required WantLgtmState? existingState,
+    required String currentHeadSha,
+    required String? triggerReason,
+    required bool isRequired,
+  }) async {
     if (existingState != null) {
-      if (existingState.checkRunStatus == 'completed' &&
-          existingState.checkRunConclusion == 'neutral') {
+      return _waiveExistingState(
+        slug,
+        prNumber,
+        existingState: existingState,
+        currentHeadSha: currentHeadSha,
+        isRequired: isRequired,
+      );
+    }
+    return _postStatelessNeutralIfRequired(
+      slug,
+      prNumber,
+      currentHeadSha: currentHeadSha,
+      triggerReason: triggerReason,
+      isRequired: isRequired,
+    );
+  }
+
+  Future<WantLgtmReconcileResult> _waiveExistingState(
+    RepositorySlug slug,
+    int prNumber, {
+    required WantLgtmState existingState,
+    required String currentHeadSha,
+    required bool isRequired,
+  }) async {
+    if (existingState.headSha == currentHeadSha) {
+      if (_isCompletedNeutral(existingState)) {
         return WantLgtmReconcileSuccess(
-          verdict: const WantLgtmSatisfied(
-            approvedBy: [],
-            latestApprovalAt: null,
-            title: 'WANT_LGTM: waived (directive removed)',
-            summary: 'WANT_LGTM directive was removed.',
-          ),
+          verdict: _kWaivedDirectiveRemovedVerdict,
           state: existingState,
         );
       }
@@ -234,14 +339,112 @@ interface class WantLgtmReconciler {
         existingState: existingState,
       );
       return WantLgtmReconcileSuccess(
-        verdict: const WantLgtmSatisfied(
-          approvedBy: [],
-          latestApprovalAt: null,
-          title: 'WANT_LGTM: waived (directive removed)',
-          summary: 'WANT_LGTM directive was removed.',
-        ),
+        verdict: _kWaivedDirectiveRemovedVerdict,
         state: state,
       );
+    }
+
+    var state = await _waiveStaleCheckRun(
+      slug,
+      prNumber,
+      state: existingState,
+      continueOnError: isRequired && currentHeadSha.isNotEmpty,
+      currentHeadSha: currentHeadSha,
+    );
+
+    if (isRequired) {
+      if (currentHeadSha.isEmpty) {
+        log.warn(
+          'WANT_LGTM required on $slug #$prNumber after directive removal, '
+          'but head SHA is empty; skipping waived check run on new head SHA',
+        );
+        return const WantLgtmReconcileSkipped(
+          reason: 'Missing head SHA for required WANT_LGTM neutral check run',
+        );
+      }
+      log.info(
+        'WANT_LGTM required on $slug #$prNumber; posting waived check run on new head SHA $currentHeadSha',
+      );
+      state = await _checkWriter.writeWaivedOnNewHeadSha(
+        slug: slug,
+        prNumber: prNumber,
+        headSha: currentHeadSha,
+        reason: 'directive removed',
+        existingState: state,
+      );
+    }
+
+    return WantLgtmReconcileSuccess(
+      verdict: _kWaivedDirectiveRemovedVerdict,
+      state: state,
+    );
+  }
+
+  Future<WantLgtmState> _waiveStaleCheckRun(
+    RepositorySlug slug,
+    int prNumber, {
+    required WantLgtmState state,
+    required bool continueOnError,
+    required String currentHeadSha,
+  }) async {
+    if (_isCompletedNeutral(state)) {
+      return state;
+    }
+    final staleCheckRunId = state.checkRunId;
+    log.info(
+      'WANT_LGTM directive removed on $slug #$prNumber; '
+      'waiving stale check run $staleCheckRunId on ${state.headSha}',
+    );
+    try {
+      return await _checkWriter.writeWaivedCheckRun(
+        slug: slug,
+        prNumber: prNumber,
+        checkRunId: staleCheckRunId,
+        headSha: state.headSha,
+        reason: 'directive removed',
+        existingState: state,
+      );
+    } on Exception catch (e, s) {
+      if (!continueOnError) {
+        rethrow;
+      }
+      log.warn(
+        'Failed to waive stale WANT_LGTM check run $staleCheckRunId on '
+        '$slug #$prNumber (${state.headSha}); continuing to post on '
+        '$currentHeadSha',
+        e,
+        s,
+      );
+      return state;
+    }
+  }
+
+  Future<WantLgtmReconcileResult> _postStatelessNeutralIfRequired(
+    RepositorySlug slug,
+    int prNumber, {
+    required String currentHeadSha,
+    required String? triggerReason,
+    required bool isRequired,
+  }) async {
+    if (isRequired && _kNeutralTriggerReasons.contains(triggerReason)) {
+      if (currentHeadSha.isEmpty) {
+        log.warn(
+          'WANT_LGTM required on $slug #$prNumber with no directive, '
+          'but head SHA is empty; skipping neutral check run',
+        );
+        return const WantLgtmReconcileSkipped(
+          reason: 'Missing head SHA for required WANT_LGTM neutral check run',
+        );
+      }
+      log.info(
+        'WANT_LGTM required on $slug #$prNumber with no directive; posting neutral check run',
+      );
+      final checkRun = await _checkWriter.writeNeutralNoDirective(
+        slug: slug,
+        prNumber: prNumber,
+        headSha: currentHeadSha,
+      );
+      return WantLgtmReconcileNeutral(checkRun: checkRun);
     }
     return const WantLgtmReconcileSkipped(
       reason: 'No WANT_LGTM directive declared',
@@ -253,6 +456,8 @@ interface class WantLgtmReconciler {
     int prNumber, {
     required WantLgtmState? existingState,
     required WantLgtmState? stateForUpdate,
+    required String? triggerReason,
+    required bool isRequired,
   }) async {
     final snapshot = await _graphQLClient.fetchSnapshot(slug, prNumber);
 
@@ -266,7 +471,14 @@ interface class WantLgtmReconciler {
     );
 
     if (directive is NoWantLgtmDirective) {
-      return _handleDirectiveRemoved(slug, prNumber, existingState);
+      return _handleDirectiveRemoved(
+        slug,
+        prNumber,
+        existingState: existingState,
+        currentHeadSha: snapshot.headRefOid,
+        triggerReason: triggerReason,
+        isRequired: isRequired,
+      );
     }
 
     final verdict = evaluateWantLgtm(

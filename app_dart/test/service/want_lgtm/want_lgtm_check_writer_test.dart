@@ -489,6 +489,152 @@ void main() {
     );
 
     test(
+      'writeNeutralNoDirective creates completed neutral check run with zero Firestore writes',
+      () async {
+        when(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            any,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: anyNamed('status'),
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        ).thenAnswer((_) async => WantLgtmCheckWriter.checkRunWithId(444555));
+
+        final checkRun = await checkWriter.writeNeutralNoDirective(
+          slug: slug,
+          prNumber: prNumber,
+          headSha: headSha,
+        );
+
+        expect(checkRun.id, 444555);
+        verify(
+          mockGithubChecksUtil.createCheckRun(
+            config,
+            slug,
+            headSha,
+            Config.kWantLgtmCheckName,
+            status: .completed,
+            conclusion: .neutral,
+            detailsUrl: 'https://github.com/flutter/flutter/pull/12345',
+            output: argThat(
+              isA<github.CheckRunOutput>()
+                  .having(
+                    (o) => o.title,
+                    'title',
+                    'WANT_LGTM: satisfied (no directive)',
+                  )
+                  .having(
+                    (o) => o.summary,
+                    'summary',
+                    'No WANT_LGTM directive declared on this pull request.',
+                  ),
+              named: 'output',
+            ),
+          ),
+        ).called(1);
+        expect(firestoreService.documents, isEmpty);
+      },
+    );
+
+    test(
+      'writeWaivedOnNewHeadSha creates completed neutral check run on new SHA and persists state',
+      () async {
+        when(
+          mockGithubChecksUtil.createCheckRun(
+            any,
+            any,
+            any,
+            any,
+            output: anyNamed('output'),
+            conclusion: anyNamed('conclusion'),
+            status: anyNamed('status'),
+            detailsUrl: anyNamed('detailsUrl'),
+          ),
+        ).thenAnswer((_) async => WantLgtmCheckWriter.checkRunWithId(888999));
+
+        final existingState = WantLgtmState.initialize(
+          slug: slug,
+          pr: prNumber,
+          headSha: 'old_sha_111',
+          checkRunId: 111222,
+          checkRunStatus: 'in_progress',
+          checkRunTitle: 'Waiting on alice',
+          directive: 'alice',
+        );
+        firestoreService.putDocument(existingState);
+
+        final state = await checkWriter.writeWaivedOnNewHeadSha(
+          slug: slug,
+          prNumber: prNumber,
+          headSha: 'new_sha_222',
+          reason: 'directive removed',
+          existingState: existingState,
+        );
+
+        expect(state.headSha, 'new_sha_222');
+        expect(state.checkRunId, 888999);
+        expect(state.checkRunStatus, 'completed');
+        expect(state.checkRunConclusion, 'neutral');
+        expect(state.checkRunTitle, 'WANT_LGTM: waived (directive removed)');
+        expect(state.directive, isNull);
+
+        verify(
+          mockGithubChecksUtil.createCheckRun(
+            config,
+            slug,
+            'new_sha_222',
+            Config.kWantLgtmCheckName,
+            status: .completed,
+            conclusion: .neutral,
+            detailsUrl: 'https://github.com/flutter/flutter/pull/12345',
+            output: argThat(
+              isA<github.CheckRunOutput>()
+                  .having(
+                    (o) => o.title,
+                    'title',
+                    'WANT_LGTM: waived (directive removed)',
+                  )
+                  .having(
+                    (o) => o.summary,
+                    'summary',
+                    'WANT_LGTM directive was removed or waived: directive removed.',
+                  ),
+              named: 'output',
+            ),
+          ),
+        ).called(1);
+        verifyNever(
+          mockGithubChecksUtil.updateCheckRun(
+            any,
+            any,
+            any,
+            status: anyNamed('status'),
+            conclusion: anyNamed('conclusion'),
+            detailsUrl: anyNamed('detailsUrl'),
+            output: anyNamed('output'),
+          ),
+        );
+
+        final saved = await WantLgtmState.fromFirestoreOrNull(
+          firestoreService: firestoreService,
+          slug: slug,
+          pr: prNumber,
+        );
+        expect(saved, isNotNull);
+        expect(saved!.headSha, 'new_sha_222');
+        expect(saved.checkRunId, 888999);
+        expect(saved.checkRunStatus, 'completed');
+        expect(saved.checkRunConclusion, 'neutral');
+        expect(saved.checkRunTitle, 'WANT_LGTM: waived (directive removed)');
+        expect(saved.directive, isNull);
+      },
+    );
+
+    test(
       'writeWaivedCheckRun updates existingState checkRunId, headSha, and clears directive',
       () async {
         when(
@@ -581,6 +727,7 @@ void main() {
         expect(state.checkRunStatus, 'completed');
         expect(state.checkRunConclusion, 'neutral');
         expect(state.checkRunTitle, 'WANT_LGTM: waived (feature rolled back)');
+        expect(state.directive, isNull);
 
         final saved = await WantLgtmState.fromFirestoreOrNull(
           firestoreService: firestoreService,
@@ -590,6 +737,7 @@ void main() {
         expect(saved, isNotNull);
         expect(saved!.checkRunId, 555666);
         expect(saved.headSha, 'new_sha_222');
+        expect(saved.directive, isNull);
       },
     );
 

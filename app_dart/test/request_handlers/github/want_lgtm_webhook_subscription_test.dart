@@ -6,7 +6,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cocoon_common_test/cocoon_common_test.dart';
 import 'package:cocoon_integration_test/testing.dart';
+import 'package:cocoon_server/logging.dart';
 import 'package:cocoon_server_test/mocks.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
@@ -86,6 +88,18 @@ final class _TrackingConfig extends FakeConfig {
       throw StateError('Secret manager unavailable');
     }
     return super.createGitHubGraphQLClient();
+  }
+}
+
+final class _RecordingGithubServiceConfig extends FakeConfig {
+  _RecordingGithubServiceConfig({required super.githubService});
+
+  final List<RepositorySlug> requestedSlugs = <RepositorySlug>[];
+
+  @override
+  Future<GithubService> createGithubService(RepositorySlug slug) async {
+    requestedSlugs.add(slug);
+    return super.createGithubService(slug);
   }
 }
 
@@ -883,6 +897,291 @@ void main() {
         final response = await tester.post(uninjectedWebhook);
         expect(response, same(Response.emptyOk));
         verifyNever(scheduler.processCheckRun(any));
+      },
+    );
+
+    test(
+      'rerequested WANT_LGTM with empty pull_requests resolves PR from Firestore without GitHub lookup',
+      () async {
+        const checkRunId = 2010;
+        firestore.putDocument(
+          WantLgtmState.initialize(
+            slug: slug,
+            pr: 456,
+            headSha: headSha,
+            checkRunId: checkRunId,
+            checkRunStatus: 'in_progress',
+            checkRunTitle: 'Waiting on alice',
+            directive: 'alice',
+          ),
+        );
+        final mockGithubService = MockGithubService();
+        final trackingConfig = _RecordingGithubServiceConfig(
+          githubService: mockGithubService,
+        )..dynamicConfig = config.dynamicConfig;
+        final trackedWebhook = GithubWebhookSubscription(
+          cache: CacheService.inMemory(),
+          config: trackingConfig,
+          scheduler: scheduler,
+          gerritService: gerritService,
+          commitService: commitService,
+          firestore: firestore,
+          wantLgtmReconciler: fakeReconciler,
+          githubChecksUtil: mockGithubChecksUtil,
+        );
+        tester.message = _createCheckRunMessage(
+          action: 'rerequested',
+          checkName: Config.kWantLgtmCheckName,
+          slug: slug,
+          checkRunId: checkRunId,
+          checkSuiteId: 9001,
+          headSha: headSha,
+        );
+
+        final response = await tester.post(trackedWebhook);
+        expect(response, same(Response.emptyOk));
+        expect(fakeReconciler.prCalls, hasLength(1));
+        expect(fakeReconciler.prCalls.single.slug, slug);
+        expect(fakeReconciler.prCalls.single.prNumber, 456);
+        expect(
+          fakeReconciler.prCalls.single.triggerReason,
+          WantLgtmReconciler.kCheckRunRerequestedTriggerReason,
+        );
+        expect(trackingConfig.requestedSlugs, isEmpty);
+      },
+    );
+
+    test(
+      'rerequested stateless WANT_LGTM resolves PR via slug-scoped client and checkSuiteId',
+      () async {
+        final rfcSlug = RepositorySlug('flutter', 'rfc');
+        final mockGithubService = MockGithubService();
+        final rfcGitHubClient = MockGitHub();
+        when(mockGithubService.github).thenReturn(rfcGitHubClient);
+        when(
+          mockGithubService.searchIssuesAndPRs(
+            rfcSlug,
+            '$headSha type:pr',
+            sort: anyNamed('sort'),
+            pages: anyNamed('pages'),
+          ),
+        ).thenAnswer(
+          (_) async => <Issue>[Issue(number: 10), Issue(number: 12)],
+        );
+        when(
+          mockGithubChecksUtil.listCheckSuitesForRef(
+            rfcGitHubClient,
+            rfcSlug,
+            ref: 'refs/pull/10/head',
+          ),
+        ).thenAnswer(
+          (_) async => const <CheckSuite>[
+            CheckSuite(
+              id: 8000,
+              conclusion: CheckRunConclusion.neutral,
+              headBranch: null,
+              headSha: headSha,
+              pullRequests: <PullRequest>[],
+            ),
+          ],
+        );
+        when(
+          mockGithubChecksUtil.listCheckSuitesForRef(
+            rfcGitHubClient,
+            rfcSlug,
+            ref: 'refs/pull/12/head',
+          ),
+        ).thenAnswer(
+          (_) async => const <CheckSuite>[
+            CheckSuite(
+              id: 9002,
+              conclusion: CheckRunConclusion.neutral,
+              headBranch: null,
+              headSha: headSha,
+              pullRequests: <PullRequest>[],
+            ),
+          ],
+        );
+        final trackingConfig =
+            _RecordingGithubServiceConfig(githubService: mockGithubService)
+              ..supportedReposValue = <RepositorySlug>{slug}
+              ..dynamicConfig = DynamicConfig(
+                wantLgtm: WantLgtmFlags(
+                  enabled: true,
+                  enabledRepos: const <String>['flutter/rfc'],
+                  requiredRepos: const <String>['flutter/rfc'],
+                ),
+              );
+        final trackedWebhook = GithubWebhookSubscription(
+          cache: CacheService.inMemory(),
+          config: trackingConfig,
+          scheduler: scheduler,
+          gerritService: gerritService,
+          commitService: commitService,
+          firestore: firestore,
+          wantLgtmReconciler: fakeReconciler,
+          githubChecksUtil: mockGithubChecksUtil,
+        );
+        tester.message = _createCheckRunMessage(
+          action: 'rerequested',
+          checkName: Config.kWantLgtmCheckName,
+          slug: rfcSlug,
+          checkSuiteId: 9002,
+          headSha: headSha,
+        );
+
+        final response = await tester.post(trackedWebhook);
+        expect(response, same(Response.emptyOk));
+        expect(trackingConfig.requestedSlugs, <RepositorySlug>[rfcSlug]);
+        expect(fakeReconciler.prCalls, hasLength(1));
+        expect(fakeReconciler.prCalls.single.slug, rfcSlug);
+        expect(fakeReconciler.prCalls.single.prNumber, 12);
+        expect(
+          fakeReconciler.prCalls.single.triggerReason,
+          WantLgtmReconciler.kCheckRunRerequestedTriggerReason,
+        );
+      },
+    );
+
+    test(
+      'rerequested stateless WANT_LGTM ignores unmatched checkSuiteId (e.g. merge group)',
+      () async {
+        final mockGithubService = MockGithubService();
+        when(mockGithubService.github).thenReturn(gitHubClient);
+        when(
+          mockGithubService.searchIssuesAndPRs(
+            slug,
+            '$headSha type:pr',
+            sort: anyNamed('sort'),
+            pages: anyNamed('pages'),
+          ),
+        ).thenAnswer((_) async => <Issue>[Issue(number: 10)]);
+        when(
+          mockGithubChecksUtil.listCheckSuitesForRef(
+            gitHubClient,
+            slug,
+            ref: 'refs/pull/10/head',
+          ),
+        ).thenAnswer(
+          (_) async => const <CheckSuite>[
+            CheckSuite(
+              id: 8000,
+              conclusion: CheckRunConclusion.neutral,
+              headBranch: null,
+              headSha: headSha,
+              pullRequests: <PullRequest>[],
+            ),
+          ],
+        );
+        final trackingConfig = _RecordingGithubServiceConfig(
+          githubService: mockGithubService,
+        )..dynamicConfig = config.dynamicConfig;
+        final trackedWebhook = GithubWebhookSubscription(
+          cache: CacheService.inMemory(),
+          config: trackingConfig,
+          scheduler: scheduler,
+          gerritService: gerritService,
+          commitService: commitService,
+          firestore: firestore,
+          wantLgtmReconciler: fakeReconciler,
+          githubChecksUtil: mockGithubChecksUtil,
+        );
+        tester.message = _createCheckRunMessage(
+          action: 'rerequested',
+          checkName: Config.kWantLgtmCheckName,
+          slug: slug,
+          checkSuiteId: 9999,
+          headSha: headSha,
+        );
+
+        final response = await tester.post(trackedWebhook);
+        expect(response, same(Response.emptyOk));
+        expect(fakeReconciler.prCalls, isEmpty);
+      },
+    );
+
+    test(
+      'rerequested stateless WANT_LGTM skips GitHub lookup when repo is disabled',
+      () async {
+        final mockGithubService = MockGithubService();
+        final trackingConfig =
+            _RecordingGithubServiceConfig(githubService: mockGithubService)
+              ..dynamicConfig = DynamicConfig(
+                wantLgtm: WantLgtmFlags(enabled: false),
+              );
+        final trackedWebhook = GithubWebhookSubscription(
+          cache: CacheService.inMemory(),
+          config: trackingConfig,
+          scheduler: scheduler,
+          gerritService: gerritService,
+          commitService: commitService,
+          firestore: firestore,
+          wantLgtmReconciler: fakeReconciler,
+          githubChecksUtil: mockGithubChecksUtil,
+        );
+        tester.message = _createCheckRunMessage(
+          action: 'rerequested',
+          checkName: Config.kWantLgtmCheckName,
+          slug: slug,
+          checkSuiteId: 9003,
+          headSha: headSha,
+        );
+
+        final response = await tester.post(trackedWebhook);
+        expect(response, same(Response.emptyOk));
+        expect(trackingConfig.requestedSlugs, isEmpty);
+        expect(fakeReconciler.prCalls, isEmpty);
+      },
+    );
+
+    test(
+      'rerequested stateless WANT_LGTM logs and returns emptyOk when GitHub lookup throws Exception',
+      () async {
+        final mockGithubService = MockGithubService();
+        when(
+          mockGithubService.searchIssuesAndPRs(
+            slug,
+            '$headSha type:pr',
+            sort: anyNamed('sort'),
+            pages: anyNamed('pages'),
+          ),
+        ).thenThrow(Exception('rate limited'));
+        final trackingConfig = _RecordingGithubServiceConfig(
+          githubService: mockGithubService,
+        )..dynamicConfig = config.dynamicConfig;
+        final trackedWebhook = GithubWebhookSubscription(
+          cache: CacheService.inMemory(),
+          config: trackingConfig,
+          scheduler: scheduler,
+          gerritService: gerritService,
+          commitService: commitService,
+          firestore: firestore,
+          wantLgtmReconciler: fakeReconciler,
+          githubChecksUtil: mockGithubChecksUtil,
+        );
+        tester.message = _createCheckRunMessage(
+          action: 'rerequested',
+          checkName: Config.kWantLgtmCheckName,
+          slug: slug,
+          checkSuiteId: 9004,
+          headSha: headSha,
+        );
+
+        final response = await tester.post(trackedWebhook);
+        expect(response, same(Response.emptyOk));
+        expect(fakeReconciler.prCalls, isEmpty);
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains(
+                  'Failed to resolve PR for WANT_LGTM check_run rerequest on $slug',
+                ),
+              ),
+            ),
+          ),
+        );
       },
     );
   });
@@ -1743,14 +2042,24 @@ PushMessage _createCheckRunMessage({
   required String checkName,
   required RepositorySlug slug,
   int? prNumber,
+  int? checkSuiteId,
+  int checkRunId = 2002,
+  String headSha = 'head_sha',
 }) {
   final payload = jsonEncode(<String, dynamic>{
     'action': action,
     'repository': _repoJson(slug),
     'check_run': <String, dynamic>{
-      'id': 2002,
+      'id': checkRunId,
       'name': checkName,
-      'head_sha': 'head_sha',
+      'head_sha': headSha,
+      if (checkSuiteId != null)
+        'check_suite': <String, dynamic>{
+          'id': checkSuiteId,
+          'head_sha': headSha,
+          'conclusion': 'neutral',
+          'pull_requests': const <Object?>[],
+        },
       if (prNumber != null)
         'pull_requests': [
           <String, dynamic>{'number': prNumber},
