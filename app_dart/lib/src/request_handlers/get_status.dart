@@ -14,7 +14,6 @@ import 'package:meta/meta.dart';
 import '../../cocoon_service.dart';
 import '../request_handling/exceptions.dart';
 import '../request_handling/public_api_request_handler.dart';
-import '../service/build_status_provider/commit_tasks_status.dart';
 import '../service/build_status_service.dart';
 import '../service/status_row_cache.dart';
 
@@ -23,18 +22,29 @@ final class GetStatus extends PublicApiRequestHandler {
     required super.config,
     required BuildStatusService buildStatusService,
     required FirestoreService firestore,
+    StatusRowCache? statusRows,
     @visibleForTesting DateTime Function() now = DateTime.now,
   }) : _now = now,
        _buildStatusService = buildStatusService,
-       _firestore = firestore;
+       _firestore = firestore,
+       _statusRows = statusRows;
 
   final FirestoreService _firestore;
   final BuildStatusService _buildStatusService;
   final DateTime Function() _now;
 
+  /// Where the tasks of a commit are taken from, if this is given and
+  /// [StatusRowCache.enabled], instead of from Firestore.
+  final StatusRowCache? _statusRows;
+
   static const String kLastCommitShaParam = 'lastCommitSha';
   static const String kBranchParam = 'branch';
   static const String kRepoParam = 'repo';
+
+  /// With `true`, asks for what Firestore has now. The same parameter makes
+  /// the [CacheRequestHandler] that this is served through forget the
+  /// response that it has.
+  static const String kFlushCacheParam = 'flushCache';
 
   static final RegExp _shaPattern = RegExp(r'^[0-9a-f]{1,64}$');
 
@@ -71,14 +81,16 @@ final class GetStatus extends PublicApiRequestHandler {
     }
     final created = TimeRange.before(lastCommitCreated, exclusive: true);
 
-    if (_firestore.statusRows case final rows?
-        when config.flags.statusRowCache) {
-      return _getWithRows(
+    if (_statusRows case final rows? when rows.enabled) {
+      return _getFromRows(
         rows,
         limit: commitNumber,
         created: created,
         branch: branch,
         slug: slug,
+        // The first page is the one with the commits that are being tested.
+        noOlderThan: lastCommitSha == null ? StatusRowCache.checkedEvery : null,
+        remake: request.uri.queryParameters[kFlushCacheParam] == 'true',
       );
     }
 
@@ -94,7 +106,7 @@ final class GetStatus extends PublicApiRequestHandler {
         ...commits.map((status) {
           return rpc_model.CommitStatus(
             commit: _commitOf(status.commit),
-            tasks: _tasksOf(status),
+            tasks: StatusRow.tasksOf(status.collateTasksByTaskName()),
           );
         }),
       ],
@@ -107,12 +119,14 @@ final class GetStatus extends PublicApiRequestHandler {
   ///
   /// The commits themselves are read from Firestore every time: it is one
   /// query, and which commits are on the page is what changes most.
-  Future<Response> _getWithRows(
+  Future<Response> _getFromRows(
     StatusRowCache rows, {
     required int limit,
     required TimeRange created,
     required String branch,
     required RepositorySlug slug,
+    required Duration? noOlderThan,
+    required bool remake,
   }) async {
     final commits = await _firestore.queryRecentCommits(
       limit: limit,
@@ -120,16 +134,10 @@ final class GetStatus extends PublicApiRequestHandler {
       branch: branch,
       slug: slug,
     );
-    final bySha = {for (final commit in commits) commit.sha: commit};
-    final tasks = await rows.rowsOf(
+    final tasks = await rows.tasksJsonOf(
       [for (final commit in commits) commit.sha],
-      read: (sha) async {
-        final status = CommitTasksStatus(
-          bySha[sha]!,
-          await _firestore.queryAllTasksForCommit(commitSha: sha),
-        );
-        return _json.convert(_tasksOf(status)) as Uint8List;
-      },
+      noOlderThan: noOlderThan,
+      remake: remake,
     );
 
     // {"Commits":[{"Commit":{...},"Tasks":[...]},...]}
@@ -163,28 +171,5 @@ final class GetStatus extends PublicApiRequestHandler {
       message: commit.message,
       repository: commit.repositoryPath,
     );
-  }
-
-  /// The tasks of a commit as they are sent. This is what a status row
-  /// holds, so it must depend on nothing but the tasks.
-  static List<rpc_model.Task> _tasksOf(CommitTasksStatus status) {
-    return [
-      ...status.collateTasksByTaskName().map((fullTask) {
-        return rpc_model.Task(
-          attempts: fullTask.task.currentAttempt,
-          buildNumberList: fullTask.buildList,
-          builderName: fullTask.task.taskName,
-          createTimestamp: fullTask.task.createTimestamp,
-          startTimestamp: fullTask.task.startTimestamp,
-          endTimestamp: fullTask.task.endTimestamp,
-          isBringup: fullTask.task.bringup,
-          isFlaky:
-              fullTask.didAtLeastOneFailureOccur && fullTask.totalSubTasks > 1,
-          status: fullTask.task.status,
-          lastAttemptFailed: fullTask.lastCompletedAttemptWasFailure,
-          currentBuildNumber: fullTask.task.buildNumber,
-        );
-      }),
-    ];
   }
 }

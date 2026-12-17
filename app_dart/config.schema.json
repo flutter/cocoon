@@ -85,7 +85,7 @@
     "statusRowCache": {
       "type": "boolean",
       "default": false,
-      "description": "Whether /api/public/get-status takes the tasks of a commit from the cache of status rows. Enable only once every instance of the server runs a version that tells that cache of its writes."
+      "description": "Whether /api/public/get-status and the tree status take the tasks of a commit from its status row in the cache, and whether the job that keeps the rows up to date runs. Enable only once every instance of the server runs a version that has Firestore record when a task was written."
     },
     "geminiModel": {
       "type": "string",

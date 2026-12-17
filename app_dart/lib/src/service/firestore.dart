@@ -16,7 +16,6 @@ import '../../cocoon_service.dart';
 import '../model/firestore/github_gold_status.dart';
 
 import 'firestore/commit_and_tasks.dart';
-import 'status_row_cache.dart';
 
 export '../model/common/firestore_extensions.dart';
 
@@ -206,6 +205,22 @@ mixin FirestoreQueries {
     );
   }
 
+  /// Returns the tasks that were written after [since], in the order in which
+  /// they were written.
+  ///
+  /// The time of a write is the one that Firestore records with every write
+  /// of a task that [FirestoreService] makes ([Task.fieldUpdateTimestamp]). A
+  /// task that has none, because nothing has written to it since that was
+  /// begun, is not returned.
+  Future<List<Task>> queryTasksWrittenAfter(DateTime since) async {
+    final documents = await query(
+      kTaskCollectionId,
+      {'${Task.fieldUpdateTimestamp} >': since},
+      orderMap: {Task.fieldUpdateTimestamp: kQueryOrderAscending},
+    );
+    return [...documents.map(Task.fromDocument)];
+  }
+
   /// Queries the last [commitLimit] commits, and returns the commit and tasks.
   ///
   /// For tasks with multiple attempts, only the most recent task is returned.
@@ -295,12 +310,7 @@ mixin FirestoreQueries {
 
 class FirestoreService with FirestoreQueries {
   /// Creates a [FirestoreService] using Google API authentication.
-  ///
-  /// See [statusRows] for what that is given for.
-  static Future<FirestoreService> from(
-    GoogleAuthProvider authProvider, {
-    StatusRowCache? statusRows,
-  }) async {
+  static Future<FirestoreService> from(GoogleAuthProvider authProvider) async {
     final client = await authProvider.createClient(
       scopes: const [FirestoreApi.datastoreScope],
       baseClient: FirestoreBaseClient(
@@ -308,23 +318,15 @@ class FirestoreService with FirestoreQueries {
         databaseId: Config.flutterGcpFirestoreDatabase,
       ),
     );
-    return FirestoreService._(FirestoreApi(client), statusRows);
+    return FirestoreService._(FirestoreApi(client));
   }
 
-  const FirestoreService._(this._api, this.statusRows);
+  const FirestoreService._(this._api);
 
   @visibleForTesting
-  const FirestoreService.forTesting(this._api, {this.statusRows});
+  const FirestoreService.forTesting(this._api);
 
   final FirestoreApi _api;
-
-  /// The cache of status rows that is told of every write to tasks that this
-  /// service makes, before it makes it. There need not be one.
-  ///
-  /// Rows are right only as long as the writes are recorded. Whoever uses
-  /// rows takes the cache from here, from the service that it reads tasks
-  /// with, so that the two cannot be set up apart.
-  final StatusRowCache? statusRows;
 
   /// Gets a document based on name.
   Future<Document> getDocument(String name, {Transaction? transaction}) async {
@@ -365,20 +367,84 @@ class FirestoreService with FirestoreQueries {
   /// A document name is automatically generated if [documentId] is omitted.
   ///
   /// If the document already exists, a 409 [DetailedApiRequestError] is thrown.
+  ///
+  /// Not for tasks: this request cannot have Firestore record when a task was
+  /// written (see [withTaskWriteTimes]). Tasks are created with
+  /// [batchWriteDocuments], [commit] or [writeViaTransaction].
   Future<Document> createDocument(
     Document document, {
     required String collectionId,
     String? documentId,
   }) async {
-    await statusRows?.beforeWrite([
-      documentId == null ? document.name : '$collectionId/$documentId',
-    ]);
+    if (collectionId == kTaskCollectionId) {
+      throw ArgumentError.value(
+        collectionId,
+        'collectionId',
+        'Tasks are not created with createDocument, which cannot record '
+            'when they were written',
+      );
+    }
     return _api.projects.databases.documents.createDocument(
       document,
       '$kDatabase/documents',
       collectionId,
       documentId: documentId,
     );
+  }
+
+  /// Returns [writes] with every update of a task made to record when it was
+  /// written: Firestore sets [Task.fieldUpdateTimestamp] to the time of the
+  /// write, as part of the write.
+  ///
+  /// Every method of this class that writes sends its writes through this, so
+  /// that "which tasks were written since" can be asked of Firestore. The
+  /// writes that are passed in are left as they are.
+  static List<Write> withTaskWriteTimes(List<Write>? writes) {
+    return [
+      for (final write in writes ?? const <Write>[])
+        if (write.update case final task? when _isTask(task.name))
+          Write(
+            currentDocument: write.currentDocument,
+            // The time is Firestore's to set: whatever value of it the
+            // document was read with is not written back.
+            update: Document(
+              name: task.name,
+              fields: {
+                for (final MapEntry(:key, :value)
+                    in (task.fields ?? {}).entries)
+                  if (key != Task.fieldUpdateTimestamp) key: value,
+              },
+            ),
+            updateMask: switch (write.updateMask) {
+              null => null,
+              final mask => DocumentMask(
+                fieldPaths: [
+                  for (final path in mask.fieldPaths ?? const <String>[])
+                    if (path != Task.fieldUpdateTimestamp) path,
+                ],
+              ),
+            },
+            updateTransforms: [
+              for (final transform
+                  in write.updateTransforms ?? const <FieldTransform>[])
+                if (transform.fieldPath != Task.fieldUpdateTimestamp) transform,
+              FieldTransform(
+                fieldPath: Task.fieldUpdateTimestamp,
+                setToServerValue: 'REQUEST_TIME',
+              ),
+            ],
+          )
+        else
+          write,
+    ];
+  }
+
+  /// Whether a document called [name] is a task.
+  static bool _isTask(String? name) {
+    return switch (name?.split('/')) {
+      [..., 'documents', kTaskCollectionId, _] => true,
+      _ => false,
+    };
   }
 
   /// Batch writes documents to Firestore.
@@ -391,10 +457,13 @@ class FirestoreService with FirestoreQueries {
     BatchWriteRequest request,
     String database,
   ) async {
-    await statusRows?.beforeWrite(
-      StatusRowCache.documentNamesOf(request.writes),
+    return _api.projects.databases.documents.batchWrite(
+      BatchWriteRequest(
+        labels: request.labels,
+        writes: withTaskWriteTimes(request.writes),
+      ),
+      database,
     );
-    return _api.projects.databases.documents.batchWrite(request, database);
   }
 
   /// Begins a read-write transaction.
@@ -416,9 +485,8 @@ class FirestoreService with FirestoreQueries {
   ) async {
     final request = CommitRequest(
       transaction: transaction.identifier,
-      writes: writes,
+      writes: withTaskWriteTimes(writes),
     );
-    await statusRows?.beforeWrite(StatusRowCache.documentNamesOf(writes));
     return await _api.projects.databases.documents.commit(request, kDatabase);
   }
 
@@ -439,9 +507,8 @@ class FirestoreService with FirestoreQueries {
         .beginTransaction(beginTransactionRequest, kDatabase);
     final commitRequest = CommitRequest(
       transaction: beginTransactionResponse.transaction,
-      writes: writes,
+      writes: withTaskWriteTimes(writes),
     );
-    await statusRows?.beforeWrite(StatusRowCache.documentNamesOf(writes));
     return _api.projects.databases.documents.commit(commitRequest, kDatabase);
   }
 
@@ -453,6 +520,8 @@ class FirestoreService with FirestoreQueries {
       return comparisonOject.toValue();
     } else if (comparisonOject is List) {
       return comparisonOject.toValue();
+    } else if (comparisonOject is DateTime) {
+      return Value(timestampValue: comparisonOject.toUtc().toIso8601String());
     }
     return (comparisonOject as String).toValue();
   }

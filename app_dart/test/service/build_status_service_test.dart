@@ -3,17 +3,21 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
+import 'package:cocoon_service/src/model/firestore/commit.dart';
 import 'package:cocoon_service/src/model/firestore/task.dart';
 import 'package:cocoon_service/src/model/firestore/tree_status_change.dart';
 import 'package:cocoon_service/src/service/build_status_service.dart';
+import 'package:cocoon_service/src/service/cache_service.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
+import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:github/github.dart';
-import 'package:googleapis/firestore/v1.dart' show Document;
+import 'package:googleapis/firestore/v1.dart' show BatchWriteRequest, Document;
 import 'package:test/test.dart';
 
 void main() {
@@ -496,6 +500,417 @@ void main() {
     });
   });
 
+  group('calculateCumulativeStatus with status rows', () {
+    late DateTime now;
+    late CacheService cache;
+    late _CountedTaskQueries counted;
+
+    /// The service as the server sets it up, with the flag on or off.
+    BuildStatusService service({required bool rows, bool suppression = false}) {
+      final config = FakeConfig(
+        dynamicConfig: DynamicConfig(
+          statusRowCache: rows,
+          dynamicTestSuppression: suppression,
+        ),
+      );
+      return BuildStatusService(
+        firestore: counted,
+        config: config,
+        statusRows: StatusRowCache(
+          cache: cache,
+          firestore: counted,
+          config: config,
+          now: () => now,
+        ),
+      );
+    }
+
+    /// A run of the job that keeps the rows up to date.
+    Future<void> runJob() async {
+      final rows = StatusRowCache(
+        cache: cache,
+        firestore: counted,
+        config: FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: true)),
+        now: () => now,
+      );
+      expect(await rows.refresh(), isNotNull);
+    }
+
+    /// Lets [count] minutes pass, with the job running once in each.
+    Future<void> minutes(int count) async {
+      for (var i = 0; i < count; i++) {
+        now = now.add(const Duration(minutes: 1));
+        await runJob();
+      }
+    }
+
+    Future<BuildStatus> statusFrom(BuildStatusService service) {
+      return service.calculateCumulativeStatus(slug, branch: 'master');
+    }
+
+    /// The tree status as it was calculated before there were rows.
+    Future<BuildStatus> statusAsBefore({
+      Set<String> suppressed = const {},
+    }) async {
+      final commits = await service(rows: false).retrieveCommitStatusFirestore(
+        limit: BuildStatusService.numberOfCommitsToReferenceForTreeStatus,
+        slug: slug,
+        branch: 'master',
+      );
+      if (commits.isEmpty) {
+        return BuildStatus.failure();
+      }
+      final toBePassing = {
+        for (final t in commits.first.tasks)
+          if (!t.bringup) t.taskName,
+      };
+      final failingTasks = <String>{};
+      for (final commit in commits) {
+        for (final collatedTask in commit.collateTasksByTaskName()) {
+          if (!toBePassing.contains(collatedTask.task.taskName)) {
+            continue;
+          }
+          if (collatedTask.lastCompletedAttemptWasFailure) {
+            if (suppressed.contains(collatedTask.task.taskName)) {
+              continue;
+            }
+            failingTasks.add(collatedTask.task.taskName);
+          } else if (collatedTask.task.status == TaskStatus.succeeded) {
+            toBePassing.remove(collatedTask.task.taskName);
+          }
+        }
+      }
+      return failingTasks.isEmpty
+          ? BuildStatus.success()
+          : BuildStatus.failure([...failingTasks]);
+    }
+
+    /// Expects [expected] from the service without rows, and with them at
+    /// each stage: before the job has run, with rows that are made for the
+    /// request, and with rows that are there.
+    Future<void> expectStatus(
+      BuildStatus expected, {
+      bool suppression = false,
+    }) async {
+      expect(
+        await statusFrom(service(rows: false, suppression: suppression)),
+        expected,
+        reason: 'without rows',
+      );
+      final withRows = service(rows: true, suppression: suppression);
+      expect(await statusFrom(withRows), expected, reason: 'before the job');
+      await runJob();
+      expect(await statusFrom(withRows), expected, reason: 'rows made');
+      counted.read.clear();
+      expect(await statusFrom(withRows), expected, reason: 'rows there');
+      expect(counted.read, isEmpty, reason: 'tasks read with rows there');
+    }
+
+    Commit commit(int i, {String branch = 'master'}) {
+      return generateFirestoreCommit(
+        i,
+        sha: 'sha$i',
+        branch: branch,
+        // The higher the number, the newer the commit.
+        createTimestamp: DateTime(2025, 1, 1, 1, i).millisecondsSinceEpoch,
+      );
+    }
+
+    Task task(
+      int commit,
+      int i,
+      TaskStatus status, {
+      int attempts = 1,
+      bool bringup = false,
+    }) {
+      return generateFirestoreTask(
+        i,
+        commitSha: 'sha$commit',
+        status: status,
+        attempts: attempts,
+        bringup: bringup,
+      );
+    }
+
+    setUp(() {
+      now = DateTime.utc(2026, 12, 17, 12);
+      cache = CacheService.inMemory();
+      firestore.now = () => now;
+      counted = _CountedTaskQueries(firestore);
+    });
+
+    test('fails when there are no commits', () async {
+      await expectStatus(BuildStatus.failure(const []));
+    });
+
+    test('succeeds when the newest commit has no tasks', () async {
+      firestore.putDocuments([
+        commit(2),
+        commit(1),
+        task(1, 1, TaskStatus.failed),
+      ]);
+      await expectStatus(BuildStatus.success());
+    });
+
+    test('succeeds when the newest commit is green', () async {
+      firestore.putDocuments([
+        commit(2),
+        task(2, 1, TaskStatus.succeeded),
+        task(2, 2, TaskStatus.succeeded),
+        commit(1),
+        task(1, 1, TaskStatus.succeeded),
+        task(1, 2, TaskStatus.failed),
+      ]);
+      await expectStatus(BuildStatus.success());
+    });
+
+    test('names the tasks that fail, in the order it meets them', () async {
+      firestore.putDocuments([
+        commit(3),
+        task(3, 1, TaskStatus.inProgress),
+        task(3, 2, TaskStatus.succeeded),
+        task(3, 3, TaskStatus.infraFailure),
+        task(3, 4, TaskStatus.waitingForBackfill),
+        commit(2),
+        task(2, 1, TaskStatus.inProgress),
+        task(2, 2, TaskStatus.failed),
+        task(2, 4, TaskStatus.cancelled),
+        commit(1),
+        task(1, 1, TaskStatus.failed),
+        task(1, 4, TaskStatus.succeeded),
+      ]);
+      await expectStatus(
+        BuildStatus.failure(const ['task3', 'task4', 'task1']),
+      );
+    });
+
+    test('goes by the last attempt that completed', () async {
+      firestore.putDocuments([
+        commit(1),
+        // Failed, and is being run again.
+        task(1, 1, TaskStatus.failed),
+        task(1, 1, TaskStatus.inProgress, attempts: 2),
+        // Failed, and passed when it was run again.
+        task(1, 2, TaskStatus.failed),
+        task(1, 2, TaskStatus.succeeded, attempts: 2),
+        // Passed, and failed when it was run again.
+        task(1, 3, TaskStatus.succeeded),
+        task(1, 3, TaskStatus.failed, attempts: 2),
+      ]);
+      await expectStatus(BuildStatus.failure(const ['task1', 'task3']));
+    });
+
+    test('ignores the tasks that the newest commit does not have, or has '
+        'as bringup only', () async {
+      firestore.putDocuments([
+        commit(2),
+        task(2, 1, TaskStatus.succeeded),
+        task(2, 2, TaskStatus.failed, bringup: true),
+        // Not all of its attempts are marked as bringup, so it counts.
+        task(2, 3, TaskStatus.inProgress),
+        task(2, 3, TaskStatus.inProgress, attempts: 2, bringup: true),
+        commit(1),
+        task(1, 2, TaskStatus.failed),
+        task(1, 3, TaskStatus.failed),
+        task(1, 4, TaskStatus.failed),
+      ]);
+      await expectStatus(BuildStatus.failure(const ['task3']));
+    });
+
+    test('ignores the commits of other branches', () async {
+      firestore.putDocuments([
+        commit(2, branch: 'flutter-0.42-candidate.0'),
+        task(2, 1, TaskStatus.failed),
+        commit(1),
+        task(1, 1, TaskStatus.succeeded),
+      ]);
+      await expectStatus(BuildStatus.success());
+    });
+
+    test('fails when the tree is closed by hand', () async {
+      firestore.putDocuments([commit(1), task(1, 1, TaskStatus.succeeded)]);
+      await TreeStatusChange.create(
+        firestore,
+        createdOn: DateTime.now(),
+        status: TreeStatus.failure,
+        authoredBy: 'user@google.com',
+        repository: slug,
+        reason: 'I said so',
+      );
+      await expectStatus(BuildStatus.failure(['Manual Closure: I said so']));
+    });
+
+    test('ignores a failing task that is suppressed', () async {
+      firestore.putDocuments([
+        commit(1),
+        task(1, 1, TaskStatus.failed),
+        task(1, 2, TaskStatus.failed),
+        generateSuppressedTest(
+          name: 'task2',
+          repository: slug.fullName,
+          isSuppressed: true,
+          issueLink: 'link',
+          createTimestamp: DateTime.fromMillisecondsSinceEpoch(1234),
+        ),
+      ]);
+      await expectStatus(
+        BuildStatus.failure(const ['task1']),
+        suppression: true,
+      );
+      await expectStatus(BuildStatus.failure(const ['task1', 'task2']));
+    });
+
+    test('is what it was before there were rows, whatever the tasks', () async {
+      const statuses = TaskStatus.values;
+      for (var seed = 0; seed < 150; seed++) {
+        final random = Random(seed);
+        firestore.reset();
+        firestore.now = () => now;
+        cache = CacheService.inMemory();
+        // More commits than the tree status looks at.
+        for (var c = 1; c <= 23; c++) {
+          firestore.putDocument(commit(c));
+          for (var t = 1; t <= 6; t++) {
+            if (random.nextInt(4) == 0) {
+              continue;
+            }
+            final attempts = 1 + random.nextInt(3);
+            for (var attempt = 1; attempt <= attempts; attempt++) {
+              firestore.putDocument(
+                task(
+                  c,
+                  t,
+                  // Mostly passing, as the tree is.
+                  random.nextBool()
+                      ? TaskStatus.succeeded
+                      : statuses[random.nextInt(statuses.length)],
+                  attempts: attempt,
+                  bringup: random.nextInt(8) == 0,
+                ),
+              );
+            }
+          }
+        }
+
+        final expected = await statusAsBefore();
+        final reason = 'seed $seed';
+        expect(
+          await statusFrom(service(rows: false)),
+          expected,
+          reason: reason,
+        );
+        final withRows = service(rows: true);
+        expect(await statusFrom(withRows), expected, reason: reason);
+        await runJob();
+        expect(await statusFrom(withRows), expected, reason: reason);
+        expect(await statusFrom(withRows), expected, reason: reason);
+      }
+    });
+
+    test('reads the tasks of the commits it looks at once, and then has '
+        'their rows', () async {
+      firestore.putDocuments([
+        for (var c = 1; c <= 25; c++) ...[
+          commit(c),
+          task(c, 1, TaskStatus.succeeded),
+        ],
+      ]);
+      await runJob();
+
+      await statusFrom(service(rows: true));
+      expect(
+        counted.read,
+        unorderedEquals([for (var c = 6; c <= 25; c++) 'sha$c']),
+      );
+
+      await statusFrom(service(rows: true));
+      expect(counted.read, hasLength(20));
+
+      // Without rows it reads them every time.
+      await statusFrom(service(rows: false));
+      expect(counted.read, hasLength(40));
+    });
+
+    test('has a write to a task once the job has run', () async {
+      firestore.putDocuments([commit(1), task(1, 1, TaskStatus.succeeded)]);
+      await runJob();
+      expect(await statusFrom(service(rows: true)), BuildStatus.success());
+
+      now = now.add(const Duration(seconds: 1));
+      await firestore.batchWriteDocuments(
+        BatchWriteRequest(
+          writes: documentsToWrites([task(1, 1, TaskStatus.failed)]),
+        ),
+        kDatabase,
+      );
+      expect(await statusFrom(service(rows: true)), BuildStatus.success());
+
+      await minutes(1);
+      expect(
+        await statusFrom(service(rows: true)),
+        BuildStatus.failure(const ['task1']),
+      );
+    });
+
+    test('has a commit as soon as it is there', () async {
+      firestore.putDocuments([commit(1), task(1, 1, TaskStatus.succeeded)]);
+      await runJob();
+      expect(await statusFrom(service(rows: true)), BuildStatus.success());
+
+      firestore.putDocuments([commit(2), task(2, 1, TaskStatus.failed)]);
+
+      expect(
+        await statusFrom(service(rows: true)),
+        BuildStatus.failure(const ['task1']),
+      );
+    });
+
+    test('checks every row against Firestore every 15 minutes', () async {
+      firestore.putDocuments([commit(1), task(1, 1, TaskStatus.succeeded)]);
+      await runJob();
+      expect(await statusFrom(service(rows: true)), BuildStatus.success());
+
+      // Behind the back of the server: nothing but the task itself tells of
+      // this write.
+      firestore.putDocument(task(1, 1, TaskStatus.failed));
+
+      // Not in the first two thirds of that time.
+      await minutes(StatusRowCache.checkedEvery.inMinutes * 2 ~/ 3);
+      expect(await statusFrom(service(rows: true)), BuildStatus.success());
+      await minutes(StatusRowCache.checkedEvery.inMinutes ~/ 3 + 1);
+      expect(
+        await statusFrom(service(rows: true)),
+        BuildStatus.failure(const ['task1']),
+      );
+    });
+
+    test('leaves the rows alone while the flag is off, or when it has '
+        'none', () async {
+      firestore.putDocuments([commit(1), task(1, 1, TaskStatus.succeeded)]);
+      await runJob();
+      await statusFrom(service(rows: true));
+      firestore.putDocument(task(1, 1, TaskStatus.failed));
+
+      expect(
+        await statusFrom(service(rows: false)),
+        BuildStatus.failure(const ['task1']),
+      );
+      expect(
+        await statusFrom(
+          BuildStatusService(
+            firestore: firestore,
+            config: FakeConfig(
+              dynamicConfig: DynamicConfig(statusRowCache: true),
+            ),
+          ),
+        ),
+        BuildStatus.failure(const ['task1']),
+      );
+      // And the row is as it was.
+      expect(await statusFrom(service(rows: true)), BuildStatus.success());
+    });
+  });
+
   group('retrieveCommitStatusFirestore', () {
     test('returns each commit with its own tasks, newest first', () async {
       firestore.putDocuments([
@@ -655,6 +1070,45 @@ final class _GatedTaskQueries
       } finally {
         pending.remove(gate);
       }
+    }
+    return _delegate.query(
+      collectionId,
+      filterMap,
+      limit: limit,
+      orderMap: orderMap,
+      compositeFilterOp: compositeFilterOp,
+      transaction: transaction,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A [FirestoreService] that answers from [_delegate], and keeps the commits
+/// whose tasks it was asked for.
+final class _CountedTaskQueries
+    with FirestoreQueries
+    implements FirestoreService {
+  _CountedTaskQueries(this._delegate);
+
+  final FakeFirestoreService _delegate;
+
+  /// The commits whose tasks were read, in that order.
+  final List<String> read = [];
+
+  @override
+  Future<List<Document>> query(
+    String collectionId,
+    Map<String, Object> filterMap, {
+    int? limit,
+    Map<String, String>? orderMap,
+    String compositeFilterOp = kCompositeFilterOpAnd,
+    Transaction? transaction,
+  }) {
+    if (filterMap['${Task.fieldCommitSha} ='] case final String commit
+        when collectionId == kTaskCollectionId) {
+      read.add(commit);
     }
     return _delegate.query(
       collectionId,

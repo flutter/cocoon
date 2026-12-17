@@ -44,15 +44,7 @@ Future<void> main() async {
     }
 
     final cache = CacheService.redis();
-    final firestore = await FirestoreService.from(
-      const GoogleAuthProvider(),
-      // Told of every write to tasks, and read by /api/public/get-status when
-      // the statusRowCache flag is on.
-      statusRows: StatusRowCache(
-        cache,
-        version: io.Platform.environment['GAE_VERSION'] ?? '',
-      ),
-    );
+    final firestore = await FirestoreService.from(const GoogleAuthProvider());
     final bigQuery = await BigQueryService.from(const GoogleAuthProvider());
     final cloudKms = await CloudKmsService.from(const GoogleAuthProvider());
 
@@ -170,9 +162,16 @@ Future<void> main() async {
     );
 
     final commitService = CommitService(config: config, firestore: firestore);
+    // Used, and kept up to date, only while the statusRowCache flag is on.
+    final statusRows = StatusRowCache(
+      cache: cache,
+      firestore: firestore,
+      config: config,
+    );
     final buildStatusService = BuildStatusService(
       firestore: firestore,
       config: config,
+      statusRows: statusRows,
     );
 
     final server = createServer(
@@ -196,6 +195,7 @@ Future<void> main() async {
       buildStatusService: buildStatusService,
       contentAwareHashService: contentHashService,
       logAnalyzer: GenkitLogAnalyzer(ai, modelName: config.flags.geminiModel),
+      statusRows: statusRows,
     );
 
     return runAppEngine(

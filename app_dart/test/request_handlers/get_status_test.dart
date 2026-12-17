@@ -358,23 +358,53 @@ void main() {
 
   group('with status rows', () {
     late DateTime now;
-    late CacheService cache;
+    late _CountingCache cache;
 
     final older = generateFirestoreCommit(1, sha: 'aaa111', createTimestamp: 1);
     final newer = generateFirestoreCommit(2, sha: 'bbb222', createTimestamp: 2);
+    final newest = generateFirestoreCommit(
+      3,
+      sha: 'ccc333',
+      createTimestamp: 3,
+    );
+
+    /// The rows as an instance of the server has them, with the flag on or
+    /// off.
+    StatusRowCache statusRows({required bool flag}) {
+      return StatusRowCache(
+        cache: cache,
+        firestore: firestore,
+        config: FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: flag)),
+        now: () => now,
+      );
+    }
 
     /// As the server is set up: with the real service that reads statuses,
-    /// and a cache of rows that the Firestore service is given.
+    /// and with the rows.
     GetStatus getStatus({required bool rows}) {
       return GetStatus(
-        config: FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: rows)),
+        config: FakeConfig(),
         buildStatusService: BuildStatusService(
           firestore: firestore,
           config: FakeConfig(),
         ),
         firestore: firestore,
+        statusRows: statusRows(flag: rows),
         now: () => now,
       );
+    }
+
+    /// A run of the job that keeps the rows up to date.
+    Future<void> runJob() async {
+      expect(await statusRows(flag: true).refresh(), isNotNull);
+    }
+
+    /// Lets [count] minutes pass, with the job running once in each.
+    Future<void> minutes(int count) async {
+      for (var i = 0; i < count; i++) {
+        now = now.add(const Duration(minutes: 1));
+        await runJob();
+      }
     }
 
     Future<List<int>> bytesOf(GetStatus handler) async {
@@ -388,19 +418,32 @@ void main() {
       return utf8.decode(await bytesOf(handler));
     }
 
-    setUp(() {
-      now = DateTime.utc(2026, 12, 16, 12);
-      cache = CacheService.inMemory();
+    /// The task of [older] that the tests change.
+    Task changed(TaskStatus status) {
+      return generateFirestoreTask(
+        1,
+        commitSha: older.sha,
+        status: status,
+        buildNumber: 7,
+      );
+    }
+
+    /// A write that the server makes: Firestore records its time.
+    Future<void> write(Task task) async {
+      await firestore.batchWriteDocuments(
+        BatchWriteRequest(writes: documentsToWrites([task], exists: true)),
+        kDatabase,
+      );
+    }
+
+    setUp(() async {
+      now = DateTime.utc(2026, 12, 17, 12);
+      cache = _CountingCache();
       firestore = FakeFirestoreService()
-        ..statusRows = StatusRowCache(cache, now: () => now)
+        ..now = (() => now)
         ..putDocuments([
           older,
-          generateFirestoreTask(
-            1,
-            commitSha: older.sha,
-            status: TaskStatus.succeeded,
-            buildNumber: 7,
-          ),
+          changed(TaskStatus.succeeded),
           // A task that failed and was run again.
           generateFirestoreTask(
             2,
@@ -424,7 +467,7 @@ void main() {
             name: 'Linux "quoted" \u00fc',
           ),
           // And a commit that has no tasks yet.
-          generateFirestoreCommit(3, sha: 'ccc333', createTimestamp: 3),
+          newest,
         ]);
       tester.request = FakeHttpRequest();
     });
@@ -432,131 +475,175 @@ void main() {
     test('answers byte for byte what it answers without them', () async {
       final without = await bytesOf(getStatus(rows: false));
       expect(utf8.decode(without), contains('"Tasks":[{'));
+      expect(utf8.decode(without), contains('"Tasks":[]'));
 
-      // Once with every row made from Firestore, once with every row taken
-      // from the cache.
+      // While the job has not run: every row made from Firestore, none kept.
       expect(await bytesOf(getStatus(rows: true)), without);
-      now = now.add(const Duration(minutes: 5));
+      // Once it has: every row made from Firestore and kept, and then every
+      // row taken from the cache.
+      await runJob();
+      expect(await bytesOf(getStatus(rows: true)), without);
       expect(await bytesOf(getStatus(rows: true)), without);
     });
 
     test('takes the tasks of a commit from its row', () async {
+      await runJob();
       final before = await answerOf(getStatus(rows: true));
 
-      // Behind the back of the server, which is the one way for a row to be
-      // out of date: nothing recorded this write.
-      firestore.putDocument(
-        generateFirestoreTask(
-          1,
-          commitSha: older.sha,
-          status: TaskStatus.failed,
-          buildNumber: 7,
-        ),
-      );
-      now = now.add(const Duration(minutes: 5));
+      // Behind the back of the server: nothing but the tasks themselves
+      // tells of this write.
+      firestore.putDocument(changed(TaskStatus.failed));
+      now = now.add(const Duration(minutes: 1));
 
       expect(await answerOf(getStatus(rows: true)), before);
       expect(await answerOf(getStatus(rows: false)), isNot(before));
     });
 
-    test('shows a write to a task at once, however it is made', () async {
-      Future<void> expectShown(String what) async {
-        expect(
-          await answerOf(getStatus(rows: true)),
-          await answerOf(getStatus(rows: false)),
-          reason: what,
-        );
-      }
+    test('shows a write to a task once the job has run', () async {
+      await runJob();
+      final before = await answerOf(getStatus(rows: true));
 
-      Task changed(TaskStatus status) {
-        return generateFirestoreTask(
-          1,
-          commitSha: older.sha,
-          status: status,
-          buildNumber: 7,
-        );
-      }
+      now = now.add(const Duration(seconds: 1));
+      await write(changed(TaskStatus.failed));
+      expect(await answerOf(getStatus(rows: true)), before);
 
-      await answerOf(getStatus(rows: true));
-      now = now.add(const Duration(minutes: 5));
-
-      await firestore.batchWriteDocuments(
-        BatchWriteRequest(
-          writes: documentsToWrites([changed(TaskStatus.failed)], exists: true),
-        ),
-        kDatabase,
-      );
-      await expectShown('a batch write');
+      await minutes(1);
       expect(await answerOf(getStatus(rows: true)), contains('"Failed"'));
-
-      now = now.add(const Duration(minutes: 5));
-      await answerOf(getStatus(rows: true));
-      await firestore.writeViaTransaction(
-        documentsToWrites([changed(TaskStatus.infraFailure)], exists: true),
+      expect(
+        await answerOf(getStatus(rows: true)),
+        await answerOf(getStatus(rows: false)),
       );
-      await expectShown('a write in a transaction');
-
-      now = now.add(const Duration(minutes: 5));
-      await answerOf(getStatus(rows: true));
-      await firestore.commit(
-        await firestore.beginTransaction(),
-        documentsToWrites([changed(TaskStatus.cancelled)], exists: true),
-      );
-      await expectShown('a commit of a transaction');
-
-      now = now.add(const Duration(minutes: 5));
-      await answerOf(getStatus(rows: true));
-      final created = generateFirestoreTask(
-        3,
-        commitSha: older.sha,
-        status: TaskStatus.inProgress,
-      );
-      await firestore.createDocument(
-        created,
-        collectionId: kTaskCollectionId,
-        documentId: created.name!.split('/').last,
-      );
-      await expectShown('a new document');
-      expect(await answerOf(getStatus(rows: true)), contains('"task3"'));
     });
 
     test('reads which commits there are every time', () async {
+      await runJob();
       await answerOf(getStatus(rows: true));
 
       firestore.putDocument(
         generateFirestoreCommit(4, sha: 'ddd444', createTimestamp: 4),
       );
 
+      expect(await answerOf(getStatus(rows: true)), contains('ddd444'));
       expect(
         await answerOf(getStatus(rows: true)),
         await answerOf(getStatus(rows: false)),
       );
-      expect(await answerOf(getStatus(rows: true)), contains('ddd444'));
+    });
+
+    test('answers for the branch and the repository that are asked '
+        'for', () async {
+      firestore.putDocuments([
+        generateFirestoreCommit(
+          5,
+          sha: 'eee555',
+          branch: 'flutter-0.42-candidate.0',
+          createTimestamp: 5,
+        ),
+        generateFirestoreTask(
+          1,
+          commitSha: 'eee555',
+          status: TaskStatus.failed,
+        ),
+        generateFirestoreCommit(
+          6,
+          sha: 'fff666',
+          repo: 'packages',
+          branch: 'main',
+          createTimestamp: 6,
+        ),
+        generateFirestoreTask(
+          1,
+          commitSha: 'fff666',
+          status: TaskStatus.succeeded,
+        ),
+      ]);
+      await runJob();
+
+      for (final (parameters, sha) in [
+        ({GetStatus.kBranchParam: 'flutter-0.42-candidate.0'}, 'eee555'),
+        ({GetStatus.kRepoParam: 'packages'}, 'fff666'),
+      ]) {
+        tester.request = FakeHttpRequest(queryParametersValue: parameters);
+        final answer = await answerOf(getStatus(rows: true));
+
+        expect('"Sha":'.allMatches(answer), hasLength(1), reason: sha);
+        expect(answer, contains('"Sha":"$sha"'));
+        expect(answer, await answerOf(getStatus(rows: false)));
+      }
+    });
+
+    test('checks the rows of the first page every 15 minutes, and not '
+        'those of the pages after it', () async {
+      await runJob();
+      final firstPage = await answerOf(getStatus(rows: true));
+      tester.request = FakeHttpRequest(
+        queryParametersValue: {GetStatus.kLastCommitShaParam: newest.sha},
+      );
+      final nextPage = await answerOf(getStatus(rows: true));
+      expect(nextPage, isNot(contains(newest.sha)));
+      expect(nextPage, contains(older.sha));
+
+      firestore.putDocument(changed(TaskStatus.failed));
+      await minutes(StatusRowCache.checkedEvery.inMinutes + 1);
+
+      // The page after the first still has the row as it was.
+      expect(await answerOf(getStatus(rows: true)), nextPage);
+
+      tester.request = FakeHttpRequest();
+      final checked = await answerOf(getStatus(rows: true));
+      expect(checked, isNot(firstPage));
+      expect(checked, await answerOf(getStatus(rows: false)));
+    });
+
+    test('makes every row again when asked what Firestore has now', () async {
+      await runJob();
+      final before = await answerOf(getStatus(rows: true));
+      firestore.putDocument(changed(TaskStatus.failed));
+      expect(await answerOf(getStatus(rows: true)), before);
+
+      // The parameter that has the response forgotten, by the handler that
+      // this one is served through.
+      expect(
+        GetStatus.kFlushCacheParam,
+        CacheRequestHandler.flushCacheQueryParam,
+      );
+      tester.request = FakeHttpRequest(
+        queryParametersValue: {GetStatus.kFlushCacheParam: 'true'},
+      );
+      final flushed = await answerOf(getStatus(rows: true));
+      expect(flushed, isNot(before));
+      expect(flushed, await answerOf(getStatus(rows: false)));
+
+      // And the rows are those from then on.
+      tester.request = FakeHttpRequest();
+      expect(await answerOf(getStatus(rows: true)), flushed);
     });
 
     test('leaves the rows alone while the flag is off', () async {
-      final counting = _CountingCache();
-      firestore.statusRows = StatusRowCache(counting, now: () => now);
+      await runJob();
+      await answerOf(getStatus(rows: true));
+      firestore.putDocument(changed(TaskStatus.failed));
+      cache.calls = 0;
 
-      await answerOf(getStatus(rows: false));
-      expect(counting.calls, 0);
-
-      // The writes are recorded all the same, for when it is turned on.
-      await firestore.batchWriteDocuments(
-        BatchWriteRequest(
-          writes: documentsToWrites([
-            generateFirestoreTask(1, commitSha: older.sha),
-          ], exists: true),
-        ),
-        kDatabase,
-      );
-      expect(counting.calls, 1);
+      expect(await answerOf(getStatus(rows: false)), contains('"Failed"'));
+      expect(cache.calls, 0);
     });
 
-    test('answers as it did when the service has no rows', () async {
+    test('answers as it did when it is given no rows', () async {
       final without = await bytesOf(getStatus(rows: false));
-      firestore.statusRows = null;
-      expect(await bytesOf(getStatus(rows: true)), without);
+
+      final handler = GetStatus(
+        config: FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: true)),
+        buildStatusService: BuildStatusService(
+          firestore: firestore,
+          config: FakeConfig(),
+        ),
+        firestore: firestore,
+        now: () => now,
+      );
+
+      expect(await bytesOf(handler), without);
+      expect(cache.calls, 0);
     });
   });
 }
@@ -586,5 +673,16 @@ final class _CountingCache extends InMemoryCacheService {
   }) {
     calls++;
     return super.set(subcacheName, key, value, ttl: ttl);
+  }
+
+  @override
+  Future<bool> setIfNotExists(
+    String subcacheName,
+    String key,
+    Uint8List value, {
+    Duration ttl = const Duration(minutes: 1),
+  }) {
+    calls++;
+    return super.setIfNotExists(subcacheName, key, value, ttl: ttl);
   }
 }
