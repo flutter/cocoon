@@ -390,25 +390,28 @@ interface class WantLgtmReconciler {
     if (_isCompletedNeutral(state)) {
       return state;
     }
+    final staleCheckRunId = state.checkRunId;
     log.info(
-      'WANT_LGTM directive removed on $slug #$prNumber; waiving stale check run on ${state.headSha}',
+      'WANT_LGTM directive removed on $slug #$prNumber; '
+      'waiving stale check run $staleCheckRunId on ${state.headSha}',
     );
     try {
       return await _checkWriter.writeWaivedCheckRun(
         slug: slug,
         prNumber: prNumber,
-        checkRunId: state.checkRunId,
+        checkRunId: staleCheckRunId,
         headSha: state.headSha,
         reason: 'directive removed',
         existingState: state,
       );
-    } catch (e, s) {
+    } on Exception catch (e, s) {
       if (!continueOnError) {
         rethrow;
       }
       log.warn(
-        'Failed to waive stale WANT_LGTM check run on $slug #$prNumber '
-        '(${state.headSha}); continuing to post on $currentHeadSha',
+        'Failed to waive stale WANT_LGTM check run $staleCheckRunId on '
+        '$slug #$prNumber (${state.headSha}); continuing to post on '
+        '$currentHeadSha',
         e,
         s,
       );

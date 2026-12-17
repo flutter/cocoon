@@ -428,6 +428,11 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
     if (checkRunEvent.action != 'rerequested') {
       return Response.emptyOk;
     }
+    final repository = checkRunEvent.repository;
+    if (repository == null) {
+      return Response.emptyOk;
+    }
+    final slug = repository.slug();
     final checkRun = checkRunEvent.checkRun;
     final checkRunId = checkRun?.id;
     var prNumber = checkRun?.pullRequests?.firstOrNull?.number;
@@ -438,16 +443,71 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       );
       prNumber = state?.pr;
     }
-    final repository = checkRunEvent.repository;
-    if (prNumber == null || repository == null) {
+    if (prNumber == null && config.flags.wantLgtm.isEnabledForRepo(slug)) {
+      if (checkRun case cocoon_checks.CheckRun(
+        headSha: final headSha?,
+        checkSuite: github.CheckSuite(id: final checkSuiteId?),
+      ) when headSha.isNotEmpty) {
+        prNumber = await _findPullRequestNumberForCheckRun(
+          slug: slug,
+          headSha: headSha,
+          checkSuiteId: checkSuiteId,
+        );
+      }
+    }
+    if (prNumber == null) {
       return Response.emptyOk;
     }
     await _reconcileWantLgtmForPr(
-      slug: repository.slug(),
+      slug: slug,
       prNumber: prNumber,
       triggerReason: WantLgtmReconciler.kCheckRunRerequestedTriggerReason,
     );
     return Response.emptyOk;
+  }
+
+  /// Resolves a pull request number for a `check_run` `rerequested` event when
+  /// GitHub omits `pull_requests` (e.g. fork PRs) and no `WantLgtmState` row
+  /// exists (e.g. stateless neutral check runs).
+  ///
+  /// Uses a [slug]-scoped GitHub client so `WANT_LGTM`-only repositories do not
+  /// reuse the default `flutter/flutter` installation token, and matches
+  /// [checkSuiteId] to avoid linking duplicate-SHA PRs or merge-group runs.
+  Future<int?> _findPullRequestNumberForCheckRun({
+    required RepositorySlug slug,
+    required String headSha,
+    required int checkSuiteId,
+  }) async {
+    try {
+      final githubService = await config.createGithubService(slug);
+      final prIssues = await githubService.searchIssuesAndPRs(
+        slug,
+        '$headSha type:pr',
+      );
+      for (final prIssue in prIssues) {
+        final candidatePrNumber = prIssue.number;
+        final checkSuites = await _githubChecksUtil.listCheckSuitesForRef(
+          githubService.github,
+          slug,
+          ref: 'refs/pull/$candidatePrNumber/head',
+        );
+        if (checkSuites.any((suite) => suite.id == checkSuiteId)) {
+          return candidatePrNumber;
+        }
+      }
+      log.debug(
+        'No matching PR found for WANT_LGTM check_run rerequest on $slug '
+        '(headSha=$headSha, checkSuiteId=$checkSuiteId)',
+      );
+    } on Exception catch (e, s) {
+      log.error(
+        'Failed to resolve PR for WANT_LGTM check_run rerequest on $slug '
+        '(headSha=$headSha, checkSuiteId=$checkSuiteId)',
+        e,
+        s,
+      );
+    }
+    return null;
   }
 
   /// Handles a GitHub webhook with the event type "merge_group".

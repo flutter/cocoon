@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:cocoon_common_test/cocoon_common_test.dart';
 import 'package:cocoon_integration_test/testing.dart';
+import 'package:cocoon_server/logging.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/model/firestore/want_lgtm_state.dart';
 import 'package:cocoon_service/src/service/config.dart';
@@ -14,6 +16,7 @@ import 'package:cocoon_service/src/service/want_lgtm/want_lgtm_models.dart';
 import 'package:cocoon_service/src/service/want_lgtm/want_lgtm_reconciler.dart';
 import 'package:github/github.dart' as github;
 import 'package:github/github.dart';
+import 'package:googleapis/firestore/v1.dart' show DetailedApiRequestError;
 import 'package:graphql/client.dart';
 import 'package:mockito/mockito.dart';
 import 'package:test/test.dart';
@@ -427,6 +430,13 @@ void main() {
     });
 
     group('cross-SHA directive removal waivers', () {
+      const waivedTitle = 'WANT_LGTM: waived (directive removed)';
+      final waivedOutput = isA<github.CheckRunOutput>().having(
+        (o) => o.title,
+        'title',
+        waivedTitle,
+      );
+
       void setRequiredRepo() {
         config.dynamicConfig = DynamicConfig(
           wantLgtm: WantLgtmFlags(
@@ -445,8 +455,8 @@ void main() {
             );
       }
 
-      void stubCreateCheckRun(int checkRunId) {
-        when(
+      void stubCreateCheckRun(int checkRunId, {Object? error}) {
+        final call = when(
           mockGithubChecksUtil.createCheckRun(
             any,
             any,
@@ -457,9 +467,14 @@ void main() {
             status: anyNamed('status'),
             detailsUrl: anyNamed('detailsUrl'),
           ),
-        ).thenAnswer(
-          (_) async => WantLgtmCheckWriter.checkRunWithId(checkRunId),
         );
+        if (error != null) {
+          call.thenThrow(error);
+        } else {
+          call.thenAnswer(
+            (_) async => WantLgtmCheckWriter.checkRunWithId(checkRunId),
+          );
+        }
       }
 
       void stubUpdateCheckRun({Object? error}) {
@@ -506,6 +521,7 @@ void main() {
       for (final triggerReason in const [
         'synchronize',
         WantLgtmReconciler.kReopenedTriggerReason,
+        'edited',
       ]) {
         test(
           'creates new neutral check run on new headSha in required repo on $triggerReason when prior state was completed/neutral',
@@ -533,6 +549,7 @@ void main() {
             expect(success.state.checkRunId, 555102);
             expect(success.state.checkRunStatus, 'completed');
             expect(success.state.checkRunConclusion, 'neutral');
+            expect(success.state.checkRunTitle, waivedTitle);
             expect(success.state.directive, isNull);
 
             final saved = await WantLgtmState.fromFirestoreOrNull(
@@ -562,7 +579,7 @@ void main() {
                 status: .completed,
                 conclusion: .neutral,
                 detailsUrl: 'https://github.com/flutter/flutter/pull/123',
-                output: anyNamed('output'),
+                output: argThat(waivedOutput, named: 'output'),
               ),
             ).called(1);
 
@@ -612,7 +629,7 @@ void main() {
               config,
               slug,
               argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555201)),
-              output: anyNamed('output'),
+              output: argThat(waivedOutput, named: 'output'),
               conclusion: .neutral,
               status: .completed,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
@@ -625,7 +642,7 @@ void main() {
               status: .completed,
               conclusion: .neutral,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
-              output: anyNamed('output'),
+              output: argThat(waivedOutput, named: 'output'),
             ),
           ]);
         },
@@ -682,6 +699,7 @@ void main() {
           expect(success.state.checkRunId, 555401);
           expect(success.state.checkRunStatus, 'completed');
           expect(success.state.checkRunConclusion, 'neutral');
+          expect(success.state.checkRunTitle, waivedTitle);
           expect(success.state.directive, isNull);
 
           verify(
@@ -689,7 +707,7 @@ void main() {
               config,
               slug,
               argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555401)),
-              output: anyNamed('output'),
+              output: argThat(waivedOutput, named: 'output'),
               conclusion: .neutral,
               status: .completed,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
@@ -737,8 +755,171 @@ void main() {
           expect(success.state.checkRunId, 555502);
           expect(success.state.checkRunStatus, 'completed');
           expect(success.state.checkRunConclusion, 'neutral');
+          expect(success.state.checkRunTitle, waivedTitle);
           expect(success.state.directive, isNull);
 
+          final saved = await WantLgtmState.fromFirestoreOrNull(
+            firestoreService: firestoreService,
+            slug: slug,
+            pr: prNumber,
+          );
+          expect(saved?.headSha, 'sha_new_2');
+          expect(saved?.checkRunId, 555502);
+          expect(saved?.checkRunStatus, 'completed');
+          expect(saved?.checkRunConclusion, 'neutral');
+          expect(saved?.checkRunTitle, waivedTitle);
+          expect(saved?.directive, isNull);
+
+          verifyInOrder([
+            mockGithubChecksUtil.updateCheckRun(
+              config,
+              slug,
+              argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555501)),
+              output: argThat(waivedOutput, named: 'output'),
+              conclusion: .neutral,
+              status: .completed,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+            ),
+            mockGithubChecksUtil.createCheckRun(
+              config,
+              slug,
+              'sha_new_2',
+              Config.kWantLgtmCheckName,
+              status: .completed,
+              conclusion: .neutral,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+              output: argThat(waivedOutput, named: 'output'),
+            ),
+          ]);
+
+          expect(
+            log,
+            bufferedLoggerOf(
+              containsAll(<Matcher>[
+                logThat(message: contains('waiving stale check run 555501')),
+                logThat(
+                  message: contains(
+                    'Failed to waive stale WANT_LGTM check run 555501',
+                  ),
+                ),
+              ]),
+            ),
+          );
+        },
+      );
+
+      test(
+        'rethrows Error when waiving stale check run throws StateError in required repo',
+        () async {
+          setRequiredRepo();
+          seedState(
+            checkRunId: 555511,
+            status: 'in_progress',
+            directive: 'alice',
+          );
+          setSnapshot(
+            body: 'Directive removed and new commit pushed',
+            headRefOid: 'sha_new_2',
+          );
+          stubUpdateCheckRun(error: StateError('unexpected bug'));
+
+          await expectLater(
+            reconciler.reconcilePullRequest(
+              slug,
+              prNumber,
+              triggerReason: 'synchronize',
+            ),
+            throwsStateError,
+          );
+
+          verifyNever(
+            mockGithubChecksUtil.createCheckRun(
+              any,
+              any,
+              any,
+              any,
+              output: anyNamed('output'),
+              conclusion: anyNamed('conclusion'),
+              status: anyNamed('status'),
+              detailsUrl: anyNamed('detailsUrl'),
+            ),
+          );
+          final saved = await WantLgtmState.fromFirestoreOrNull(
+            firestoreService: firestoreService,
+            slug: slug,
+            pr: prNumber,
+          );
+          expect(saved?.headSha, 'sha_old_1');
+          expect(saved?.checkRunId, 555511);
+          expect(saved?.checkRunStatus, 'in_progress');
+          expect(saved?.directive, 'alice');
+        },
+      );
+
+      test(
+        'preserves waived stale state when createCheckRun throws and skips updateCheckRun on retry',
+        () async {
+          setRequiredRepo();
+          seedState(
+            checkRunId: 555521,
+            status: 'in_progress',
+            directive: 'alice',
+          );
+          setSnapshot(
+            body: 'Directive removed and new commit pushed',
+            headRefOid: 'sha_new_2',
+          );
+          stubUpdateCheckRun();
+          stubCreateCheckRun(555522, error: Exception('GitHub 500'));
+
+          await expectLater(
+            reconciler.reconcilePullRequest(
+              slug,
+              prNumber,
+              triggerReason: 'synchronize',
+            ),
+            throwsA(isA<Exception>()),
+          );
+
+          final afterFailure = await WantLgtmState.fromFirestoreOrNull(
+            firestoreService: firestoreService,
+            slug: slug,
+            pr: prNumber,
+          );
+          expect(afterFailure?.headSha, 'sha_old_1');
+          expect(afterFailure?.checkRunId, 555521);
+          expect(afterFailure?.checkRunStatus, 'completed');
+          expect(afterFailure?.checkRunConclusion, 'neutral');
+          expect(afterFailure?.checkRunTitle, waivedTitle);
+          expect(afterFailure?.directive, isNull);
+
+          // Retry recovers by only creating the new head SHA check run.
+          stubCreateCheckRun(555522);
+          final retryResult = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(retryResult, isA<WantLgtmReconcileSuccess>());
+          final saved = await WantLgtmState.fromFirestoreOrNull(
+            firestoreService: firestoreService,
+            slug: slug,
+            pr: prNumber,
+          );
+          expect(saved?.headSha, 'sha_new_2');
+          expect(saved?.checkRunId, 555522);
+
+          verify(
+            mockGithubChecksUtil.updateCheckRun(
+              config,
+              slug,
+              argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555521)),
+              output: argThat(waivedOutput, named: 'output'),
+              conclusion: .neutral,
+              status: .completed,
+              detailsUrl: 'https://github.com/flutter/flutter/pull/123',
+            ),
+          ).called(1);
           verify(
             mockGithubChecksUtil.createCheckRun(
               config,
@@ -748,9 +929,85 @@ void main() {
               status: .completed,
               conclusion: .neutral,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
-              output: anyNamed('output'),
+              output: argThat(waivedOutput, named: 'output'),
             ),
-          ).called(1);
+          ).called(2);
+        },
+      );
+
+      test(
+        'rethrows Firestore commit failure on persistent transaction errors and leaves state unchanged',
+        () async {
+          setRequiredRepo();
+          seedState(
+            checkRunId: 555531,
+            status: 'in_progress',
+            directive: 'alice',
+          );
+          setSnapshot(
+            body: 'Directive removed and new commit pushed',
+            headRefOid: 'sha_new_2',
+          );
+          stubUpdateCheckRun();
+          stubCreateCheckRun(555532);
+          firestoreService.failOnTransactionCommit();
+
+          await expectLater(
+            reconciler.reconcilePullRequest(
+              slug,
+              prNumber,
+              triggerReason: 'synchronize',
+            ),
+            throwsA(isA<DetailedApiRequestError>()),
+          );
+
+          final saved = await WantLgtmState.fromFirestoreOrNull(
+            firestoreService: firestoreService,
+            slug: slug,
+            pr: prNumber,
+          );
+          expect(saved?.headSha, 'sha_old_1');
+          expect(saved?.checkRunId, 555531);
+          expect(saved?.checkRunStatus, 'in_progress');
+          expect(saved?.directive, 'alice');
+        },
+      );
+
+      test(
+        'recovers when stale waiver Firestore commit fails once and persists new headSha state',
+        () async {
+          setRequiredRepo();
+          seedState(
+            checkRunId: 555541,
+            status: 'in_progress',
+            directive: 'alice',
+          );
+          setSnapshot(
+            body: 'Directive removed and new commit pushed',
+            headRefOid: 'sha_new_2',
+          );
+          stubUpdateCheckRun();
+          stubCreateCheckRun(555542);
+          firestoreService.failOnTransactionCommit(clearAfter: true);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            triggerReason: 'synchronize',
+          );
+          expect(result, isA<WantLgtmReconcileSuccess>());
+
+          final saved = await WantLgtmState.fromFirestoreOrNull(
+            firestoreService: firestoreService,
+            slug: slug,
+            pr: prNumber,
+          );
+          expect(saved?.headSha, 'sha_new_2');
+          expect(saved?.checkRunId, 555542);
+          expect(saved?.checkRunStatus, 'completed');
+          expect(saved?.checkRunConclusion, 'neutral');
+          expect(saved?.checkRunTitle, waivedTitle);
+          expect(saved?.directive, isNull);
         },
       );
 
@@ -834,13 +1091,14 @@ void main() {
           expect(success.state.checkRunId, 555801);
           expect(success.state.checkRunStatus, 'completed');
           expect(success.state.checkRunConclusion, 'neutral');
+          expect(success.state.checkRunTitle, waivedTitle);
 
           verify(
             mockGithubChecksUtil.updateCheckRun(
               config,
               slug,
               argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555801)),
-              output: anyNamed('output'),
+              output: argThat(waivedOutput, named: 'output'),
               conclusion: .neutral,
               status: .completed,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
@@ -876,13 +1134,14 @@ void main() {
           expect(success.state.checkRunId, 555902);
           expect(success.state.checkRunStatus, 'completed');
           expect(success.state.checkRunConclusion, 'neutral');
+          expect(success.state.checkRunTitle, waivedTitle);
 
           verifyInOrder([
             mockGithubChecksUtil.updateCheckRun(
               config,
               slug,
               argThat(isA<github.CheckRun>().having((c) => c.id, 'id', 555901)),
-              output: anyNamed('output'),
+              output: argThat(waivedOutput, named: 'output'),
               conclusion: .neutral,
               status: .completed,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
@@ -895,7 +1154,7 @@ void main() {
               status: .completed,
               conclusion: .neutral,
               detailsUrl: 'https://github.com/flutter/flutter/pull/123',
-              output: anyNamed('output'),
+              output: argThat(waivedOutput, named: 'output'),
             ),
           ]);
         },

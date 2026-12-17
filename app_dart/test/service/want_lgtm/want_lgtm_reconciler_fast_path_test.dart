@@ -946,6 +946,77 @@ void main() {
           verifyZeroInteractions(mockGithubChecksUtil);
         },
       );
+
+      for (final (description, flags, expectedSkipReason)
+          in <(String, WantLgtmFlags, String?)>[
+            (
+              'WantLgtmFlags.defaultInstance skips as disabled',
+              WantLgtmFlags.defaultInstance,
+              'Rollout flag disabled',
+            ),
+            (
+              'globally disabled flag overrides requiredRepos',
+              WantLgtmFlags(
+                enabled: false,
+                enabledRepos: ['flutter/flutter'],
+                requiredRepos: ['flutter/flutter'],
+              ),
+              'Rollout flag disabled',
+            ),
+            (
+              'repo disabled in enabledRepos overrides requiredRepos',
+              WantLgtmFlags(
+                enabled: true,
+                enabledRepos: ['flutter/cocoon'],
+                requiredRepos: ['flutter/flutter'],
+              ),
+              'Rollout flag disabled',
+            ),
+            (
+              'useForAllRepos without requiredRepos listing skips as no directive',
+              WantLgtmFlags(
+                enabled: true,
+                useForAllRepos: true,
+                requiredRepos: [],
+              ),
+              'No WANT_LGTM directive declared',
+            ),
+            (
+              'useForAllRepos with requiredRepos listing posts stateless neutral',
+              WantLgtmFlags(
+                enabled: true,
+                useForAllRepos: true,
+                requiredRepos: ['flutter/flutter'],
+              ),
+              null,
+            ),
+          ]) {
+        test('flag boundary: $description on opened', () async {
+          config.dynamicConfig = DynamicConfig(wantLgtm: flags);
+          stubCreateCheckRun(777900);
+
+          final result = await reconciler.reconcilePullRequest(
+            slug,
+            prNumber,
+            pullRequest: openPr(),
+            triggerReason: 'opened',
+          );
+
+          expect(graphQLQueries, 0);
+          expect(firestoreService.documents, isEmpty);
+          if (expectedSkipReason != null) {
+            expect(result, isA<WantLgtmReconcileSkipped>());
+            expect(
+              (result as WantLgtmReconcileSkipped).reason,
+              expectedSkipReason,
+            );
+            verifyNoCreateCheckRun();
+          } else {
+            expect(result, isA<WantLgtmReconcileNeutral>());
+            expect((result as WantLgtmReconcileNeutral).checkRun.id, 777900);
+          }
+        });
+      }
     });
   });
 }
