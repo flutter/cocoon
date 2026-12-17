@@ -6,7 +6,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cocoon_common_test/cocoon_common_test.dart';
 import 'package:cocoon_integration_test/testing.dart';
+import 'package:cocoon_server/logging.dart' show log;
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/request_handling/cache_request_handler.dart';
 import 'package:cocoon_service/src/request_handling/http_utils.dart';
@@ -407,13 +409,13 @@ void main() {
 
     test('keeps it in the cache for a while longer than that', () async {
       await ask();
-      expect(recording.ttls, [ttl + CacheRequestHandler.keptWhileMadeAgain]);
+      expect(recording.ttls, [ttl + CacheRequestHandler.staleWhileRevalidate]);
 
       now = now.add(ttl);
       await ask();
       expect(recording.ttls, [
-        ttl + CacheRequestHandler.keptWhileMadeAgain,
-        ttl + CacheRequestHandler.keptWhileMadeAgain,
+        ttl + CacheRequestHandler.staleWhileRevalidate,
+        ttl + CacheRequestHandler.staleWhileRevalidate,
       ]);
     });
 
@@ -512,6 +514,109 @@ void main() {
       now = now.add(const Duration(days: 1));
       expect(await ask(), 'from before');
       expect(delegate.calls, 0);
+    });
+
+    group('logging', () {
+      /// Matches a log with exactly one line about the response cache, of
+      /// the form `Response cache: <pattern> for <request URI>`.
+      Matcher loggedOnce(String pattern) {
+        return bufferedLoggerOf(
+          containsOnce(
+            logThat(
+              message: matches(
+                RegExp(
+                  '^Response cache: $pattern for '
+                  '${RegExp.escape(testHttpPath)}\$',
+                ),
+              ),
+              severity: atMostInfo,
+            ),
+          ),
+        );
+      }
+
+      const steps = r'\(handler \d+ ms, compression \d+ ms\)';
+
+      test('a cache miss is logged with the time of each step', () async {
+        await ask();
+
+        expect(log, loggedOnce('miss, computed in \\d+ ms $steps'));
+      });
+
+      test('a fast cache hit is not logged', () async {
+        await ask();
+        await ask();
+
+        expect(
+          log,
+          bufferedLoggerOf(
+            isNot(contains(logThat(message: contains(': hit')))),
+          ),
+        );
+      });
+
+      test('recomputing a stale response is logged with the time of each '
+          'step', () async {
+        await ask();
+        now = now.add(ttl);
+        await ask();
+
+        expect(log, loggedOnce('stale, recomputed in \\d+ ms $steps'));
+      });
+
+      test('serving a stale response while another request recomputes it '
+          'is logged', () async {
+        await ask();
+        now = now.add(ttl);
+        delegate.hold = Completer<void>();
+        final recomputing = ask();
+        await delegate.entered.future;
+
+        await ask();
+        expect(
+          log,
+          loggedOnce(
+            r'stale, served while another request recomputes it in \d+ ms',
+          ),
+        );
+
+        delegate.hold!.complete();
+        await recomputing;
+      });
+
+      test('finding the response already recomputed by another request is '
+          'logged', () async {
+        await ask();
+        now = now.add(ttl);
+        recording.beforeNextLock = () async {
+          recording.beforeNextLock = null;
+          await ask();
+        };
+        await ask();
+
+        expect(
+          log,
+          loggedOnce(
+            r'hit, recomputed by another request just before in \d+ ms',
+          ),
+        );
+      });
+
+      test('a cache hit that had to wait is logged', () async {
+        // The response is being computed for another request, which holds
+        // the lock. This request waits for it.
+        delegate.hold = Completer<void>();
+        final computing = ask();
+        await delegate.entered.future;
+        final waiting = ask();
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        delegate.hold!.complete();
+
+        expect(await computing, 'response 1');
+        expect(await waiting, 'response 1');
+        expect(delegate.calls, 1);
+        expect(log, loggedOnce(r'hit in \d+ ms'));
+      });
     });
   });
 }
