@@ -162,12 +162,7 @@ Future<void> main() async {
     );
 
     final commitService = CommitService(config: config, firestore: firestore);
-    // Only active while the statusRowCache flag is on.
-    final statusRows = StatusRowCache(
-      cache: cache,
-      firestore: firestore,
-      config: config,
-    );
+    final statusRows = StatusRowCache(cache: cache, firestore: firestore);
     final buildStatusService = BuildStatusService(
       firestore: firestore,
       config: config,

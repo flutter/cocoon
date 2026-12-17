@@ -15,7 +15,6 @@ import 'package:meta/meta.dart';
 import '../model/firestore/task.dart';
 import 'build_status_provider/commit_tasks_status.dart';
 import 'cache_service.dart';
-import 'config.dart';
 import 'firestore.dart';
 
 /// Caches one "row" per commit in Redis: the task data of that commit that
@@ -66,6 +65,12 @@ import 'firestore.dart';
 /// runs again it starts a new generation of rows; rows of earlier
 /// generations are never read again.
 ///
+/// This is also the state right after a version with this cache is first
+/// deployed: rows are not used until the job has completed a run. There is
+/// no flag that turns the cache off; that takes deploying a version without
+/// it. Once such a version has run for longer than [jobTimeout], the rows
+/// that exist are never read again.
+///
 /// ## Limitations
 ///
 /// The job cannot see a write that bypasses this server: one made manually
@@ -74,20 +79,21 @@ import 'firestore.dart';
 /// row stays stale until the commit is written again, until the row expires
 /// ([rowTtl]), or, for the commits that the tree status and the first
 /// dashboard page use, until the row is older than [recheckAfter].
+///
+/// For the same reason, a version of the server that has this cache must be
+/// deployed only after every instance that writes tasks runs a version that
+/// sets the timestamp.
 final class StatusRowCache {
   StatusRowCache({
     required CacheService cache,
     required FirestoreService firestore,
-    required Config config,
     @visibleForTesting DateTime Function() now = DateTime.now,
   }) : _cache = cache,
        _firestore = firestore,
-       _config = config,
        _now = now;
 
   final CacheService _cache;
   final FirestoreService _firestore;
-  final Config _config;
   final DateTime Function() _now;
 
   /// Version of the row encoding. Increment it whenever the contents of a row
@@ -141,10 +147,6 @@ final class StatusRowCache {
   static const String _checkpointKey = '$format/checkpoint';
   static String _rowKey(String generation, String commit) =>
       '$format/row/$generation/$commit';
-
-  /// Whether the cache is enabled: whether rows are read, and whether the
-  /// refresh job does anything.
-  bool get enabled => _config.flags.statusRowCache;
 
   /// Returns, for each of [commits] in order, the JSON of its tasks exactly
   /// as `/api/public/get-status` returns them.
@@ -324,15 +326,11 @@ final class StatusRowCache {
   /// previous run.
   ///
   /// Meant to be called about once a minute. Returns what the run did, or
-  /// `null` if it did nothing because the cache is not [enabled] or because
-  /// another run is in progress.
+  /// `null` if it did nothing because another run is in progress.
   ///
   /// A failed run loses nothing: the checkpoint is stored last, so the next
   /// run covers the same writes again.
   Future<StatusRowRefresh?> refresh() async {
-    if (!enabled) {
-      return null;
-    }
     StatusRowRefresh? result;
     final ran = await _cache.tryLock(
       '$subcacheName/$format/refresh',

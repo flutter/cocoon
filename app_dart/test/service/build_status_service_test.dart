@@ -505,23 +505,17 @@ void main() {
     late CacheService cache;
     late _CountedTaskQueries counted;
 
-    /// The service as the server sets it up, with the flag on or off.
+    /// The service as the server sets it up. With [rows] false it is given
+    /// no row cache, and reads every task from Firestore.
     BuildStatusService service({required bool rows, bool suppression = false}) {
-      final config = FakeConfig(
-        dynamicConfig: DynamicConfig(
-          statusRowCache: rows,
-          dynamicTestSuppression: suppression,
-        ),
-      );
       return BuildStatusService(
         firestore: counted,
-        config: config,
-        statusRows: StatusRowCache(
-          cache: cache,
-          firestore: counted,
-          config: config,
-          now: () => now,
+        config: FakeConfig(
+          dynamicConfig: DynamicConfig(dynamicTestSuppression: suppression),
         ),
+        statusRows: rows
+            ? StatusRowCache(cache: cache, firestore: counted, now: () => now)
+            : null,
       );
     }
 
@@ -530,7 +524,6 @@ void main() {
       final rows = StatusRowCache(
         cache: cache,
         firestore: counted,
-        config: FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: true)),
         now: () => now,
       );
       expect(await rows.refresh(), isNotNull);
@@ -884,8 +877,8 @@ void main() {
       );
     });
 
-    test('leaves the rows alone while the flag is off, or when it has '
-        'none', () async {
+    test('does not use or change the rows when it is given no row '
+        'cache', () async {
       firestore.putDocuments([commit(1), task(1, 1, TaskStatus.succeeded)]);
       await runJob();
       await statusFrom(service(rows: true));
@@ -893,17 +886,6 @@ void main() {
 
       expect(
         await statusFrom(service(rows: false)),
-        BuildStatus.failure(const ['task1']),
-      );
-      expect(
-        await statusFrom(
-          BuildStatusService(
-            firestore: firestore,
-            config: FakeConfig(
-              dynamicConfig: DynamicConfig(statusRowCache: true),
-            ),
-          ),
-        ),
         BuildStatus.failure(const ['task1']),
       );
       // And the row is as it was.

@@ -15,7 +15,6 @@ import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/model/firestore/task.dart';
 import 'package:cocoon_service/src/service/cache_service.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
-import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:googleapis/firestore/v1.dart';
 import 'package:test/test.dart';
@@ -39,7 +38,6 @@ void main() {
   /// Firestore as the rows read it.
   late _WatchedFirestore firestore;
   late _RecordingCache cache;
-  late FakeConfig config;
   late StatusRowCache rows;
 
   void tick(Duration time) => now = now.add(time);
@@ -135,13 +133,7 @@ void main() {
     stored = FakeFirestoreService()..now = () => now;
     firestore = _WatchedFirestore(stored);
     cache = _RecordingCache();
-    config = FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: true));
-    rows = StatusRowCache(
-      cache: cache,
-      firestore: firestore,
-      config: config,
-      now: () => now,
-    );
+    rows = StatusRowCache(cache: cache, firestore: firestore, now: () => now);
 
     await write(task('a', 1, TaskStatus.succeeded));
     // A task that failed and was run again.
@@ -664,15 +656,6 @@ void main() {
           ]),
         ),
       );
-    });
-
-    test('does nothing while the flag is off', () async {
-      config.dynamicConfig = DynamicConfig(statusRowCache: false);
-
-      expect(rows.enabled, isFalse);
-      expect(await rows.refresh(), isNull);
-      expect(cache.log, isEmpty);
-      expect(firestore.asked, 0);
     });
 
     test(
@@ -1349,9 +1332,6 @@ final class _World {
         StatusRowCache(
           cache: cache,
           firestore: firestore,
-          config: FakeConfig(
-            dynamicConfig: DynamicConfig(statusRowCache: true),
-          ),
           now: () => now.add(Duration(seconds: ahead)),
         ),
     ];

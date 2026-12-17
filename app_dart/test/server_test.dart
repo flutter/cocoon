@@ -67,11 +67,7 @@ void main() {
       ),
       logAnalyzer: FakeLogAnalyzer(),
       statusRows: statusRows
-          ? StatusRowCache(
-              cache: cache,
-              firestore: firestore,
-              config: resolvedConfig,
-            )
+          ? StatusRowCache(cache: cache, firestore: firestore)
           : null,
     );
   }
@@ -113,18 +109,8 @@ void main() {
   group('GET /api/scheduler/refresh-status-rows', () {
     const path = '/api/scheduler/refresh-status-rows';
 
-    Config configWith({required bool flag}) {
-      return FakeConfig(
-        webhookKeyValue: 'fake-secret',
-        dynamicConfig: DynamicConfig(statusRowCache: flag),
-      );
-    }
-
     test('runs the job that keeps the status rows up to date', () async {
-      final server = buildServer(
-        config: configWith(flag: true),
-        statusRows: true,
-      );
+      final server = buildServer(statusRows: true);
 
       final request = FakeHttpRequest(path: path);
       await server(request.toRequest());
@@ -137,25 +123,8 @@ void main() {
       });
     });
 
-    test('does nothing while the flag is off', () async {
-      final server = buildServer(
-        config: configWith(flag: false),
-        statusRows: true,
-      );
-
-      final request = FakeHttpRequest(path: path);
-      await server(request.toRequest());
-
-      expect(request.response.statusCode, HttpStatus.ok);
-      expect(request.response.body, isEmpty);
-    });
-
     test('is for the scheduler only', () async {
-      final server = buildServer(
-        config: configWith(flag: true),
-        statusRows: true,
-        fromScheduler: false,
-      );
+      final server = buildServer(statusRows: true, fromScheduler: false);
 
       final request = FakeHttpRequest(path: path);
       await server(request.toRequest());
@@ -170,11 +139,7 @@ void main() {
           generateFirestoreCommit(1, sha: 'abc123'),
           generateFirestoreTask(1, commitSha: 'abc123'),
         ]);
-      final server = buildServer(
-        config: configWith(flag: true),
-        statusRows: true,
-        firestore: firestore,
-      );
+      final server = buildServer(statusRows: true, firestore: firestore);
       await server(FakeHttpRequest(path: path).toRequest());
 
       Future<String> statusOf({required String page}) async {

@@ -27,8 +27,8 @@ interface class BuildStatusService {
   final FirestoreService _firestore;
   final Config _config;
 
-  /// If set and [StatusRowCache.enabled], [calculateCumulativeStatus] reads
-  /// the tasks of each commit from this cache instead of from Firestore.
+  /// If set, [calculateCumulativeStatus] reads the tasks of each commit from
+  /// this cache instead of from Firestore.
   final StatusRowCache? _statusRows;
 
   @visibleForTesting
@@ -113,14 +113,14 @@ interface class BuildStatusService {
   /// Returns the per-task summaries that the tree status is calculated
   /// from, one list per commit, newest commit first.
   ///
-  /// With the status row cache enabled they come from the cached rows, so
+  /// With a status row cache they come from the cached rows, so
   /// the tasks of a commit that has not changed are not read from
   /// Firestore again on every call.
   Future<List<List<TaskOutcome>>> _outcomesOfRecentCommits(
     RepositorySlug slug, {
     required String branch,
   }) async {
-    if (_statusRows case final rows? when rows.enabled) {
+    if (_statusRows case final rows?) {
       final commits = await _firestore.queryRecentCommits(
         limit: numberOfCommitsToReferenceForTreeStatus,
         slug: slug,

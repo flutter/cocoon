@@ -33,8 +33,8 @@ final class GetStatus extends PublicApiRequestHandler {
   final BuildStatusService _buildStatusService;
   final DateTime Function() _now;
 
-  /// If set and [StatusRowCache.enabled], the tasks of each commit are
-  /// read from this cache instead of from Firestore.
+  /// If set, the tasks of each commit are read from this cache instead of
+  /// from Firestore.
   final StatusRowCache? _statusRows;
 
   static const String kLastCommitShaParam = 'lastCommitSha';
@@ -81,7 +81,7 @@ final class GetStatus extends PublicApiRequestHandler {
     }
     final created = TimeRange.before(lastCommitCreated, exclusive: true);
 
-    if (_statusRows case final rows? when rows.enabled) {
+    if (_statusRows case final rows?) {
       return _getFromRows(
         rows,
         limit: commitNumber,

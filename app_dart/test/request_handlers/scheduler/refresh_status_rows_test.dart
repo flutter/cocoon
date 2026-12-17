@@ -11,7 +11,6 @@ import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/request_handlers/scheduler/refresh_status_rows.dart';
 import 'package:cocoon_service/src/service/cache_service.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
-import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:googleapis/firestore/v1.dart' show BatchWriteRequest;
 import 'package:test/test.dart';
@@ -26,20 +25,19 @@ void main() {
   late CacheService cache;
   late ApiRequestHandlerTester tester;
 
-  StatusRowCache statusRows({required bool flag, CacheService? cache_}) {
+  StatusRowCache statusRows({CacheService? cache_}) {
     return StatusRowCache(
       cache: cache_ ?? cache,
       firestore: firestore,
-      config: FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: flag)),
       now: () => now,
     );
   }
 
-  RefreshStatusRows handler({required bool flag, CacheService? cache_}) {
+  RefreshStatusRows handler({CacheService? cache_}) {
     return RefreshStatusRows(
       config: FakeConfig(),
       authenticationProvider: FakeDashboardAuthentication(),
-      statusRows: statusRows(flag: flag, cache_: cache_),
+      statusRows: statusRows(cache_: cache_),
     );
   }
 
@@ -63,7 +61,7 @@ void main() {
 
   /// The status of the one task of [commit], as its row has it.
   Future<String> statusIn(String commit) async {
-    final [row] = await statusRows(flag: true).tasksJsonOf([commit]);
+    final [row] = await statusRows().tasksJsonOf([commit]);
     return switch (json.decode(utf8.decode(row))) {
       [{'Status': final String status}] => status,
       final other => fail('Not the one task of $commit: $other'),
@@ -81,7 +79,7 @@ void main() {
       'written', () async {
     await write('abc', TaskStatus.inProgress);
     now = now.add(const Duration(minutes: 1));
-    expect(json.decode(await answerOf(handler(flag: true))), {
+    expect(json.decode(await answerOf(handler())), {
       'NewGeneration': true,
       'TasksChanged': 0,
       'RowsRebuilt': 0,
@@ -93,7 +91,7 @@ void main() {
     expect(await statusIn('abc'), 'In Progress');
 
     now = now.add(const Duration(minutes: 1));
-    expect(json.decode(await answerOf(handler(flag: true))), {
+    expect(json.decode(await answerOf(handler())), {
       'NewGeneration': false,
       'TasksChanged': 2,
       'RowsRebuilt': 2,
@@ -101,11 +99,18 @@ void main() {
     expect(await statusIn('abc'), 'Succeeded');
   });
 
-  test('does nothing while the flag is off', () async {
+  test('returns an empty response when another run holds the lock', () async {
     await write('abc', TaskStatus.inProgress);
 
-    expect(await answerOf(handler(flag: false)), isEmpty);
+    late String answer;
+    final locked = await cache.tryLock(
+      '${StatusRowCache.subcacheName}/${StatusRowCache.format}/refresh',
+      () async => answer = await answerOf(handler()),
+      const Duration(minutes: 1),
+    );
 
+    expect(locked, isTrue);
+    expect(answer, isEmpty);
     expect(
       await cache.get(
         StatusRowCache.subcacheName,
@@ -117,7 +122,7 @@ void main() {
 
   test('fails when the run does, so that it shows', () async {
     await expectLater(
-      tester.get(handler(flag: true, cache_: _ForgetfulCache())),
+      tester.get(handler(cache_: _ForgetfulCache())),
       throwsStateError,
     );
   });

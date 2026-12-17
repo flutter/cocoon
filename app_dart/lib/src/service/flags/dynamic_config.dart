@@ -51,7 +51,6 @@ final class DynamicConfig {
     omitDashboardChecks: OmitDashboardChecks.defaultInstance,
     orderedPresubmit: OrderedPresubmit.defaultInstance,
     dynamicTestSuppression: false,
-    statusRowCache: false,
     geminiModel: 'gemini-3-flash-preview',
     wantLgtm: WantLgtmFlags.defaultInstance,
     jwksKmsKeyName: null,
@@ -105,21 +104,6 @@ final class DynamicConfig {
   @JsonKey()
   final bool dynamicTestSuppression;
 
-  /// Enables the status row cache: `/api/public/get-status` and the tree
-  /// status read each commit's tasks from a cached row in Redis instead of
-  /// from Firestore, and the cron job `/api/scheduler/refresh-status-rows`
-  /// keeps the rows up to date.
-  ///
-  /// The job finds changed tasks by the `updateTimestamp` that Firestore
-  /// sets on every task write. Enable this only once every instance runs a
-  /// version that sets it, and disable it before rolling back to a version
-  /// that does not: the job cannot see writes from such an instance, and
-  /// the affected rows would stay stale.
-  ///
-  /// Disabling it takes effect immediately and is always safe.
-  @JsonKey()
-  final bool statusRowCache;
-
   /// The Gemini model to use for log analysis.
   @JsonKey()
   final String geminiModel;
@@ -145,7 +129,6 @@ final class DynamicConfig {
     required this.omitDashboardChecks,
     required this.orderedPresubmit,
     required this.dynamicTestSuppression,
-    required this.statusRowCache,
     required this.geminiModel,
     required this.wantLgtm,
     required this.jwksKmsKeyName,
@@ -167,7 +150,6 @@ final class DynamicConfig {
     OmitDashboardChecks? omitDashboardChecks,
     OrderedPresubmit? orderedPresubmit,
     bool? dynamicTestSuppression,
-    bool? statusRowCache,
     String? geminiModel,
     WantLgtmFlags? wantLgtm,
     String? jwksKmsKeyName,
@@ -203,7 +185,6 @@ final class DynamicConfig {
       orderedPresubmit: orderedPresubmit ?? defaultInstance.orderedPresubmit,
       dynamicTestSuppression:
           dynamicTestSuppression ?? defaultInstance.dynamicTestSuppression,
-      statusRowCache: statusRowCache ?? defaultInstance.statusRowCache,
       geminiModel: geminiModel ?? defaultInstance.geminiModel,
       wantLgtm: wantLgtm ?? defaultInstance.wantLgtm,
       jwksKmsKeyName: resolvedJwksKmsKeyName,

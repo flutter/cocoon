@@ -22,7 +22,6 @@ import 'package:cocoon_service/src/service/build_status_provider/commit_tasks_st
 import 'package:cocoon_service/src/service/build_status_service.dart';
 import 'package:cocoon_service/src/service/cache_service.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
-import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:googleapis/firestore/v1.dart' show BatchWriteRequest;
 import 'package:test/test.dart';
@@ -368,19 +367,14 @@ void main() {
       createTimestamp: 3,
     );
 
-    /// The rows as an instance of the server has them, with the flag on or
-    /// off.
-    StatusRowCache statusRows({required bool flag}) {
-      return StatusRowCache(
-        cache: cache,
-        firestore: firestore,
-        config: FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: flag)),
-        now: () => now,
-      );
+    /// The row cache as an instance of the server has it.
+    StatusRowCache statusRows() {
+      return StatusRowCache(cache: cache, firestore: firestore, now: () => now);
     }
 
     /// As the server is set up: with the real service that reads statuses,
-    /// and with the rows.
+    /// and with the row cache. With [rows] false it is given no row cache,
+    /// and reads every task from Firestore.
     GetStatus getStatus({required bool rows}) {
       return GetStatus(
         config: FakeConfig(),
@@ -389,14 +383,14 @@ void main() {
           config: FakeConfig(),
         ),
         firestore: firestore,
-        statusRows: statusRows(flag: rows),
+        statusRows: rows ? statusRows() : null,
         now: () => now,
       );
     }
 
     /// A run of the job that keeps the rows up to date.
     Future<void> runJob() async {
-      expect(await statusRows(flag: true).refresh(), isNotNull);
+      expect(await statusRows().refresh(), isNotNull);
     }
 
     /// Lets [count] minutes pass, with the job running once in each.
@@ -619,7 +613,8 @@ void main() {
       expect(await answerOf(getStatus(rows: true)), flushed);
     });
 
-    test('leaves the rows alone while the flag is off', () async {
+    test('reads Firestore and does not use the cache when it is given no '
+        'row cache', () async {
       await runJob();
       await answerOf(getStatus(rows: true));
       firestore.putDocument(changed(TaskStatus.failed));
@@ -629,28 +624,37 @@ void main() {
       expect(cache.calls, 0);
     });
 
-    test('answers as it did when it is given no rows', () async {
+    test('after a deployment, reads Firestore until the refresh job has '
+        'run once, then stores the rows and serves them', () async {
       final without = await bytesOf(getStatus(rows: false));
 
-      final handler = GetStatus(
-        config: FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: true)),
-        buildStatusService: BuildStatusService(
-          firestore: firestore,
-          config: FakeConfig(),
-        ),
-        firestore: firestore,
-        now: () => now,
-      );
+      // The job has not run yet. The response is built from Firestore
+      // and nothing is stored.
+      expect(await bytesOf(getStatus(rows: true)), without);
+      expect(cache.writes, 0);
 
-      expect(await bytesOf(handler), without);
-      expect(cache.calls, 0);
+      // The first run of the job stores its checkpoint. The next request
+      // builds the rows from Firestore and stores one per commit.
+      await runJob();
+      final afterJob = cache.writes;
+      expect(afterJob, greaterThan(0));
+      expect(await bytesOf(getStatus(rows: true)), without);
+      expect(cache.writes, afterJob + 3);
+
+      // From then on the rows come from the cache: a change that bypasses
+      // the server does not show, and nothing more is stored.
+      firestore.putDocument(changed(TaskStatus.failed));
+      expect(await bytesOf(getStatus(rows: true)), without);
+      expect(cache.writes, afterJob + 3);
     });
   });
 }
 
-/// A cache that counts how many times it is asked anything.
+/// A cache that counts how many times it is asked anything, and how many
+/// of those calls store a value.
 final class _CountingCache extends InMemoryCacheService {
   int calls = 0;
+  int writes = 0;
 
   @override
   Future<Uint8List?> get(String subcacheName, String key) {
@@ -672,6 +676,7 @@ final class _CountingCache extends InMemoryCacheService {
     Duration ttl = const Duration(minutes: 1),
   }) {
     calls++;
+    writes++;
     return super.set(subcacheName, key, value, ttl: ttl);
   }
 
@@ -683,6 +688,7 @@ final class _CountingCache extends InMemoryCacheService {
     Duration ttl = const Duration(minutes: 1),
   }) {
     calls++;
+    writes++;
     return super.setIfNotExists(subcacheName, key, value, ttl: ttl);
   }
 }
