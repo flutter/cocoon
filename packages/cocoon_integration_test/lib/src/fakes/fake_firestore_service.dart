@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:cocoon_service/src/model/firestore/base.dart';
 import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
+import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:googleapis/firestore/v1.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -22,6 +23,13 @@ final queryKeyValidator = RegExp(r'(^[a-zA-Z_][a-zA-Z_0-9]*)$');
 abstract base class _FakeInMemoryFirestoreService
     with FirestoreQueries
     implements FirestoreService {
+  /// As that of [FirestoreService]: it is told of every write to tasks that
+  /// is made through this service, before it is made. It is not told of
+  /// documents that are put here directly, as with [putDocument]: tests do
+  /// that for what happens behind the server's back.
+  @override
+  StatusRowCache? statusRows;
+
   /// Every document currently stored in the fake.
   Iterable<Document> get documents => _documents.values;
   final _documents = <String, Document>{};
@@ -314,6 +322,9 @@ abstract base class _FakeInMemoryFirestoreService
     if (p.split(database).length != 4) {
       throw StateError('Unexpected database: $database');
     }
+    await statusRows?.beforeWrite(
+      StatusRowCache.documentNamesOf(request.writes),
+    );
     return BatchWriteResponse(
       status: _batchWriteSync(request.writes ?? const []),
     );
@@ -421,6 +432,9 @@ abstract base class _FakeInMemoryFirestoreService
     required String collectionId,
     String? documentId,
   }) async {
+    await statusRows?.beforeWrite([
+      documentId == null ? document.name : '$collectionId/$documentId',
+    ]);
     final Document? exists;
     if (documentId != null) {
       exists = tryPeekDocumentByPath(collectionId, documentId);
@@ -447,6 +461,7 @@ abstract base class _FakeInMemoryFirestoreService
 
   @override
   Future<CommitResponse> writeViaTransaction(List<Write> writes) async {
+    await statusRows?.beforeWrite(StatusRowCache.documentNamesOf(writes));
     // Poor man's write-only transaction:
     //
     // 1. Store a copy of the existing documents.

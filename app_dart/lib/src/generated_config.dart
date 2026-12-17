@@ -44,6 +44,15 @@ enableGeminiLogAnalysis: true
 # Whether to allow the tree status to be suppressed for specific failed tests.
 dynamicTestSuppression: true
 
+# Whether /api/public/get-status takes the tasks of a commit from the cache of
+# status rows when they are there, instead of always reading them from
+# Firestore.
+#
+# The servers keep that cache current by telling it of their writes. Turn this
+# on only once every instance runs a version that does, and turn it off before
+# rolling back to one that does not. Turning it off is always safe.
+statusRowCache: false
+
 # The Gemini model to use for log analysis.
 geminiModel: gemini-3-flash-preview
 

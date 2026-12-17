@@ -21,6 +21,7 @@ import 'package:cocoon_service/src/service/flags/dynamic_config_updater.dart';
 import 'package:cocoon_service/src/service/get_files_changed.dart';
 import 'package:cocoon_service/src/service/log_analyzer.dart';
 import 'package:cocoon_service/src/service/scheduler/ci_yaml_fetcher.dart';
+import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_google_genai/genkit_google_genai.dart';
 import 'package:http/http.dart' as http;
@@ -43,7 +44,15 @@ Future<void> main() async {
     }
 
     final cache = CacheService.redis();
-    final firestore = await FirestoreService.from(const GoogleAuthProvider());
+    final firestore = await FirestoreService.from(
+      const GoogleAuthProvider(),
+      // Told of every write to tasks, and read by /api/public/get-status when
+      // the statusRowCache flag is on.
+      statusRows: StatusRowCache(
+        cache,
+        version: io.Platform.environment['GAE_VERSION'] ?? '',
+      ),
+    );
     final bigQuery = await BigQueryService.from(const GoogleAuthProvider());
     final cloudKms = await CloudKmsService.from(const GoogleAuthProvider());
 

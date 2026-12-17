@@ -82,6 +82,11 @@
       "type": "boolean",
       "description": "Whether to allow tree status suppression for specific failed tests."
     },
+    "statusRowCache": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether /api/public/get-status takes the tasks of a commit from the cache of status rows. Enable only once every instance of the server runs a version that tells that cache of its writes."
+    },
     "geminiModel": {
       "type": "string",
       "default": "gemini-3-flash-preview",

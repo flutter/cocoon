@@ -29,6 +29,15 @@ abstract class CacheService {
   /// Get value of [key] from the subcache [subcacheName].
   Future<Uint8List?> get(String subcacheName, String key);
 
+  /// Gets the values of [keys] from the subcache [subcacheName], in the order
+  /// of [keys]. A key that has no value gets `null`.
+  ///
+  /// This is for a caller that needs many values at once: a cache can answer
+  /// it in one round trip.
+  Future<List<Uint8List?>> getAll(String subcacheName, List<String> keys) {
+    return [for (final key in keys) get(subcacheName, key)].wait;
+  }
+
   /// Set [value] for [key] in the subcache [subcacheName] with [ttl].
   Future<Uint8List?> set(
     String subcacheName,
@@ -296,6 +305,31 @@ class RedisCacheService extends CacheService {
     } catch (e) {
       log.warn('Unable to retrieve value for $key from cache.', e);
       return null;
+    }
+  }
+
+  @override
+  Future<List<Uint8List?>> getAll(
+    String subcacheName,
+    List<String> keys,
+  ) async {
+    if (keys.isEmpty) {
+      return const [];
+    }
+    try {
+      final values = await _runCommand(
+        (client) => client.send_object([
+          'MGET',
+          for (final key in keys) '$subcacheName/$key',
+        ]),
+      );
+      return [
+        for (final value in values as List<Object?>)
+          value == null ? null : base64.decode(value as String),
+      ];
+    } catch (e) {
+      log.warn('Unable to retrieve ${keys.length} values from cache.', e);
+      return List.filled(keys.length, null);
     }
   }
 

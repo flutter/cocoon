@@ -39,6 +39,7 @@ DynamicConfig _$DynamicConfigFromJson(Map<String, dynamic> json) =>
               json['orderedPresubmit'] as Map<String, dynamic>?,
             ),
       dynamicTestSuppression: json['dynamicTestSuppression'] as bool?,
+      statusRowCache: json['statusRowCache'] as bool?,
       geminiModel: json['geminiModel'] as String?,
       wantLgtm: json['wantLgtm'] == null
           ? null
@@ -58,6 +59,7 @@ Map<String, dynamic> _$DynamicConfigToJson(DynamicConfig instance) =>
       'omitDashboardChecks': instance.omitDashboardChecks.toJson(),
       'orderedPresubmit': instance.orderedPresubmit.toJson(),
       'dynamicTestSuppression': instance.dynamicTestSuppression,
+      'statusRowCache': instance.statusRowCache,
       'geminiModel': instance.geminiModel,
       'wantLgtm': instance.wantLgtm.toJson(),
       'jwksKmsKeyName': instance.jwksKmsKeyName,

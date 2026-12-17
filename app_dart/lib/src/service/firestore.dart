@@ -16,6 +16,7 @@ import '../../cocoon_service.dart';
 import '../model/firestore/github_gold_status.dart';
 
 import 'firestore/commit_and_tasks.dart';
+import 'status_row_cache.dart';
 
 export '../model/common/firestore_extensions.dart';
 
@@ -294,7 +295,12 @@ mixin FirestoreQueries {
 
 class FirestoreService with FirestoreQueries {
   /// Creates a [FirestoreService] using Google API authentication.
-  static Future<FirestoreService> from(GoogleAuthProvider authProvider) async {
+  ///
+  /// See [statusRows] for what that is given for.
+  static Future<FirestoreService> from(
+    GoogleAuthProvider authProvider, {
+    StatusRowCache? statusRows,
+  }) async {
     final client = await authProvider.createClient(
       scopes: const [FirestoreApi.datastoreScope],
       baseClient: FirestoreBaseClient(
@@ -302,15 +308,23 @@ class FirestoreService with FirestoreQueries {
         databaseId: Config.flutterGcpFirestoreDatabase,
       ),
     );
-    return FirestoreService._(FirestoreApi(client));
+    return FirestoreService._(FirestoreApi(client), statusRows);
   }
 
-  const FirestoreService._(this._api);
+  const FirestoreService._(this._api, this.statusRows);
 
   @visibleForTesting
-  const FirestoreService.forTesting(this._api);
+  const FirestoreService.forTesting(this._api, {this.statusRows});
 
   final FirestoreApi _api;
+
+  /// The cache of status rows that is told of every write to tasks that this
+  /// service makes, before it makes it. There need not be one.
+  ///
+  /// Rows are right only as long as the writes are recorded. Whoever uses
+  /// rows takes the cache from here, from the service that it reads tasks
+  /// with, so that the two cannot be set up apart.
+  final StatusRowCache? statusRows;
 
   /// Gets a document based on name.
   Future<Document> getDocument(String name, {Transaction? transaction}) async {
@@ -356,6 +370,9 @@ class FirestoreService with FirestoreQueries {
     required String collectionId,
     String? documentId,
   }) async {
+    await statusRows?.beforeWrite([
+      documentId == null ? document.name : '$collectionId/$documentId',
+    ]);
     return _api.projects.databases.documents.createDocument(
       document,
       '$kDatabase/documents',
@@ -374,6 +391,9 @@ class FirestoreService with FirestoreQueries {
     BatchWriteRequest request,
     String database,
   ) async {
+    await statusRows?.beforeWrite(
+      StatusRowCache.documentNamesOf(request.writes),
+    );
     return _api.projects.databases.documents.batchWrite(request, database);
   }
 
@@ -398,6 +418,7 @@ class FirestoreService with FirestoreQueries {
       transaction: transaction.identifier,
       writes: writes,
     );
+    await statusRows?.beforeWrite(StatusRowCache.documentNamesOf(writes));
     return await _api.projects.databases.documents.commit(request, kDatabase);
   }
 
@@ -420,6 +441,7 @@ class FirestoreService with FirestoreQueries {
       transaction: beginTransactionResponse.transaction,
       writes: writes,
     );
+    await statusRows?.beforeWrite(StatusRowCache.documentNamesOf(writes));
     return _api.projects.databases.documents.commit(commitRequest, kDatabase);
   }
 
