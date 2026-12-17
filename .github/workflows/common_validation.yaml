@@ -40,3 +40,6 @@ jobs:
         run: |
           flutter pub get
           dart run check_licenses.dart
+
+      - name: Test verify_provenance.sh
+        run: test_utilities/bin/verify_provenance_test.sh
