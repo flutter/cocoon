@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cocoon_service/src/model/firestore/base.dart';
+import 'package:cocoon_service/src/model/firestore/task.dart'
+    show kTaskCollectionId;
 import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:googleapis/firestore/v1.dart';
@@ -82,7 +84,14 @@ abstract base class _FakeInMemoryFirestoreService
     return result;
   }
 
-  DateTime _now() => DateTime.now();
+  /// What time it is for this fake.
+  ///
+  /// It is the time of every write: of the create and update times of the
+  /// documents written, and of a field that a write asks Firestore to set to
+  /// the time of the request.
+  DateTime Function() now = DateTime.now;
+
+  DateTime _now() => now();
 
   Document _clone(Document other) {
     return Document(
@@ -196,6 +205,12 @@ abstract base class _FakeInMemoryFirestoreService
     }
 
     for (final transform in updateTransforms ?? const <FieldTransform>[]) {
+      if (transform.setToServerValue == 'REQUEST_TIME') {
+        fields[transform.fieldPath!] = Value(
+          timestampValue: _now().toUtc().toIso8601String(),
+        );
+        continue;
+      }
       final field = fields[transform.fieldPath];
       if (field == null) {
         if (transform.appendMissingElements != null) {
@@ -322,7 +337,8 @@ abstract base class _FakeInMemoryFirestoreService
   /// Same as [batchWriteDocuments], but does not yield the microtask loop.
   List<Status> _batchWriteSync(List<Write> writes) {
     final response = <Status>[];
-    for (final write in writes) {
+    // As the real service does before it sends them.
+    for (final write in FirestoreService.withTaskWriteTimes(writes)) {
       final document = write.update;
       if (document == null) {
         response.add(Status(code: 3, message: 'Missing "update" field'));
@@ -343,7 +359,11 @@ abstract base class _FakeInMemoryFirestoreService
             response.add(Status(code: 9, message: '"$name" does not exist'));
             continue;
           }
-          putDocument(document, fieldMask: write.updateMask?.fieldPaths);
+          putDocument(
+            document,
+            fieldMask: write.updateMask?.fieldPaths,
+            updateTransforms: write.updateTransforms,
+          );
 
         // Must not find an existing document and insert.
         case final p? when p.exists == false:
@@ -352,7 +372,11 @@ abstract base class _FakeInMemoryFirestoreService
             response.add(Status(code: 9, message: '"$name" already exists'));
             continue;
           }
-          putDocument(document, fieldMask: write.updateMask?.fieldPaths);
+          putDocument(
+            document,
+            fieldMask: write.updateMask?.fieldPaths,
+            updateTransforms: write.updateTransforms,
+          );
 
         // Upsert: update if existing and insert if missing.
         default:
@@ -421,6 +445,15 @@ abstract base class _FakeInMemoryFirestoreService
     required String collectionId,
     String? documentId,
   }) async {
+    if (collectionId == kTaskCollectionId) {
+      // As the real service.
+      throw ArgumentError.value(
+        collectionId,
+        'collectionId',
+        'Tasks are not created with createDocument, which cannot record '
+            'when they were written',
+      );
+    }
     final Document? exists;
     if (documentId != null) {
       exists = tryPeekDocumentByPath(collectionId, documentId);

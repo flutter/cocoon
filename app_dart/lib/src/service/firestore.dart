@@ -351,17 +351,84 @@ class FirestoreService with FirestoreQueries {
   /// A document name is automatically generated if [documentId] is omitted.
   ///
   /// If the document already exists, a 409 [DetailedApiRequestError] is thrown.
+  ///
+  /// Not for tasks: this request cannot have Firestore record when a task was
+  /// written (see [withTaskWriteTimes]). Tasks are created with
+  /// [batchWriteDocuments], [commit] or [writeViaTransaction].
   Future<Document> createDocument(
     Document document, {
     required String collectionId,
     String? documentId,
   }) async {
+    if (collectionId == kTaskCollectionId) {
+      throw ArgumentError.value(
+        collectionId,
+        'collectionId',
+        'Tasks are not created with createDocument, which cannot record '
+            'when they were written',
+      );
+    }
     return _api.projects.databases.documents.createDocument(
       document,
       '$kDatabase/documents',
       collectionId,
       documentId: documentId,
     );
+  }
+
+  /// Returns [writes] with every update of a task made to record when it was
+  /// written: Firestore sets [Task.fieldUpdateTimestamp] to the time of the
+  /// write, as part of the write.
+  ///
+  /// Every method of this class that writes sends its writes through this, so
+  /// that "which tasks were written since" can be asked of Firestore. The
+  /// writes that are passed in are left as they are.
+  static List<Write> withTaskWriteTimes(List<Write>? writes) {
+    return [
+      for (final write in writes ?? const <Write>[])
+        if (write.update case final task? when _isTask(task.name))
+          Write(
+            currentDocument: write.currentDocument,
+            // The time is Firestore's to set: whatever value of it the
+            // document was read with is not written back.
+            update: Document(
+              name: task.name,
+              fields: {
+                for (final MapEntry(:key, :value)
+                    in (task.fields ?? {}).entries)
+                  if (key != Task.fieldUpdateTimestamp) key: value,
+              },
+            ),
+            updateMask: switch (write.updateMask) {
+              null => null,
+              final mask => DocumentMask(
+                fieldPaths: [
+                  for (final path in mask.fieldPaths ?? const <String>[])
+                    if (path != Task.fieldUpdateTimestamp) path,
+                ],
+              ),
+            },
+            updateTransforms: [
+              for (final transform
+                  in write.updateTransforms ?? const <FieldTransform>[])
+                if (transform.fieldPath != Task.fieldUpdateTimestamp) transform,
+              FieldTransform(
+                fieldPath: Task.fieldUpdateTimestamp,
+                setToServerValue: 'REQUEST_TIME',
+              ),
+            ],
+          )
+        else
+          write,
+    ];
+  }
+
+  /// Whether a document called [name] is a task.
+  static bool _isTask(String? name) {
+    return switch (name?.split('/')) {
+      [..., 'documents', kTaskCollectionId, _] => true,
+      _ => false,
+    };
   }
 
   /// Batch writes documents to Firestore.
@@ -374,7 +441,13 @@ class FirestoreService with FirestoreQueries {
     BatchWriteRequest request,
     String database,
   ) async {
-    return _api.projects.databases.documents.batchWrite(request, database);
+    return _api.projects.databases.documents.batchWrite(
+      BatchWriteRequest(
+        labels: request.labels,
+        writes: withTaskWriteTimes(request.writes),
+      ),
+      database,
+    );
   }
 
   /// Begins a read-write transaction.
@@ -396,7 +469,7 @@ class FirestoreService with FirestoreQueries {
   ) async {
     final request = CommitRequest(
       transaction: transaction.identifier,
-      writes: writes,
+      writes: withTaskWriteTimes(writes),
     );
     return await _api.projects.databases.documents.commit(request, kDatabase);
   }
@@ -418,7 +491,7 @@ class FirestoreService with FirestoreQueries {
         .beginTransaction(beginTransactionRequest, kDatabase);
     final commitRequest = CommitRequest(
       transaction: beginTransactionResponse.transaction,
-      writes: writes,
+      writes: withTaskWriteTimes(writes),
     );
     return _api.projects.databases.documents.commit(commitRequest, kDatabase);
   }

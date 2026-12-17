@@ -115,6 +115,18 @@ final class Task extends AppDocument<Task> {
   static const fieldTestFlaky = 'testFlaky';
   static const fieldAttempt = 'attempt';
 
+  /// When the task was last written: a Firestore timestamp, set by Firestore
+  /// itself to the time of each write that [FirestoreService] makes.
+  ///
+  /// It is there to be queried: Firestore keeps an update time for every
+  /// document, but a query cannot filter on that, and none of a task's other
+  /// fields changes on every write. A task that has not been written since
+  /// this field was introduced does not have it.
+  ///
+  /// Unlike the fields above that end in `Timestamp`, this is not a number of
+  /// milliseconds.
+  static const fieldUpdateTimestamp = 'updateTimestamp';
+
   /// Returns a document ID for a task from the given parameters.
   static AppDocumentId<Task> documentIdFor({
     required String commitSha,
