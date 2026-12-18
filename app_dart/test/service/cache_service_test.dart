@@ -351,6 +351,251 @@ void main() {
     });
 
     group('getOrCreateLocked', () {
+      // For the tests in which a lock stays taken: how long it lasts, and so
+      // how long a caller that finds it taken waits for its holder.
+      const shortLock = Duration(milliseconds: 300);
+
+      test(
+        'waits for a value that takes long to make, and makes it once',
+        () async {
+          final enteredCreate = Completer<void>();
+          final releaseCreate = Completer<void>();
+          var createCalls = 0;
+          final expected = Uint8List.fromList('value'.codeUnits);
+
+          Future<Uint8List?> createFn() async {
+            createCalls++;
+            if (!enteredCreate.isCompleted) {
+              enteredCreate.complete();
+            }
+            await releaseCreate.future;
+            return expected;
+          }
+
+          final first = cache.getOrCreateLocked(
+            testSubcacheName,
+            'slow',
+            createFn: createFn,
+          );
+          await enteredCreate.future;
+
+          // These give up on the lock at once, long before the value is there.
+          final others = [
+            for (var i = 0; i < 3; i++)
+              cache.getOrCreateLocked(
+                testSubcacheName,
+                'slow',
+                retries: 0,
+                createFn: createFn,
+              ),
+          ];
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          expect(createCalls, 1);
+          releaseCreate.complete();
+
+          expect(await [first, ...others].wait, [
+            expected,
+            expected,
+            expected,
+            expected,
+          ]);
+          expect(createCalls, 1);
+        },
+      );
+
+      test('makes the value when the one making it gives up', () async {
+        final enteredCreate = Completer<void>();
+        final releaseCreate = Completer<void>();
+        final expected = Uint8List.fromList('second'.codeUnits);
+
+        final first = cache.getOrCreateLocked(
+          testSubcacheName,
+          'abandoned',
+          createFn: () async {
+            enteredCreate.complete();
+            await releaseCreate.future;
+            return null;
+          },
+        );
+        await enteredCreate.future;
+
+        // Of those that wait, one makes it and the others wait for that one.
+        var createCalls = 0;
+        final others = [
+          for (var i = 0; i < 3; i++)
+            cache.getOrCreateLocked(
+              testSubcacheName,
+              'abandoned',
+              retries: 0,
+              createFn: () async {
+                createCalls++;
+                await Future<void>.delayed(const Duration(milliseconds: 20));
+                return expected;
+              },
+            ),
+        ];
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(createCalls, 0);
+        releaseCreate.complete();
+
+        expect(await first, isNull);
+        expect(await others.wait, [expected, expected, expected]);
+        expect(createCalls, 1);
+        expect(await cache.get(testSubcacheName, 'abandoned'), expected);
+      });
+
+      test('makes the value when the one making it never finishes', () async {
+        final never = Completer<void>();
+        final expected = Uint8List.fromList('second'.codeUnits);
+
+        // As the lock that getOrCreateLocked takes for this key, left behind
+        // by a server that was stopped while it made the value.
+        final taken = Completer<void>();
+        unawaited(
+          cache.tryLock('$testSubcacheName:stuck', () {
+            taken.complete();
+            return never.future;
+          }, shortLock),
+        );
+        await taken.future;
+
+        var createCalls = 0;
+        final second = cache.getOrCreateLocked(
+          testSubcacheName,
+          'stuck',
+          lockTtl: shortLock,
+          retries: 0,
+          createFn: () async {
+            createCalls++;
+            return expected;
+          },
+        );
+        await Future<void>.delayed(shortLock ~/ 2);
+        expect(createCalls, 0);
+
+        expect(await second, expected);
+        expect(createCalls, 1);
+        expect(await cache.get(testSubcacheName, 'stuck'), expected);
+        never.complete();
+      });
+
+      test('makes the value when the lock outlasts the wait for it', () async {
+        final never = Completer<void>();
+        final expected = Uint8List.fromList('second'.codeUnits);
+
+        final taken = Completer<void>();
+        unawaited(
+          cache.tryLock('$testSubcacheName:held', () {
+            taken.complete();
+            return never.future;
+          }, const Duration(minutes: 1)),
+        );
+        await taken.future;
+
+        var createCalls = 0;
+        final second = cache.getOrCreateLocked(
+          testSubcacheName,
+          'held',
+          lockTtl: shortLock,
+          retries: 0,
+          createFn: () async {
+            createCalls++;
+            return expected;
+          },
+        );
+        await Future<void>.delayed(shortLock ~/ 2);
+        expect(createCalls, 0);
+
+        expect(await second, expected);
+        expect(createCalls, 1);
+        never.complete();
+      }, timeout: const Timeout(Duration(seconds: 10)));
+
+      test('waits for whoever got the lock first when the one making the '
+          'value gave up', () async {
+        final raced = _RacedCacheService();
+        final enteredCreate = Completer<void>();
+        final releaseCreate = Completer<void>();
+        final theirs = Uint8List.fromList('theirs'.codeUnits);
+
+        final first = raced.getOrCreateLocked(
+          testSubcacheName,
+          'raced',
+          createFn: () async {
+            enteredCreate.complete();
+            await releaseCreate.future;
+            return null;
+          },
+        );
+        await enteredCreate.future;
+
+        var createCalls = 0;
+        final second = raced.getOrCreateLocked(
+          testSubcacheName,
+          'raced',
+          retries: 0,
+          createFn: () async {
+            createCalls++;
+            return Uint8List.fromList('mine'.codeUnits);
+          },
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+
+        // The first gives up. When the second then tries for the lock,
+        // somebody else who was waiting has just got it, and takes a while
+        // to make the value.
+        raced.beforeNextLock = () async {
+          final taken = Completer<void>();
+          unawaited(
+            raced.tryLock(
+              '$testSubcacheName:raced',
+              () async {
+                taken.complete();
+                await Future<void>.delayed(const Duration(milliseconds: 50));
+                await raced.set(testSubcacheName, 'raced', theirs);
+              },
+              const Duration(seconds: 15),
+              0,
+            ),
+          );
+          await taken.future;
+        };
+        releaseCreate.complete();
+
+        expect(await first, isNull);
+        expect(await second, theirs);
+        expect(createCalls, 0);
+      });
+
+      test('makes the value when the one making it fails', () async {
+        final enteredCreate = Completer<void>();
+        final releaseCreate = Completer<void>();
+        final expected = Uint8List.fromList('second'.codeUnits);
+
+        final first = cache.getOrCreateLocked(
+          testSubcacheName,
+          'failed',
+          createFn: () async {
+            enteredCreate.complete();
+            await releaseCreate.future;
+            throw StateError('Firestore is down');
+          },
+        );
+        final failure = expectLater(first, throwsStateError);
+        await enteredCreate.future;
+
+        final second = cache.getOrCreateLocked(
+          testSubcacheName,
+          'failed',
+          retries: 0,
+          createFn: () async => expected,
+        );
+        releaseCreate.complete();
+
+        await failure;
+        expect(await second, expected);
+      });
+
       test(
         'returns cached value without locking or invoking createFn',
         () async {
@@ -507,5 +752,24 @@ final class _ContendedCacheService extends InMemoryCacheService {
   ]) async {
     await onTryLockContended?.call(this);
     return false;
+  }
+}
+
+/// A cache in which a test can have something happen just before the next
+/// attempt at a lock, once.
+final class _RacedCacheService extends InMemoryCacheService {
+  Future<void> Function()? beforeNextLock;
+
+  @override
+  Future<bool> tryLock(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl, [
+    int retries = 5,
+  ]) async {
+    final before = beforeNextLock;
+    beforeNextLock = null;
+    await before?.call();
+    return super.tryLock(key, block, ttl, retries);
   }
 }
