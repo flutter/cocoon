@@ -47,7 +47,6 @@ dependencies:
   mutex: 3.1.0
   native_assets_cli: ^0.18.0
   path: ^1.9.1
-  pem: ^2.0.6
   process: ^5.0.3
   process_runner: 4.2.4
   protobuf: 3.1.0
