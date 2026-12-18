@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../logic/qualified_task.dart';
 import '../state/build.dart';
+import 'led_export_button.dart';
 
 /// Shows details about a test/task and allows modifying its suppression status.
 class TestDetailsPopover extends StatefulWidget {
@@ -150,6 +151,12 @@ class _TestDetailsPopoverState extends State<TestDetailsPopover> {
                     icon: const Icon(Icons.open_in_new),
                     label: const Text('Source Config'),
                   ),
+                  if (widget.qualifiedTask.isLuci)
+                    LedExportButton(
+                      builderName: widget.qualifiedTask.task,
+                      buildState: widget.buildState,
+                      showSnackBarCallback: widget.showSnackBarCallback,
+                    ),
                 ],
               ),
             ],
