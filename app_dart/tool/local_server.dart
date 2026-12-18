@@ -27,11 +27,8 @@ Future<void> main() async {
   final cloudKms = FakeCloudKmsService()
     ..putKeyVersion(
       '$localKmsKeyName/cryptoKeyVersions/1',
-      // RFC 8037 Appendix A.1 Ed25519 test public key for local development.
-      pem:
-          '-----BEGIN PUBLIC KEY-----\n'
-          'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n'
-          '-----END PUBLIC KEY-----',
+      // Deterministic NIST P-384 test public key for local development.
+      pem: kTestEcP384PublicKeyPem,
     );
   final config = Config(
     cache,

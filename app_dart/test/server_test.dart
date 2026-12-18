@@ -77,13 +77,12 @@ void main() {
   test('routes GET /api/v1/jwks to GetJwks', () async {
     const cryptoKeyName =
         'projects/flutter-dashboard/locations/global/keyRings/cocoon-jwks/cryptoKeys/pluggable-ci';
-    const pem =
-        '-----BEGIN PUBLIC KEY-----\n'
-        'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n'
-        '-----END PUBLIC KEY-----';
-    final jwk = Ed25519PublicJwk.fromPublicKeyPem(pem);
+    final jwk = EcP384PublicJwk.fromPublicKeyPem(kTestEcP384PublicKeyPem);
     final cloudKms = FakeCloudKmsService()
-      ..putKeyVersion('$cryptoKeyName/cryptoKeyVersions/1', pem: pem);
+      ..putKeyVersion(
+        '$cryptoKeyName/cryptoKeyVersions/1',
+        pem: kTestEcP384PublicKeyPem,
+      );
 
     final server = buildServer(
       config: FakeConfig(

@@ -86,8 +86,8 @@ wantLgtm:
     - flutter/packages
     - flutter/rfc
 
-# Cloud KMS CryptoKey resource storing Ed25519 signing keys exposed by GET /api/v1/jwks.
-# All ENABLED EC_SIGN_ED25519 versions of this key are published in the JWKS response.
+# Cloud KMS CryptoKey resource storing ECDSA P-384 (ES384) signing keys exposed by GET /api/v1/jwks.
+# All ENABLED EC_SIGN_P384_SHA384 versions of this key are published in the JWKS response.
 # Uncomment once the endpoint and App Engine Cloud KMS IAM permissions are rolled out:
 # jwksKmsKeyName: projects/flutter-dashboard/locations/global/keyRings/cocoon-jwks/cryptoKeys/pluggable-ci
 ''';
