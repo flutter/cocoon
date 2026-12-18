@@ -33,18 +33,13 @@ final class GetStatus extends PublicApiRequestHandler {
   final BuildStatusService _buildStatusService;
   final DateTime Function() _now;
 
-  /// If set, the tasks of each commit are read from this cache instead of
-  /// from Firestore.
+  /// If set, and unless the `statusRowCache` flag is turned off, the tasks
+  /// of each commit are read from this cache instead of from Firestore.
   final StatusRowCache? _statusRows;
 
   static const String kLastCommitShaParam = 'lastCommitSha';
   static const String kBranchParam = 'branch';
   static const String kRepoParam = 'repo';
-
-  /// When `true`, every row of the page is rebuilt from Firestore. The
-  /// [CacheRequestHandler] that wraps this handler uses the same parameter
-  /// to purge its cached response.
-  static const String kFlushCacheParam = 'flushCache';
 
   static final RegExp _shaPattern = RegExp(r'^[0-9a-f]{1,64}$');
 
@@ -81,7 +76,7 @@ final class GetStatus extends PublicApiRequestHandler {
     }
     final created = TimeRange.before(lastCommitCreated, exclusive: true);
 
-    if (_statusRows case final rows?) {
+    if (_statusRows case final rows? when config.flags.statusRowCache) {
       return _getFromRows(
         rows,
         limit: commitNumber,
@@ -91,7 +86,6 @@ final class GetStatus extends PublicApiRequestHandler {
         // The first page has the commits whose tasks are still running, so
         // its rows are re-checked against Firestore periodically.
         maxAge: lastCommitSha == null ? StatusRowCache.recheckAfter : null,
-        rebuild: request.uri.queryParameters[kFlushCacheParam] == 'true',
       );
     }
 
@@ -128,7 +122,6 @@ final class GetStatus extends PublicApiRequestHandler {
     required String branch,
     required RepositorySlug slug,
     required Duration? maxAge,
-    required bool rebuild,
   }) async {
     final commits = await _firestore.queryRecentCommits(
       limit: limit,
@@ -136,11 +129,9 @@ final class GetStatus extends PublicApiRequestHandler {
       branch: branch,
       slug: slug,
     );
-    final tasks = await rows.tasksJsonOf(
-      [for (final commit in commits) commit.sha],
-      maxAge: maxAge,
-      rebuild: rebuild,
-    );
+    final tasks = await rows.tasksJsonOf([
+      for (final commit in commits) commit.sha,
+    ], maxAge: maxAge);
 
     // {"Commits":[{"Commit":{...},"Tasks":[...]},...]}
     final body = BytesBuilder(copy: false)..add(utf8.encode('{"Commits":['));

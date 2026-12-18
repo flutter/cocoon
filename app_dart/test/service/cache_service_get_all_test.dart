@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cocoon_common_test/cocoon_common_test.dart';
@@ -12,6 +13,22 @@ import 'package:cocoon_service/src/service/cache_service.dart';
 import 'package:test/test.dart';
 
 import '../src/service/fake_redis.dart';
+
+/// Stores [value] in [redis] under [key] as it is, and not encoded the way
+/// [CacheService] encodes the values that it stores.
+Future<void> _setAsIs(FakeRedis redis, String key, String value) async {
+  final socket = await Socket.connect(redis.host, redis.port);
+  socket.add(
+    latin1.encode(
+      '*3\r\n\$3\r\nSET\r\n'
+      '\$${key.length}\r\n$key\r\n'
+      '\$${value.length}\r\n$value\r\n',
+    ),
+  );
+  await socket.flush();
+  await socket.first;
+  await socket.close();
+}
 
 void main() {
   useTestLoggerPerTest();
@@ -85,6 +102,39 @@ void main() {
         await cache.set('test', 'a', bytes('value of a'));
         expect(await cache.getAll('test', ['a']), [bytes('value of a')]);
         expect(await cache.getAll('test', ['b']), [null]);
+      });
+
+      test('gets the other values when one value cannot be decoded, and '
+          'removes that one', () async {
+        await cache.set('test', 'a', bytes('value of a'));
+        await _setAsIs(redis, 'test/b', 'not base64!');
+        await cache.set('test', 'c', bytes('value of c'));
+        redis.commands.clear();
+
+        expect(await cache.getAll('test', ['a', 'b', 'c']), [
+          bytes('value of a'),
+          null,
+          bytes('value of c'),
+        ]);
+        expect(redis.commands, ['MGET test/a test/b test/c', 'DEL test/b']);
+        expect(
+          log,
+          bufferedLoggerOf(
+            contains(
+              logThat(
+                message: contains('Unable to decode the value for b'),
+                severity: atLeastWarning,
+              ),
+            ),
+          ),
+        );
+
+        // Now that it is removed, the value can be stored again.
+        expect(
+          await cache.setIfNotExists('test', 'b', bytes('value of b')),
+          isTrue,
+        );
+        expect(await cache.getAll('test', ['b']), [bytes('value of b')]);
       });
 
       test('asks Redis nothing when there are no keys', () async {

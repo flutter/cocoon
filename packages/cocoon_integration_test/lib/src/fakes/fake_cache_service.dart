@@ -60,4 +60,14 @@ class FakeCacheService extends CacheService {
     await block();
     return true;
   }
+
+  @override
+  Future<bool> tryLockOrThrow(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl,
+  ) async {
+    await block();
+    return true;
+  }
 }

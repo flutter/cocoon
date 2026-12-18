@@ -22,6 +22,7 @@ import 'package:cocoon_service/src/service/build_status_provider/commit_tasks_st
 import 'package:cocoon_service/src/service/build_status_service.dart';
 import 'package:cocoon_service/src/service/cache_service.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
+import 'package:cocoon_service/src/service/flags/dynamic_config.dart';
 import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:googleapis/firestore/v1.dart' show BatchWriteRequest;
 import 'package:test/test.dart';
@@ -374,10 +375,11 @@ void main() {
 
     /// As the server is set up: with the real service that reads statuses,
     /// and with the row cache. With [rows] false it is given no row cache,
-    /// and reads every task from Firestore.
-    GetStatus getStatus({required bool rows}) {
+    /// and reads every task from Firestore. [flag] is the `statusRowCache`
+    /// flag.
+    GetStatus getStatus({required bool rows, bool flag = true}) {
       return GetStatus(
-        config: FakeConfig(),
+        config: FakeConfig(dynamicConfig: DynamicConfig(statusRowCache: flag)),
         buildStatusService: BuildStatusService(
           firestore: firestore,
           config: FakeConfig(),
@@ -589,28 +591,20 @@ void main() {
       expect(checked, await answerOf(getStatus(rows: false)));
     });
 
-    test('makes every row again when asked what Firestore has now', () async {
+    test('does not build the rows again for flushCache=true', () async {
       await runJob();
       final before = await answerOf(getStatus(rows: true));
+      // A change that the job cannot see: the row does not have it.
       firestore.putDocument(changed(TaskStatus.failed));
-      expect(await answerOf(getStatus(rows: true)), before);
 
-      // The parameter that has the response forgotten, by the handler that
-      // this one is served through.
-      expect(
-        GetStatus.kFlushCacheParam,
-        CacheRequestHandler.flushCacheQueryParam,
-      );
+      // The parameter that has the cached response dropped, by the handler
+      // that this one is served through. Anyone can send it.
       tester.request = FakeHttpRequest(
-        queryParametersValue: {GetStatus.kFlushCacheParam: 'true'},
+        queryParametersValue: {
+          CacheRequestHandler.flushCacheQueryParam: 'true',
+        },
       );
-      final flushed = await answerOf(getStatus(rows: true));
-      expect(flushed, isNot(before));
-      expect(flushed, await answerOf(getStatus(rows: false)));
-
-      // And the rows are those from then on.
-      tester.request = FakeHttpRequest();
-      expect(await answerOf(getStatus(rows: true)), flushed);
+      expect(await answerOf(getStatus(rows: true)), before);
     });
 
     test('reads Firestore and does not use the cache when it is given no '
@@ -622,6 +616,53 @@ void main() {
 
       expect(await answerOf(getStatus(rows: false)), contains('"Failed"'));
       expect(cache.calls, 0);
+    });
+
+    test('reads Firestore while the statusRowCache flag is off, and uses '
+        'the rows again when it is back on', () async {
+      await runJob();
+      await answerOf(getStatus(rows: true));
+      // A change that the job cannot see: the row does not have it.
+      firestore.putDocument(changed(TaskStatus.failed));
+      expect(
+        await answerOf(getStatus(rows: true)),
+        isNot(contains('"Failed"')),
+      );
+
+      // Off: the response is built from Firestore, and the cache is not
+      // used at all.
+      cache.calls = 0;
+      expect(
+        await answerOf(getStatus(rows: true, flag: false)),
+        contains('"Failed"'),
+      );
+      expect(cache.calls, 0);
+
+      // The job keeps running while the flag is off, so a write that it
+      // can see is in the row when the flag is turned on again.
+      now = now.add(const Duration(seconds: 1));
+      await write(changed(TaskStatus.infraFailure));
+      await minutes(1);
+      expect(
+        await answerOf(getStatus(rows: true)),
+        await answerOf(getStatus(rows: false)),
+      );
+      expect(
+        await answerOf(getStatus(rows: true)),
+        contains('"Infra Failure"'),
+      );
+    });
+
+    test('the statusRowCache flag is on unless the configuration turns it '
+        'off', () {
+      expect(DynamicConfig.defaultInstance.statusRowCache, isTrue);
+      expect(DynamicConfig.fromJson(const {}).statusRowCache, isTrue);
+      expect(
+        DynamicConfig.fromJson(const {'statusRowCache': false}).statusRowCache,
+        isFalse,
+      );
+      // config.yaml, as it is checked in.
+      expect(DynamicConfig.fromLocalFileSystem().statusRowCache, isTrue);
     });
 
     test('after a deployment, reads Firestore until the refresh job has '

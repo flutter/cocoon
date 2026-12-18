@@ -16,6 +16,7 @@ import 'package:googleapis/firestore/v1.dart' show BatchWriteRequest;
 import 'package:test/test.dart';
 
 import '../../src/request_handling/api_request_handler_tester.dart';
+import '../../src/service/fake_redis.dart';
 
 void main() {
   useTestLoggerPerTest();
@@ -117,6 +118,32 @@ void main() {
         '${StatusRowCache.format}/checkpoint',
       ),
       isNull,
+    );
+  });
+
+  test('fails when Redis cannot be reached, so that an outage shows', () async {
+    final redis = await FakeRedis.start();
+    final memorystoreUri = CacheService.memorystoreUri;
+    CacheService.memorystoreUri = Uri.parse(
+      'redis://${redis.host}:${redis.port}',
+    );
+    final unreachable = CacheService.redis();
+    addTearDown(() async {
+      CacheService.memorystoreUri = memorystoreUri;
+      await unreachable.dispose();
+    });
+
+    // While Redis is there, the job runs.
+    expect(json.decode(await answerOf(handler(cache_: unreachable))), {
+      'NewGeneration': true,
+      'TasksChanged': 0,
+      'RowsRebuilt': 0,
+    });
+
+    await redis.stop();
+    await expectLater(
+      tester.get(handler(cache_: unreachable)),
+      throwsA(isNot(isA<TestFailure>())),
     );
   });
 

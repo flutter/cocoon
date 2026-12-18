@@ -19,120 +19,119 @@ import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:googleapis/firestore/v1.dart';
 import 'package:test/test.dart';
 
+// The state and the helpers that the tests share. `setUp` in `main` sets
+// them up before each test.
+
+const overlap = StatusRowCache.overlap;
+const storeDeadline = StatusRowCache.storeDeadline;
+const jobTimeout = StatusRowCache.jobTimeout;
+const recheckAfter = StatusRowCache.recheckAfter;
+const oneMs = Duration(milliseconds: 1);
+const oneSecond = Duration(seconds: 1);
+const oneMinute = Duration(minutes: 1);
+
+late DateTime now;
+
+/// What Firestore has.
+late FakeFirestoreService stored;
+
+/// Firestore as the rows read it.
+late WatchedFirestore firestore;
+late RecordingCache cache;
+late StatusRowCache rows;
+
+void tick(Duration time) => now = now.add(time);
+
+Task task(
+  String commit,
+  int i,
+  TaskStatus status, {
+  int attempts = 1,
+  bool bringup = false,
+}) {
+  return generateFirestoreTask(
+    i,
+    commitSha: commit,
+    status: status,
+    attempts: attempts,
+    bringup: bringup,
+  );
+}
+
+/// A write that the server makes: Firestore records its time.
+Future<void> write(Task task) async {
+  await stored.batchWriteDocuments(
+    BatchWriteRequest(writes: documentsToWrites([task])),
+    kDatabase,
+  );
+}
+
+/// A write behind the back of the server: no time is recorded, so nothing
+/// but the tasks themselves tells that they have changed.
+void writeUnseen(Task task) => stored.putDocument(task);
+
+/// What a row says of each task: its name and its status.
+List<String> shown(Uint8List tasksJson) {
+  return [
+    for (final task in json.decode(utf8.decode(tasksJson)) as List<Object?>)
+      if (task case {
+        'BuilderName': final String name,
+        'Status': final String status,
+      })
+        '$name $status',
+  ];
+}
+
+Future<List<List<String>>> tasksOf(
+  List<String> commits, {
+  Duration? maxAge,
+}) async {
+  final found = await rows.tasksJsonOf(commits, maxAge: maxAge);
+  return [...found.map(shown)];
+}
+
+/// The first run of the job, which finds nothing to do. From here on rows
+/// are used.
+Future<void> begin() async {
+  expect(await rows.refresh(), (
+    newGeneration: true,
+    tasksChanged: 0,
+    rowsRebuilt: 0,
+  ));
+  cache.log.clear();
+}
+
+/// Lets [count] minutes pass, with the job running once in each.
+Future<void> minutes(int count) async {
+  for (var i = 0; i < count; i++) {
+    tick(oneMinute);
+    await rows.refresh();
+  }
+}
+
+/// Where the job has got to, as it is in the cache.
+Future<({String generation, DateTime since})?> position() async {
+  return _positionIn(cache);
+}
+
+/// The key of the row of [commit].
+Future<String> keyOf(String commit) async {
+  return '${StatusRowCache.format}/row/${(await position())!.generation}/$commit';
+}
+
+const tasksOfA = ['task1 Succeeded', 'task2 Succeeded'];
+const tasksOfB = ['task1 In Progress'];
+const noTasks = <String>[];
+const changedA = ['task1 Failed', 'task2 Succeeded'];
+
 void main() {
   useTestLoggerPerTest();
-
-  const overlap = StatusRowCache.overlap;
-  const storeDeadline = StatusRowCache.storeDeadline;
-  const jobTimeout = StatusRowCache.jobTimeout;
-  const recheckAfter = StatusRowCache.recheckAfter;
-  const oneMs = Duration(milliseconds: 1);
-  const oneSecond = Duration(seconds: 1);
-  const oneMinute = Duration(minutes: 1);
-
-  late DateTime now;
-
-  /// What Firestore has.
-  late FakeFirestoreService stored;
-
-  /// Firestore as the rows read it.
-  late _WatchedFirestore firestore;
-  late _RecordingCache cache;
-  late StatusRowCache rows;
-
-  void tick(Duration time) => now = now.add(time);
-
-  Task task(
-    String commit,
-    int i,
-    TaskStatus status, {
-    int attempts = 1,
-    bool bringup = false,
-  }) {
-    return generateFirestoreTask(
-      i,
-      commitSha: commit,
-      status: status,
-      attempts: attempts,
-      bringup: bringup,
-    );
-  }
-
-  /// A write that the server makes: Firestore records its time.
-  Future<void> write(Task task) async {
-    await stored.batchWriteDocuments(
-      BatchWriteRequest(writes: documentsToWrites([task])),
-      kDatabase,
-    );
-  }
-
-  /// A write behind the back of the server: no time is recorded, so nothing
-  /// but the tasks themselves tells that they have changed.
-  void writeUnseen(Task task) => stored.putDocument(task);
-
-  /// What a row says of each task: its name and its status.
-  List<String> shown(Uint8List tasksJson) {
-    return [
-      for (final task in json.decode(utf8.decode(tasksJson)) as List<Object?>)
-        if (task case {
-          'BuilderName': final String name,
-          'Status': final String status,
-        })
-          '$name $status',
-    ];
-  }
-
-  Future<List<List<String>>> tasksOf(
-    List<String> commits, {
-    Duration? maxAge,
-    bool rebuild = false,
-  }) async {
-    final found = await rows.tasksJsonOf(
-      commits,
-      maxAge: maxAge,
-      rebuild: rebuild,
-    );
-    return [...found.map(shown)];
-  }
-
-  /// The first run of the job, which finds nothing to do. From here on rows
-  /// are used.
-  Future<void> begin() async {
-    expect(await rows.refresh(), (
-      newGeneration: true,
-      tasksChanged: 0,
-      rowsRebuilt: 0,
-    ));
-    cache.log.clear();
-  }
-
-  /// Lets [count] minutes pass, with the job running once in each.
-  Future<void> minutes(int count) async {
-    for (var i = 0; i < count; i++) {
-      tick(oneMinute);
-      await rows.refresh();
-    }
-  }
-
-  /// Where the job has got to, as it is in the cache.
-  Future<({String generation, DateTime since})?> position() async {
-    return _positionIn(cache);
-  }
-
-  /// The key of the row of [commit].
-  Future<String> keyOf(String commit) async {
-    return '${StatusRowCache.format}/row/${(await position())!.generation}/$commit';
-  }
-
-  const tasksOfA = ['task1 Succeeded', 'task2 Succeeded'];
-  const tasksOfB = ['task1 In Progress'];
-  const noTasks = <String>[];
 
   setUp(() async {
     now = DateTime.utc(2026, 12, 17, 12);
     stored = FakeFirestoreService()..now = () => now;
-    firestore = _WatchedFirestore(stored);
-    cache = _RecordingCache();
+    firestore = WatchedFirestore(stored);
+    cache = RecordingCache();
     rows = StatusRowCache(cache: cache, firestore: firestore, now: () => now);
 
     await write(task('a', 1, TaskStatus.succeeded));
@@ -146,6 +145,22 @@ void main() {
     tick(oneMinute);
   });
 
+  _readingRowsTests();
+
+  _sharedBuildTests();
+
+  _lateWriteTests();
+
+  _refreshJobTests();
+
+  _serverVersionTests();
+
+  _randomizedTests();
+
+  _statusRowTests();
+}
+
+void _readingRowsTests() {
   group('reading rows', () {
     test(
       'reads Firestore and stores nothing while the job has never run',
@@ -312,25 +327,6 @@ void main() {
       expect(madeAgain, everyElement(lessThanOrEqualTo(commits.length ~/ 3)));
     });
 
-    test('rebuilds every row when rebuild is set', () async {
-      await begin();
-      await tasksOf(['a', 'b']);
-      writeUnseen(task('a', 1, TaskStatus.failed));
-      cache.log.clear();
-
-      expect(await tasksOf(['a', 'b'], rebuild: true), [
-        ['task1 Failed', 'task2 Succeeded'],
-        tasksOfB,
-      ]);
-      expect(
-        cache.written,
-        unorderedEquals(['set ${await keyOf('a')}', 'set ${await keyOf('b')}']),
-      );
-      expect(await tasksOf(['a']), [
-        ['task1 Failed', 'task2 Succeeded'],
-      ]);
-    });
-
     test(
       'does not store a row that was built after the store deadline',
       () async {
@@ -485,147 +481,208 @@ void main() {
       },
     );
 
-    group('an unreadable row', () {
-      final good = StatusRow.of([
-        task('a', 1, TaskStatus.succeeded),
-      ], builtAt: DateTime.utc(2026, 12, 17, 12));
+    _unreadableRowTests();
 
-      Uint8List entryWith({String? time, String? length, List<int>? parts}) {
-        final entry = good.toEntry(CacheService.inMemory());
-        final timeEnd = entry.indexOf(0x0A);
-        final lengthEnd = entry.indexOf(0x0A, timeEnd + 1);
-        return Uint8List.fromList([
-          ...utf8.encode(time ?? utf8.decode(entry.sublist(0, timeEnd))),
-          0x0A,
-          ...utf8.encode(
-            length ?? utf8.decode(entry.sublist(timeEnd + 1, lengthEnd)),
-          ),
-          0x0A,
-          ...parts ?? entry.sublist(lengthEnd + 1),
-        ]);
-      }
+    _cacheFailureTests();
+  });
+}
 
-      final unreadable = <String, Uint8List>{
-        'nothing': Uint8List(0),
-        'not a row': utf8.encode('tasks of a'),
-        'no length': utf8.encode('1797508800000\n'),
-        'a time that is no number': entryWith(time: 'noon'),
-        'a length that is no number': entryWith(length: 'long'),
-        'a length below zero': entryWith(length: '-1'),
-        'cut short': entryWith(length: '100000'),
-        'compressed in an unknown way': entryWith(
-          length: '3',
-          parts: [9, 0x5B, 0x5D, 0, 0x5B, 0x5D],
-        ),
-        'outcomes that are not JSON': entryWith(
-          length: '3',
-          parts: [0, 0x5B, 0x5B, 0, 0x5B, 0x5D],
-        ),
-        'outcomes that are no list': entryWith(
-          length: '3',
-          parts: [0, 0x7B, 0x7D, 0, 0x5B, 0x5D],
-        ),
-        'an outcome that is no pair': entryWith(
-          length: '4',
-          parts: [0, 0x5B, 0x31, 0x5D, 0, 0x5B, 0x5D],
-        ),
-      };
+/// Has every write of a row to the cache return just after the store
+/// deadline of the row, and fail if [failing].
+void writeRowsLate({bool failing = false}) {
+  cache.failure = (operation, key) {
+    if (operation.startsWith('set') && key.contains('/row/')) {
+      tick(storeDeadline + oneMs);
+      return failing;
+    }
+    return false;
+  };
+}
 
-      for (final MapEntry(key: what, value: entry) in unreadable.entries) {
-        test('is rebuilt: $what', () async {
-          await begin();
-          await cache.set(
-            StatusRowCache.subcacheName,
-            await keyOf('a'),
-            entry,
-            ttl: StatusRowCache.rowTtl,
-          );
-          cache.log.clear();
+void _sharedBuildTests() {
+  group('requests of one instance that need the same row at the same '
+      'time', () {
+    setUp(begin);
 
-          final [a] = await rows.outcomesOf(['a']);
-          expect(a.map(_describe), [
-            'task1 counts succeeded',
-            'task2 counts succeeded',
-          ]);
-          expect(await tasksOf(['a']), [tasksOfA]);
+    test('read the tasks from Firestore once, and store the row '
+        'once', () async {
+      final answer = firestore.hold('a');
+      final tasks = tasksOf(['a', 'a']);
+      final outcomes = rows.outcomesOf(['a']);
+      await pumpEventQueue();
+      // A request that comes as late as the store deadline allows.
+      tick(storeDeadline);
+      final later = tasksOf(['a']);
+      await pumpEventQueue();
+      answer.complete();
 
-          expect(firestore.read, ['a']);
-          expect(cache.written, ['set ${await keyOf('a')}']);
-        });
-      }
-
-      test('throws a FormatException, and a valid row does not', () {
-        expect(
-          () => StatusRow.fromEntry(unreadable['not a row']!),
-          throwsFormatException,
-        );
-        final readable = StatusRow.fromEntry(entryWith());
-        expect(shown(readable.tasksJson), ['task1 Succeeded']);
-        expect(readable.outcomes.map(_describe), ['task1 counts succeeded']);
-      });
+      expect(await tasks, [tasksOfA, tasksOfA]);
+      expect(await outcomes, [hasLength(2)]);
+      expect(await later, [tasksOfA]);
+      expect(firestore.read, ['a']);
+      expect(cache.written, ['setIfNotExists ${await keyOf('a')}']);
     });
 
-    group('when the cache fails', () {
-      setUp(begin);
+    test('do not share a read that started longer ago than the store '
+        'deadline', () async {
+      final answer = firestore.hold('a');
+      final first = tasksOf(['a']);
+      await pumpEventQueue();
+      tick(storeDeadline + oneMs);
+      writeUnseen(task('a', 1, TaskStatus.failed));
+      final second = tasksOf(['a']);
+      await pumpEventQueue();
+      answer.complete();
 
-      test('to return rows, builds them from Firestore', () async {
-        await tasksOf(['a']);
-        cache.failure = (operation, _) => operation == 'getAll';
+      expect(await first, [tasksOfA]);
+      expect(await second, [changedA]);
+      expect(firestore.read, ['a', 'a']);
+      // The row that is stored is the one that was built last.
+      expect(await tasksOf(['a']), [changedA]);
+      expect(firestore.read, hasLength(2));
+    });
 
-        expect(await tasksOf(['a', 'b']), [tasksOfA, tasksOfB]);
-        expect(firestore.read, ['a', 'a', 'b']);
-      });
+    test('share a later read after an earlier one has finished', () async {
+      final firstAnswer = firestore.hold('a');
+      final first = tasksOf(['a']);
+      await pumpEventQueue();
+      tick(storeDeadline + oneMs);
+      final secondAnswer = firestore.hold('a');
+      final second = tasksOf(['a']);
+      await pumpEventQueue();
 
-      test('to store a row, still returns the row', () async {
-        cache.failure = (operation, _) => operation.startsWith('set');
+      // The first read finishes, too late for its row to be stored.
+      firstAnswer.complete();
+      await first;
+      final third = tasksOf(['a']);
+      await pumpEventQueue();
+      secondAnswer.complete();
 
-        expect(await tasksOf(['a', 'b']), [tasksOfA, tasksOfB]);
-        expect(await tasksOf(['a', 'b']), [tasksOfA, tasksOfB]);
-        expect(firestore.read, hasLength(4));
-      });
+      expect(await second, [tasksOfA]);
+      expect(await third, [tasksOfA]);
+      expect(firestore.read, ['a', 'a']);
+    });
 
-      test('to return the checkpoint, reads Firestore', () async {
-        await tasksOf(['a']);
-        cache.failure = (operation, _) => operation == 'get';
+    test('do not share a read that has finished', () async {
+      await tasksOf(['a']);
+      await cache.purge(StatusRowCache.subcacheName, await keyOf('a'));
+      writeUnseen(task('a', 1, TaskStatus.failed));
 
-        expect(await tasksOf(['a']), [tasksOfA]);
-        expect(firestore.read, ['a', 'a']);
-      });
+      expect(await tasksOf(['a']), [changedA]);
+      expect(firestore.read, ['a', 'a']);
+    });
 
-      test('by throwing, still answers from Firestore', () async {
-        await tasksOf(['a']);
-        cache.throws = true;
+    test('do not share a read that has failed', () async {
+      firestore.failure = StateError('Firestore is down');
+      await expectLater(tasksOf(['a']), throwsA(anything));
+      firestore.failure = null;
 
-        cache.failure = (operation, _) => operation == 'getAll';
-        expect(await tasksOf(['a', 'b']), [tasksOfA, tasksOfB]);
-        expect(firestore.read, ['a', 'a', 'b']);
+      expect(await tasksOf(['a']), [tasksOfA]);
+      expect(firestore.read, ['a', 'a']);
+    });
 
-        cache.failure = (operation, _) => operation.startsWith('set');
-        expect(await tasksOf(['c'], rebuild: true), [noTasks]);
-        expect(await tasksOf(['a'], rebuild: true), [tasksOfA]);
+    test('do not share a read with the refresh job', () async {
+      final answer = firestore.hold('a');
+      final request = tasksOf(['a']);
+      await pumpEventQueue();
+      await write(task('a', 1, TaskStatus.failed));
+      tick(oneSecond);
 
-        cache.failure = (operation, _) => operation == 'get';
-        expect(await tasksOf(['a']), [tasksOfA]);
-        expect(firestore.read, ['a', 'a', 'b', 'c', 'a', 'a']);
-      });
+      // The job reads the tasks itself: the request read them before the
+      // write.
+      await rows.refresh().timeout(const Duration(seconds: 5));
+      expect(firestore.read, ['a', 'a']);
 
-      test('and the checkpoint is malformed, reads Firestore', () async {
-        await tasksOf(['a']);
-        await cache.set(
-          StatusRowCache.subcacheName,
-          '${StatusRowCache.format}/checkpoint',
-          utf8.encode('{"generation": 1}'),
-        );
-
-        expect(await tasksOf(['a']), [tasksOfA]);
-        expect(firestore.read, ['a', 'a']);
-      });
+      answer.complete();
+      expect(await request, [tasksOfA]);
+      expect(await tasksOf(['a']), [changedA]);
     });
   });
+}
 
+void _lateWriteTests() {
+  group('a row whose write to the cache returns after the store '
+      'deadline', () {
+    setUp(begin);
+
+    test('is removed when a request stored it for a commit that had no '
+        'row', () async {
+      final key = await keyOf('a');
+      writeRowsLate();
+
+      expect(await tasksOf(['a']), [tasksOfA]);
+      expect(
+        cache.log,
+        containsAllInOrder(['setIfNotExists $key', 'purge $key']),
+      );
+      expect(await cache.peek(key), isNull);
+    });
+
+    test('is removed when a request stored it in place of an older row, '
+        'and the next request builds it again', () async {
+      final key = await keyOf('a');
+      await tasksOf(['a']);
+      await minutes(recheckAfter.inMinutes + 1);
+      cache.log.clear();
+      writeRowsLate();
+
+      expect(await tasksOf(['a'], maxAge: recheckAfter), [tasksOfA]);
+      expect(cache.log, containsAllInOrder(['set $key', 'purge $key']));
+      expect(await cache.peek(key), isNull);
+
+      cache.failure = null;
+      writeUnseen(task('a', 1, TaskStatus.failed));
+      expect(await tasksOf(['a']), [changedA]);
+    });
+
+    for (final throws in [false, true]) {
+      test('is removed even if the write failed'
+          '${throws ? ' by throwing' : ''}', () async {
+        final key = await keyOf('a');
+        await tasksOf(['a']);
+        await minutes(recheckAfter.inMinutes + 1);
+        cache.log.clear();
+        cache.throws = throws;
+        writeRowsLate(failing: true);
+
+        expect(await tasksOf(['a'], maxAge: recheckAfter), [tasksOfA]);
+        expect(cache.log, containsAllInOrder(['set $key', 'purge $key']));
+        expect(await cache.peek(key), isNull);
+      });
+    }
+
+    test('does not fail the request when it cannot be removed', () async {
+      final key = await keyOf('a');
+      cache.throws = true;
+      cache.failure = (operation, _) {
+        if (operation == 'setIfNotExists') {
+          tick(storeDeadline + oneMs);
+        }
+        return operation == 'purge';
+      };
+
+      expect(await tasksOf(['a']), [tasksOfA]);
+      expect(cache.log, contains('purge $key'));
+    });
+
+    test('is kept when the write returns at the deadline', () async {
+      final key = await keyOf('a');
+      cache.failure = (operation, _) {
+        if (operation == 'setIfNotExists') {
+          tick(storeDeadline);
+        }
+        return false;
+      };
+
+      expect(await tasksOf(['a']), [tasksOfA]);
+      expect(cache.log, isNot(contains('purge $key')));
+      expect(await cache.peek(key), isNotNull);
+    });
+  });
+}
+
+void _refreshJobTests() {
   group('the refresh job', () {
-    const changedA = ['task1 Failed', 'task2 Succeeded'];
-
     test('logs what each run did and how long it took', () async {
       await begin();
       tick(oneSecond);
@@ -865,83 +922,56 @@ void main() {
       expect(await rows.refresh(), isNotNull);
     });
 
-    group('a run that fails', () {
-      late ({String generation, DateTime since}) before;
-
-      setUp(() async {
-        await begin();
-        await tasksOf(['a']);
-        before = (await position())!;
-        tick(oneSecond);
-        await write(task('a', 1, TaskStatus.failed));
-        tick(oneMinute);
-      });
-
-      /// The next run looks at the same writes again, and the row is made.
-      Future<void> expectMadeByNextRun() async {
-        expect(await position(), before);
-        firestore.failure = null;
-        cache.failure = null;
-
-        tick(oneMinute);
-        expect(await rows.refresh(), (
-          newGeneration: false,
-          tasksChanged: 1,
-          rowsRebuilt: 1,
-        ));
-        expect(await tasksOf(['a']), [changedA]);
+    test('builds a limited number of rows at the same time', () async {
+      await begin();
+      tick(oneSecond);
+      const count = StatusRowCache.jobConcurrency * 2 + 3;
+      for (var i = 0; i < count; i++) {
+        await write(task('commit$i', 1, TaskStatus.succeeded));
       }
 
-      test('to query Firestore is retried by the next run', () async {
-        firestore.failure = StateError('Firestore is down');
+      tick(oneMinute);
+      expect(await rows.refresh(), (
+        newGeneration: false,
+        tasksChanged: count,
+        rowsRebuilt: count,
+      ));
+      expect(firestore.read, hasLength(count));
+      expect(firestore.maxConcurrentReads, StatusRowCache.jobConcurrency);
 
-        await expectLater(rows.refresh(), throwsStateError);
-        await expectMadeByNextRun();
-      });
-
-      test('to store a row is retried by the next run', () async {
-        cache.failure = (operation, key) =>
-            operation == 'set' && key.contains('/row/');
-
-        await expectLater(rows.refresh(), throwsStateError);
-        await expectMadeByNextRun();
-      });
-
-      test(
-        'to store a row before the deadline is retried by the next run',
-        () async {
-          final answer = firestore.hold('a');
-          final run = rows.refresh();
-          await pumpEventQueue();
-          tick(storeDeadline + oneMs);
-          answer.complete();
-
-          await expectLater(run, throwsStateError);
-          expect(await tasksOf(['a']), [tasksOfA]);
-          await expectMadeByNextRun();
-        },
-      );
-
-      test('to store the checkpoint is retried by the next run', () async {
-        cache.failure = (operation, key) =>
-            operation == 'set' && key.endsWith('/checkpoint');
-
-        await expectLater(rows.refresh(), throwsStateError);
-        // The row was made all the same.
-        expect(await tasksOf(['a']), [changedA]);
-        await expectMadeByNextRun();
-      });
-
-      test('releases the lock', () async {
-        firestore.failure = StateError('Firestore is down');
-        await expectLater(rows.refresh(), throwsStateError);
-        firestore.failure = null;
-
-        expect(await rows.refresh(), isNotNull);
-      });
+      // A request is not limited: it reads the rows of a page together.
+      firestore.maxConcurrentReads = 0;
+      await tasksOf([for (var i = 0; i < count; i++) 'other$i']);
+      expect(firestore.maxConcurrentReads, count);
     });
 
-    test('stores rows and the checkpoint with a 30-day TTL, under keys '
+    test('fails when a row of an earlier batch was not stored, although '
+        'the rows of a later batch were', () async {
+      await begin();
+      const count = StatusRowCache.jobConcurrency + 1;
+      for (var i = 0; i < count; i++) {
+        // One after the other, so that commit0 is in the first batch.
+        tick(oneMs);
+        await write(task('commit$i', 1, TaskStatus.succeeded));
+      }
+      final before = await position();
+      cache.failure = (operation, key) =>
+          operation == 'set' && key.endsWith('/commit0');
+
+      tick(oneMinute);
+      await expectLater(rows.refresh(), throwsStateError);
+
+      expect(await position(), before);
+      // The second batch was built and stored all the same.
+      expect(
+        cache.written.where((entry) => entry.endsWith('/commit${count - 1}')),
+        hasLength(1),
+      );
+    });
+
+    _failingRunTests();
+
+    test('stores rows and the checkpoint with a 2-day TTL, under keys '
         'that include the format', () async {
       tick(-oneMinute);
       await rows.refresh();
@@ -966,11 +996,83 @@ void main() {
       // Whoever wrote them, and whether or not there was one before.
       expect(
         {for (final (_, ttl) in cache.ttls) ttl},
-        {const Duration(days: 30)},
+        {const Duration(days: 2)},
       );
     });
   });
+}
 
+void _serverVersionTests() {
+  group('a version of the server', () {
+    StatusRowCache version(String serverVersion) {
+      return StatusRowCache(
+        cache: cache,
+        firestore: firestore,
+        serverVersion: serverVersion,
+        now: () => now,
+      );
+    }
+
+    Future<List<String>> shownTasksOfA(StatusRowCache rows) async {
+      final [a] = await rows.tasksJsonOf(['a']);
+      return shown(a);
+    }
+
+    test('uses no rows until its own job has run, and never the rows of '
+        'another version', () async {
+      final v1 = version('v1');
+      final v2 = version('v2');
+      await v1.refresh();
+      await shownTasksOfA(v1);
+      // A change that the job cannot see: v1 keeps using its row.
+      writeUnseen(task('a', 1, TaskStatus.failed));
+      expect(await shownTasksOfA(v1), ['task1 Succeeded', 'task2 Succeeded']);
+
+      // v2 has just been deployed and its job has not run. It reads
+      // Firestore and stores nothing, although the checkpoint of v1 is
+      // recent.
+      cache.log.clear();
+      expect(await shownTasksOfA(v2), ['task1 Failed', 'task2 Succeeded']);
+      expect(cache.written, isEmpty);
+
+      // The first run of its job starts a generation of its own.
+      tick(oneMinute);
+      expect((await v2.refresh())!.newGeneration, isTrue);
+      expect(await shownTasksOfA(v2), ['task1 Failed', 'task2 Succeeded']);
+      expect(
+        {
+          for (final (key, _) in cache.ttls)
+            if (key.contains('/checkpoint')) key,
+        },
+        {'1/checkpoint/v1', '1/checkpoint/v2'},
+      );
+      final rowsOfA = {
+        for (final (key, _) in cache.ttls)
+          if (key.endsWith('/a')) key,
+      };
+      expect(rowsOfA, hasLength(2));
+
+      // And v1 still has its own rows.
+      expect(await shownTasksOfA(v1), ['task1 Succeeded', 'task2 Succeeded']);
+    });
+
+    test('without a name uses the checkpoint without a version', () async {
+      for (final serverVersion in [null, '']) {
+        cache.ttls.clear();
+        final unnamed = StatusRowCache(
+          cache: cache,
+          firestore: firestore,
+          serverVersion: serverVersion,
+          now: () => now,
+        );
+        await unnamed.refresh();
+        expect([for (final (key, _) in cache.ttls) key], ['1/checkpoint']);
+      }
+    });
+  });
+}
+
+void _randomizedTests() {
   group('randomized sequences of events', () {
     test('every cached row contains every write older than the overlap '
         'before the last job run', () async {
@@ -979,7 +1081,9 @@ void main() {
       }
     });
   });
+}
 
+void _statusRowTests() {
   group('StatusRow', () {
     final builtAt = DateTime.utc(2026, 12, 17, 12, 0, 0, 123);
     final tasks = [
@@ -1022,7 +1126,7 @@ void main() {
 
     test('encodes tasks exactly as get-status returns them. If this '
         'changes, increment StatusRowCache.format: rows already in the '
-        'cache use the old encoding for up to 30 days', () {
+        'cache use the old encoding for up to 2 days', () {
       expect(StatusRowCache.format, 1);
       expect(
         utf8.decode(StatusRow.of(tasks, builtAt: builtAt).tasksJson),
@@ -1077,11 +1181,9 @@ void main() {
     }
 
     test('is encoded as the build time, the length of the outcomes, the '
-        'outcomes, then the tasks', () {
-      final entry = StatusRow.of(
-        tasks,
-        builtAt: builtAt,
-      ).toEntry(CacheService.inMemory());
+        'length of the tasks JSON, the outcomes, then the tasks', () {
+      final row = StatusRow.of(tasks, builtAt: builtAt);
+      final entry = row.toEntry(CacheService.inMemory());
       final outcomes = utf8.encode(
         '[["Windows build",1],'
         '["Mac \\"tool\\" tests \u00fc",3],'
@@ -1091,6 +1193,7 @@ void main() {
       final front = [
         ...utf8.encode('${builtAt.millisecondsSinceEpoch}\n'),
         ...utf8.encode('${outcomes.length + 1}\n'),
+        ...utf8.encode('${row.tasksJson.length}\n'),
         // A value that was not compressed starts with a zero.
         0,
         ...outcomes,
@@ -1111,10 +1214,235 @@ void main() {
   });
 }
 
+void _unreadableRowTests() {
+  group('an unreadable row', () {
+    final good = StatusRow.of([
+      task('a', 1, TaskStatus.succeeded),
+    ], builtAt: DateTime.utc(2026, 12, 17, 12));
+
+    for (final unreadable in _unreadableEntries(good)) {
+      for (final part in unreadable.parts) {
+        test('is rebuilt when its $part are read: '
+            '${unreadable.what}', () async {
+          await begin();
+          await cache.set(
+            StatusRowCache.subcacheName,
+            await keyOf('a'),
+            unreadable.entry,
+            ttl: StatusRowCache.rowTtl,
+          );
+          cache.log.clear();
+
+          if (part == 'tasks') {
+            expect(await tasksOf(['a']), [tasksOfA]);
+          } else {
+            final [a] = await rows.outcomesOf(['a']);
+            expect(a.map(_describe), [
+              'task1 counts succeeded',
+              'task2 counts succeeded',
+            ]);
+          }
+
+          expect(firestore.read, ['a']);
+          expect(cache.written, ['set ${await keyOf('a')}']);
+        });
+      }
+    }
+
+    test('throws a FormatException, and a valid row does not', () {
+      expect(
+        () => StatusRow.fromEntry(utf8.encode('tasks of a')),
+        throwsFormatException,
+      );
+      final readable = StatusRow.fromEntry(_entryWith(good));
+      expect(shown(readable.tasksJson), ['task1 Succeeded']);
+      expect(readable.outcomes.map(_describe), ['task1 counts succeeded']);
+    });
+  });
+}
+
+void _cacheFailureTests() {
+  group('when the cache fails', () {
+    setUp(begin);
+
+    test('to return rows, builds them from Firestore', () async {
+      await tasksOf(['a']);
+      cache.failure = (operation, _) => operation == 'getAll';
+
+      expect(await tasksOf(['a', 'b']), [tasksOfA, tasksOfB]);
+      expect(firestore.read, ['a', 'a', 'b']);
+    });
+
+    test('to store a row, still returns the row', () async {
+      cache.failure = (operation, _) => operation.startsWith('set');
+
+      expect(await tasksOf(['a', 'b']), [tasksOfA, tasksOfB]);
+      expect(await tasksOf(['a', 'b']), [tasksOfA, tasksOfB]);
+      expect(firestore.read, hasLength(4));
+    });
+
+    test('to return the checkpoint, reads Firestore', () async {
+      await tasksOf(['a']);
+      cache.failure = (operation, _) => operation == 'get';
+
+      expect(await tasksOf(['a']), [tasksOfA]);
+      expect(firestore.read, ['a', 'a']);
+    });
+
+    test('by throwing, still answers from Firestore', () async {
+      await tasksOf(['a']);
+      cache.throws = true;
+
+      cache.failure = (operation, _) => operation == 'getAll';
+      expect(await tasksOf(['a', 'b']), [tasksOfA, tasksOfB]);
+      expect(firestore.read, ['a', 'a', 'b']);
+
+      // A commit that has no row, and a row that is too old: the two ways
+      // in which a row is stored.
+      cache.failure = (operation, _) => operation.startsWith('set');
+      cache.log.clear();
+      expect(await tasksOf(['c']), [noTasks]);
+      tick(oneSecond);
+      expect(await tasksOf(['a'], maxAge: oneMs), [tasksOfA]);
+      expect(cache.written.map((entry) => entry.split(' ').first), [
+        'setIfNotExists',
+        'set',
+      ]);
+
+      cache.failure = (operation, _) => operation == 'get';
+      expect(await tasksOf(['a']), [tasksOfA]);
+      expect(firestore.read, ['a', 'a', 'b', 'c', 'a', 'a']);
+    });
+
+    test('and the checkpoint is malformed, reads Firestore', () async {
+      await tasksOf(['a']);
+      await cache.set(
+        StatusRowCache.subcacheName,
+        '${StatusRowCache.format}/checkpoint',
+        utf8.encode('{"generation": 1}'),
+      );
+
+      expect(await tasksOf(['a']), [tasksOfA]);
+      expect(firestore.read, ['a', 'a']);
+    });
+  });
+}
+
+void _failingRunTests() {
+  group('a run that fails', () {
+    late ({String generation, DateTime since}) before;
+
+    setUp(() async {
+      await begin();
+      await tasksOf(['a']);
+      before = (await position())!;
+      tick(oneSecond);
+      await write(task('a', 1, TaskStatus.failed));
+      tick(oneMinute);
+    });
+
+    /// The next run looks at the same writes again, and the row is made.
+    Future<void> expectMadeByNextRun() async {
+      expect(await position(), before);
+      firestore.failure = null;
+      cache.failure = null;
+
+      tick(oneMinute);
+      expect(await rows.refresh(), (
+        newGeneration: false,
+        tasksChanged: 1,
+        rowsRebuilt: 1,
+      ));
+      expect(await tasksOf(['a']), [changedA]);
+    }
+
+    test('to query Firestore is retried by the next run', () async {
+      firestore.failure = StateError('Firestore is down');
+
+      await expectLater(rows.refresh(), throwsStateError);
+      await expectMadeByNextRun();
+    });
+
+    test('to store a row is retried by the next run', () async {
+      cache.failure = (operation, key) =>
+          operation == 'set' && key.contains('/row/');
+
+      await expectLater(rows.refresh(), throwsStateError);
+      await expectMadeByNextRun();
+    });
+
+    test('because the write of a row returned after the deadline removes '
+        'the row, and is retried by the next run', () async {
+      writeRowsLate();
+
+      await expectLater(rows.refresh(), throwsStateError);
+      expect(await cache.peek(await keyOf('a')), isNull);
+      await expectMadeByNextRun();
+    });
+
+    test(
+      'to store a row before the deadline is retried by the next run',
+      () async {
+        final answer = firestore.hold('a');
+        final run = rows.refresh();
+        await pumpEventQueue();
+        tick(storeDeadline + oneMs);
+        answer.complete();
+
+        await expectLater(run, throwsStateError);
+        expect(await tasksOf(['a']), [tasksOfA]);
+        await expectMadeByNextRun();
+      },
+    );
+
+    test('because the cache cannot be reached is not reported as a run '
+        'that was skipped', () async {
+      cache.failure = (operation, _) => operation == 'lock';
+
+      await expectLater(rows.refresh(), throwsStateError);
+      expect(cache.locked.last, 'status_rows/1/refresh');
+      await expectMadeByNextRun();
+    });
+
+    test('because it took longer than its lock is held for does not '
+        'advance the checkpoint', () async {
+      // By the time Firestore answers, the lock has expired, and another
+      // run may have advanced the checkpoint or started a new
+      // generation.
+      final answer = firestore.holdAsked();
+      final run = rows.refresh();
+      await pumpEventQueue();
+      tick(StatusRowCache.jobLockTtl);
+      answer.complete();
+
+      await expectLater(run, throwsStateError);
+      await expectMadeByNextRun();
+    });
+
+    test('to store the checkpoint is retried by the next run', () async {
+      cache.failure = (operation, key) =>
+          operation == 'set' && key.endsWith('/checkpoint');
+
+      await expectLater(rows.refresh(), throwsStateError);
+      // The row was made all the same.
+      expect(await tasksOf(['a']), [changedA]);
+      await expectMadeByNextRun();
+    });
+
+    test('releases the lock', () async {
+      firestore.failure = StateError('Firestore is down');
+      await expectLater(rows.refresh(), throwsStateError);
+      firestore.failure = null;
+
+      expect(await rows.refresh(), isNotNull);
+    });
+  });
+}
+
 /// Where the job has got to, as it is in [cache]. The time is in UTC, as
 /// the times of the tests are.
 Future<({String generation, DateTime since})?> _positionIn(
-  _RecordingCache cache,
+  RecordingCache cache,
 ) async {
   final bytes = await cache.peek('${StatusRowCache.format}/checkpoint');
   if (bytes == null) {
@@ -1129,6 +1457,155 @@ Future<({String generation, DateTime since})?> _positionIn(
   };
 }
 
+/// A valid entry of [row] with parts of it replaced. The header has three
+/// lines: the build time, the length of the outcomes, and the length of
+/// the tasks JSON before it was compressed.
+Uint8List _entryWith(
+  StatusRow row, {
+  String? time,
+  String? length,
+  String? tasksLength,
+  List<int>? parts,
+}) {
+  final entry = row.toEntry(CacheService.inMemory());
+  final header = <String>[];
+  var offset = 0;
+  for (var line = 0; line < 3; line++) {
+    final end = entry.indexOf(0x0A, offset);
+    header.add(utf8.decode(entry.sublist(offset, end)));
+    offset = end + 1;
+  }
+  return Uint8List.fromList([
+    ...utf8.encode('${time ?? header[0]}\n'),
+    ...utf8.encode('${length ?? header[1]}\n'),
+    ...utf8.encode('${tasksLength ?? header[2]}\n'),
+    ...parts ?? entry.sublist(offset),
+  ]);
+}
+
+/// Entries for [row] that cannot be read, each with the parts of the row
+/// that cannot be read from it: its `tasks`, its `outcomes`, or both.
+List<({String what, Uint8List entry, List<String> parts})> _unreadableEntries(
+  StatusRow row,
+) {
+  const both = ['tasks', 'outcomes'];
+  // The outcomes `[]` and the tasks `[]`, neither compressed.
+  const empty = [0, 0x5B, 0x5D, 0, 0x5B, 0x5D];
+  final compressed = row.toEntry(RedisCacheService());
+  return [
+    (what: 'nothing', entry: Uint8List(0), parts: both),
+    (what: 'not a row', entry: utf8.encode('tasks of a'), parts: both),
+    (what: 'no length', entry: utf8.encode('1797508800000\n'), parts: both),
+    (
+      what: 'no length of the tasks',
+      entry: utf8.encode('1797508800000\n3\n'),
+      parts: both,
+    ),
+    (
+      what: 'a time that is no number',
+      entry: _entryWith(row, time: 'noon'),
+      parts: both,
+    ),
+    (
+      what: 'a time that is out of range',
+      entry: _entryWith(row, time: '99999999999999999'),
+      parts: both,
+    ),
+    (
+      what: 'a length that is no number',
+      entry: _entryWith(row, length: 'long'),
+      parts: both,
+    ),
+    (
+      what: 'a length below zero',
+      entry: _entryWith(row, length: '-1'),
+      parts: both,
+    ),
+    (
+      what: 'a length beyond the end',
+      entry: _entryWith(row, length: '100000'),
+      parts: both,
+    ),
+    (
+      what: 'a length that overflows',
+      entry: _entryWith(row, length: '9223372036854775807'),
+      parts: both,
+    ),
+    (
+      what: 'a length of the tasks below zero',
+      entry: _entryWith(row, tasksLength: '-1'),
+      parts: both,
+    ),
+    (
+      what: 'outcomes compressed in an unknown way',
+      entry: _entryWith(
+        row,
+        length: '3',
+        tasksLength: '2',
+        parts: [9, 0x5B, 0x5D, 0, 0x5B, 0x5D],
+      ),
+      parts: ['outcomes'],
+    ),
+    (
+      what: 'outcomes that are not JSON',
+      entry: _entryWith(
+        row,
+        length: '3',
+        tasksLength: '2',
+        parts: [0, 0x5B, 0x5B, 0, 0x5B, 0x5D],
+      ),
+      parts: ['outcomes'],
+    ),
+    (
+      what: 'outcomes that are no list',
+      entry: _entryWith(
+        row,
+        length: '3',
+        tasksLength: '2',
+        parts: [0, 0x7B, 0x7D, 0, 0x5B, 0x5D],
+      ),
+      parts: ['outcomes'],
+    ),
+    (
+      what: 'an outcome that is no pair',
+      entry: _entryWith(
+        row,
+        length: '4',
+        tasksLength: '2',
+        parts: [0, 0x5B, 0x31, 0x5D, 0, 0x5B, 0x5D],
+      ),
+      parts: ['outcomes'],
+    ),
+    (
+      what: 'tasks compressed in an unknown way',
+      entry: _entryWith(
+        row,
+        length: '3',
+        tasksLength: '2',
+        parts: [0, 0x5B, 0x5D, 9, 0x5B, 0x5D],
+      ),
+      parts: ['tasks'],
+    ),
+    (
+      what: 'tasks that are shorter than the header says',
+      entry: _entryWith(row, length: '3', tasksLength: '3', parts: empty),
+      parts: ['tasks'],
+    ),
+    (
+      what: 'tasks that are longer than the header says',
+      entry: _entryWith(row, length: '3', tasksLength: '1', parts: empty),
+      parts: ['tasks'],
+    ),
+    (
+      // Decompressing a gzip stream that is cut short does not fail: it
+      // returns the part that is there.
+      what: 'compressed tasks that are cut short',
+      entry: Uint8List.sublistView(compressed, 0, compressed.length - 30),
+      parts: ['tasks'],
+    ),
+  ];
+}
+
 String _describe(TaskOutcome outcome) {
   return [
     outcome.name,
@@ -1140,10 +1617,8 @@ String _describe(TaskOutcome outcome) {
 
 /// Firestore as the rows read it: what a [FakeFirestoreService] has, with
 /// the queries for tasks recorded, and held up or failed when a test says so.
-final class _WatchedFirestore
-    with FirestoreQueries
-    implements FirestoreService {
-  _WatchedFirestore(this._stored);
+final class WatchedFirestore with FirestoreQueries implements FirestoreService {
+  WatchedFirestore(this._stored);
 
   final FakeFirestoreService _stored;
 
@@ -1152,6 +1627,11 @@ final class _WatchedFirestore
 
   /// How many times was asked which tasks were written.
   int asked = 0;
+
+  /// The largest number of queries for the tasks of a commit that were in
+  /// progress at the same time.
+  int maxConcurrentReads = 0;
+  int _reading = 0;
 
   /// What every query for tasks fails with, if anything.
   Object? failure;
@@ -1174,6 +1654,36 @@ final class _WatchedFirestore
 
   @override
   Future<List<Document>> query(
+    String collectionId,
+    Map<String, Object> filterMap, {
+    int? limit,
+    Map<String, String>? orderMap,
+    String compositeFilterOp = kCompositeFilterOpAnd,
+    Transaction? transaction,
+  }) async {
+    final readsTasksOfCommit =
+        collectionId == kTaskCollectionId &&
+        filterMap.containsKey('${Task.fieldCommitSha} =');
+    if (readsTasksOfCommit) {
+      maxConcurrentReads = max(maxConcurrentReads, ++_reading);
+    }
+    try {
+      return await _query(
+        collectionId,
+        filterMap,
+        limit: limit,
+        orderMap: orderMap,
+        compositeFilterOp: compositeFilterOp,
+        transaction: transaction,
+      );
+    } finally {
+      if (readsTasksOfCommit) {
+        _reading--;
+      }
+    }
+  }
+
+  Future<List<Document>> _query(
     String collectionId,
     Map<String, Object> filterMap, {
     int? limit,
@@ -1212,8 +1722,8 @@ final class _WatchedFirestore
 
 /// A cache that records what it is asked, and fails when a test says so, in
 /// the way that the cache of the server does: without throwing.
-final class _RecordingCache extends InMemoryCacheService {
-  _RecordingCache() : super(maxEntries: 100000);
+final class RecordingCache extends InMemoryCacheService {
+  RecordingCache() : super(maxEntries: 100000);
 
   /// Every operation, with its key in the subcache of the rows.
   final List<String> log = [];
@@ -1297,21 +1807,26 @@ final class _RecordingCache extends InMemoryCacheService {
   }
 
   @override
-  Future<void> purge(String subcacheName, String key) {
+  Future<void> purge(String subcacheName, String key) async {
     log.add('purge $key');
-    return super.purge(subcacheName, key);
+    if (!_fails('purge', key)) {
+      await super.purge(subcacheName, key);
+    }
   }
 
   @override
-  Future<bool> tryLock(
+  Future<bool> tryLockOrThrow(
     String key,
     FutureOr<void> Function() block,
-    Duration ttl, [
-    int retries = 5,
-  ]) {
+    Duration ttl,
+  ) {
     locked.add(key);
-    expect(retries, 0, reason: 'a run does not wait for another');
-    return super.tryLock(key, block, ttl, retries);
+    expect(ttl, StatusRowCache.jobLockTtl);
+    if (failure?.call('lock', key) ?? false) {
+      // The cache of the server throws when it cannot be reached.
+      throw StateError('The cache is down');
+    }
+    return super.tryLockOrThrow(key, block, ttl);
   }
 }
 
@@ -1341,8 +1856,8 @@ final class _World {
   final Random random;
   DateTime now = DateTime.utc(2026, 12, 17, 12);
   final stored = FakeFirestoreService();
-  late final firestore = _WatchedFirestore(stored);
-  final cache = _RecordingCache();
+  late final firestore = WatchedFirestore(stored);
+  final cache = RecordingCache();
   late final List<StatusRowCache> instances;
 
   static const commits = ['a', 'b', 'c'];
@@ -1354,6 +1869,10 @@ final class _World {
 
   /// The requests that are waiting for Firestore.
   final waiting = <_Request>[];
+
+  /// The last answer of Firestore that was held back, for each instance
+  /// and commit.
+  final reading = <(int, String), Completer<void>>{};
 
   String get _where => 'seed $seed at $now';
 
@@ -1420,19 +1939,32 @@ final class _World {
         if (random.nextBool()) commit,
     ];
     final atLeast = await _atLeast();
-    final answers = {
-      for (final commit in asked) commit: firestore.hold(commit),
-    };
-    final how = random.nextInt(3);
-    final rows = instances[random.nextInt(instances.length)].tasksJsonOf(
-      asked,
-      maxAge: how == 1 ? StatusRowCache.recheckAfter : null,
-      rebuild: how == 2,
-    );
+    final held = {for (final commit in asked) commit: firestore.hold(commit)};
+    // A third of the requests take a row of any age, a third recheck the
+    // rows that are due, and a third build every row again, which replaces
+    // the rows that are there.
+    final maxAge = [
+      null,
+      StatusRowCache.recheckAfter,
+      Duration.zero,
+    ][random.nextInt(3)];
+    final instance = random.nextInt(instances.length);
+    final rows = instances[instance].tasksJsonOf(asked, maxAge: maxAge);
     await pumpEventQueue();
-    // Not every commit was read from Firestore.
-    answers.removeWhere((commit, _) => firestore.release(commit));
-    waiting.add(_Request(asked, rows, answers.values.toList(), atLeast));
+    final answers = <Completer<void>>[];
+    for (final MapEntry(key: commit, value: answer) in held.entries) {
+      if (!firestore.release(commit)) {
+        // The tasks of the commit were read from Firestore.
+        reading[(instance, commit)] = answer;
+      }
+      // A commit that was not read may wait for the answer to an earlier
+      // request of the instance.
+      if (reading[(instance, commit)] case final answer?
+          when !answer.isCompleted) {
+        answers.add(answer);
+      }
+    }
+    waiting.add(_Request(asked, rows, answers, atLeast));
     if (answers.isEmpty) {
       await _answer(waiting.last);
     }
@@ -1445,7 +1977,9 @@ final class _World {
     request ??= waiting[random.nextInt(waiting.length)];
     waiting.remove(request);
     for (final answer in request.answers) {
-      answer.complete();
+      if (!answer.isCompleted) {
+        answer.complete();
+      }
     }
     final rows = await request.rows;
     for (final (index, commit) in request.commits.indexed) {

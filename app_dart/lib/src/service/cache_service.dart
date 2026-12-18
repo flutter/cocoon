@@ -231,9 +231,44 @@ abstract class CacheService {
     }
   }
 
+  /// Runs [block] under a distributed lock on [key] with [ttl], like
+  /// [tryLock] without retries, but throws if the lock could not be
+  /// requested, for example because the cache cannot be reached.
+  ///
+  /// [tryLock] returns `false` in that case, the same as when the lock is
+  /// held. This is for a caller that has to tell the two apart.
+  ///
+  /// Returns `true` if the lock was acquired and [block] was executed, or
+  /// `false` if somebody else holds the lock.
+  Future<bool> tryLockOrThrow(
+    String key,
+    FutureOr<void> Function() block,
+    Duration ttl,
+  ) async {
+    final lockKey = 'lock:$key';
+    final token = _generateSecureToken();
+    if (!await _acquireLock(lockKey, token, ttl, throwOnError: true)) {
+      return false;
+    }
+    try {
+      await block();
+      return true;
+    } finally {
+      await _releaseLock(lockKey, token);
+    }
+  }
+
   /// Low-level atomic lock acquisition primitive implemented by subclasses.
+  ///
+  /// Returns whether the lock was acquired. If the lock could not be
+  /// requested at all, returns `false` too, or throws if [throwOnError].
   @protected
-  Future<bool> _acquireLock(String lockKey, String token, Duration ttl);
+  Future<bool> _acquireLock(
+    String lockKey,
+    String token,
+    Duration ttl, {
+    bool throwOnError = false,
+  });
 
   /// Low-level atomic lock release primitive implemented by subclasses.
   @protected
@@ -308,6 +343,28 @@ class RedisCacheService extends CacheService {
     }
   }
 
+  /// Decodes the [value] that `MGET` returned for [key].
+  ///
+  /// A value that cannot be decoded is purged and counts as missing. It
+  /// must not make the other values of the same `MGET` count as missing
+  /// too, and once it is purged it can be stored again.
+  Future<Uint8List?> _decodedOrPurged(
+    String subcacheName,
+    String key,
+    Object? value,
+  ) async {
+    if (value == null) {
+      return null;
+    }
+    try {
+      return base64.decode(value as String);
+    } catch (e) {
+      log.warn('Unable to decode the value for $key from cache.', e);
+      await purge(subcacheName, key);
+      return null;
+    }
+  }
+
   @override
   Future<List<Uint8List?>> getAll(
     String subcacheName,
@@ -324,8 +381,8 @@ class RedisCacheService extends CacheService {
         ]),
       );
       return [
-        for (final value in values as List<Object?>)
-          value == null ? null : base64.decode(value as String),
+        for (final (index, value) in (values as List<Object?>).indexed)
+          await _decodedOrPurged(subcacheName, keys[index], value),
       ];
     } catch (e) {
       log.warn('Unable to retrieve ${keys.length} values from cache.', e);
@@ -407,7 +464,12 @@ class RedisCacheService extends CacheService {
   }
 
   @override
-  Future<bool> _acquireLock(String lockKey, String token, Duration ttl) async {
+  Future<bool> _acquireLock(
+    String lockKey,
+    String token,
+    Duration ttl, {
+    bool throwOnError = false,
+  }) async {
     try {
       final response = await _runCommand(
         (client) => client.send_object([
@@ -421,6 +483,9 @@ class RedisCacheService extends CacheService {
       );
       return response == 'OK';
     } catch (e) {
+      if (throwOnError) {
+        rethrow;
+      }
       log.warn('Failed to acquire lock for $lockKey', e);
       return false;
     }
@@ -550,7 +615,12 @@ class InMemoryCacheService extends CacheService {
   Future<void> dispose() async {}
 
   @override
-  Future<bool> _acquireLock(String lockKey, String token, Duration ttl) async {
+  Future<bool> _acquireLock(
+    String lockKey,
+    String token,
+    Duration ttl, {
+    bool throwOnError = false,
+  }) async {
     await _mutex.acquire();
     try {
       final existing = _locks[lockKey];

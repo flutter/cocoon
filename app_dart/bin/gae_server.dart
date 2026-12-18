@@ -162,7 +162,12 @@ Future<void> main() async {
     );
 
     final commitService = CommitService(config: config, firestore: firestore);
-    final statusRows = StatusRowCache(cache: cache, firestore: firestore);
+    final statusRows = StatusRowCache(
+      cache: cache,
+      firestore: firestore,
+      // Set by App Engine. Each deployed version keeps rows of its own.
+      serverVersion: io.Platform.environment['GAE_VERSION'],
+    );
     final buildStatusService = BuildStatusService(
       firestore: firestore,
       config: config,

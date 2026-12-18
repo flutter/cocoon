@@ -27,8 +27,9 @@ interface class BuildStatusService {
   final FirestoreService _firestore;
   final Config _config;
 
-  /// If set, [calculateCumulativeStatus] reads the tasks of each commit from
-  /// this cache instead of from Firestore.
+  /// If set, and unless the `statusRowCache` flag is turned off,
+  /// [calculateCumulativeStatus] reads the tasks of each commit from this
+  /// cache instead of from Firestore.
   final StatusRowCache? _statusRows;
 
   @visibleForTesting
@@ -120,7 +121,7 @@ interface class BuildStatusService {
     RepositorySlug slug, {
     required String branch,
   }) async {
-    if (_statusRows case final rows?) {
+    if (_statusRows case final rows? when _config.flags.statusRowCache) {
       final commits = await _firestore.queryRecentCommits(
         limit: numberOfCommitsToReferenceForTreeStatus,
         slug: slug,

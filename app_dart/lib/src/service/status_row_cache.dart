@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:cocoon_common/rpc_model.dart' as rpc_model;
 import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_server/logging.dart';
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import '../model/firestore/task.dart';
@@ -48,7 +49,8 @@ import 'firestore.dart';
 /// Two time limits prevent such a row from staying in the cache:
 ///
 ///  * A row is stored only within [storeDeadline] of the time its tasks were
-///    read from Firestore.
+///    read from Firestore. If the write to the cache only returns after
+///    that, the row is removed again.
 ///  * The job reprocesses each write in every run that starts less than
 ///    [overlap] after the write.
 ///
@@ -65,11 +67,13 @@ import 'firestore.dart';
 /// runs again it starts a new generation of rows; rows of earlier
 /// generations are never read again.
 ///
-/// This is also the state right after a version with this cache is first
-/// deployed: rows are not used until the job has completed a run. There is
-/// no flag that turns the cache off; that takes deploying a version without
-/// it. Once such a version has run for longer than [jobTimeout], the rows
-/// that exist are never read again.
+/// Each deployed version of the server has a checkpoint of its own, and so
+/// a generation of rows of its own. A newly deployed version therefore
+/// starts in this state: it uses no rows until its job has completed a run,
+/// and never the rows of another version.
+///
+/// The `statusRowCache` flag is a kill switch for the readers (see
+/// `DynamicConfig`). The job runs whether it is on or off.
 ///
 /// ## Limitations
 ///
@@ -83,29 +87,49 @@ import 'firestore.dart';
 /// For the same reason, a version of the server that has this cache must be
 /// deployed only after every instance that writes tasks runs a version that
 /// sets the timestamp.
+///
+/// A row can also stay stale, for as long, if the cache applies a write
+/// after [storeDeadline] and the instance that sent it cannot remove the
+/// row afterwards, for example because it has lost its connection to the
+/// cache.
 final class StatusRowCache {
+  /// [serverVersion] identifies the deployed version of this server, for
+  /// example the value of `GAE_VERSION` on App Engine.
   StatusRowCache({
     required CacheService cache,
     required FirestoreService firestore,
+    String? serverVersion,
     @visibleForTesting DateTime Function() now = DateTime.now,
   }) : _cache = cache,
        _firestore = firestore,
+       _checkpointKey = serverVersion == null || serverVersion.isEmpty
+           ? '$format/checkpoint'
+           : '$format/checkpoint/$serverVersion',
        _now = now;
 
   final CacheService _cache;
   final FirestoreService _firestore;
   final DateTime Function() _now;
 
-  /// Version of the row encoding. Increment it whenever the contents of a row
-  /// change, so that a server never reads rows written in another format.
-  ///
-  /// Rows outlive deployments: they are not rebuilt when a new version of the
-  /// server is deployed.
+  /// The rows that requests of this instance are building right now, by the
+  /// key they are stored under, each with the time its build started.
+  final _building = <String, ({DateTime since, Future<StatusRow> row})>{};
+
+  /// Version of the encoding of the rows and of the checkpoint. Increment it
+  /// whenever either changes, so that a server never reads what was written
+  /// in another format.
   @visibleForTesting
   static const int format = 1;
 
-  /// TTL of a row in the cache.
-  static const Duration rowTtl = Duration(days: 30);
+  /// TTL of a row in the cache, and of the job's checkpoint.
+  ///
+  /// A row that is rebuilt gets the full TTL again, so the rows of the
+  /// commits that are still written to, or that the tree status and the
+  /// first dashboard page recheck, do not expire. The row of an older commit
+  /// expires, and is built again from Firestore when a page that shows the
+  /// commit is next requested. The TTL bounds how much memory the rows of
+  /// old pages and of earlier generations use.
+  static const Duration rowTtl = Duration(days: 2);
 
   /// Maximum age of a row of one of the newest commits, as used by the tree
   /// status and by the first page of the dashboard. An older row is rebuilt
@@ -137,34 +161,41 @@ final class StatusRowCache {
   static const Duration jobTimeout = Duration(minutes: 5);
 
   /// TTL of the lock that stops two runs of the job from overlapping.
-  /// Overlapping runs would be harmless, only redundant.
-  static const Duration _jobLockTtl = Duration(minutes: 2);
+  ///
+  /// A run that is still going when its lock expires does not advance the
+  /// checkpoint: another run may have started by then, and may have
+  /// advanced the checkpoint or started a new generation.
+  @visibleForTesting
+  static const Duration jobLockTtl = Duration(minutes: 2);
+
+  /// How many rows the job builds at the same time.
+  ///
+  /// The time a row may take from reading its tasks to being stored
+  /// ([storeDeadline]) starts when its query is sent. Building all rows of
+  /// a long catch-up at once would spend that time waiting for the rows of
+  /// the other commits.
+  @visibleForTesting
+  static const int jobConcurrency = 8;
 
   /// The subcache that holds the rows and the job's checkpoint.
   @visibleForTesting
   static const String subcacheName = 'status_rows';
 
-  static const String _checkpointKey = '$format/checkpoint';
+  /// The key of the checkpoint of this version of the server.
+  final String _checkpointKey;
+
   static String _rowKey(String generation, String commit) =>
       '$format/row/$generation/$commit';
 
   /// Returns, for each of [commits] in order, the JSON of its tasks exactly
   /// as `/api/public/get-status` returns them.
   ///
-  /// With [maxAge], a row older than that is rebuilt from Firestore. With
-  /// [rebuild], every row is rebuilt: this is for a request that asks for
-  /// what Firestore has right now.
+  /// With [maxAge], a row older than that is rebuilt from Firestore.
   Future<List<Uint8List>> tasksJsonOf(
     List<String> commits, {
     Duration? maxAge,
-    bool rebuild = false,
   }) {
-    return _rowsOf(
-      commits,
-      (row) => row.tasksJson,
-      maxAge: maxAge,
-      rebuild: rebuild,
-    );
+    return _rowsOf(commits, (row) => row.tasksJson, maxAge: maxAge);
   }
 
   /// Returns, for each of [commits] in order, the per-task summary that the
@@ -186,7 +217,6 @@ final class StatusRowCache {
     List<String> commits,
     T Function(StatusRow row) take, {
     Duration? maxAge,
-    bool rebuild = false,
   }) async {
     final timer = Stopwatch()..start();
     final checkpoint = await _checkpoint();
@@ -219,41 +249,91 @@ final class StatusRowCache {
     }
     final lookupTime = timer.elapsed;
 
-    var hits = 0;
-    Future<T> rowOf(int index) async {
-      final entry = found[index];
-      if (entry != null && !rebuild) {
-        try {
-          final row = StatusRow.fromEntry(entry);
-          if (maxAge == null ||
-              now.difference(row.builtAt) <=
-                  _maxAgeOf(maxAge, commits[index], row)) {
-            final taken = take(row);
-            hits++;
-            return taken;
-          }
-        } on FormatException catch (e) {
-          log.warn('Ignoring an unreadable status row in the cache', e);
-        }
-      }
-
-      final row = await _buildRow(commits[index]);
-      // On a cache miss, do not overwrite: the job may have stored this row
-      // in the meantime, from tasks that it read later than this request did.
-      await _store(keys[index], row, overwrite: entry != null);
-      return take(row);
-    }
-
     final rows = await [
-      for (var index = 0; index < commits.length; index++) rowOf(index),
+      for (final (index, commit) in commits.indexed)
+        _rowOf(
+          commit,
+          take,
+          key: keys[index],
+          entry: found[index],
+          now: now,
+          maxAge: maxAge,
+        ),
     ].wait;
+    final hits = rows.where((row) => row.hit).length;
     log.debug(
       'Status rows for ${commits.length} commits: $hits from the cache, '
       '${commits.length - hits} rebuilt from Firestore, in '
       '${timer.elapsedMilliseconds} ms (cache lookup '
       '${lookupTime.inMilliseconds} ms)',
     );
-    return rows;
+    return [for (final row in rows) row.value];
+  }
+
+  /// Returns [take] applied to the row of [commit], and whether the row
+  /// came from the cache.
+  ///
+  /// [entry] is what the cache has under [key], if anything. It is used
+  /// unless it cannot be decoded or it is older than [maxAge] allows.
+  /// Otherwise the row is built from Firestore and stored.
+  Future<({T value, bool hit})> _rowOf<T>(
+    String commit,
+    T Function(StatusRow row) take, {
+    required String key,
+    required Uint8List? entry,
+    required DateTime now,
+    required Duration? maxAge,
+  }) async {
+    if (entry != null) {
+      try {
+        final row = StatusRow.fromEntry(entry);
+        if (maxAge == null ||
+            now.difference(row.builtAt) <= _maxAgeOf(maxAge, commit, row)) {
+          return (value: take(row), hit: true);
+        }
+      } on FormatException catch (e) {
+        log.warn('Ignoring an unreadable status row in the cache', e);
+      }
+    }
+
+    final row = await _buildAndStore(key, commit, overwrite: entry != null);
+    return (value: take(row), hit: false);
+  }
+
+  /// Builds the row of [commit] from Firestore, stores it under [key], and
+  /// returns it.
+  ///
+  /// Requests of this instance that need the same row at the same time
+  /// share one build: the dashboard, the tree status and the badge ask for
+  /// the rows of the same commits.
+  ///
+  /// A build is shared only for [storeDeadline] after it started. A request
+  /// that comes later reads Firestore itself, so that no request is given
+  /// tasks that were read longer ago than that.
+  Future<StatusRow> _buildAndStore(
+    String key,
+    String commit, {
+    required bool overwrite,
+  }) async {
+    final now = _now();
+    final shared = _building[key];
+    if (shared != null && now.difference(shared.since) <= storeDeadline) {
+      return shared.row;
+    }
+    final build = (since: now, row: _buildRow(commit));
+    _building[key] = build;
+    try {
+      final row = await build.row;
+      // On a cache miss, do not overwrite: the job may have stored this
+      // row in the meantime, from tasks that it read later than this
+      // request did.
+      await _store(key, row, overwrite: overwrite);
+      return row;
+    } finally {
+      if (identical(_building[key]?.row, build.row)) {
+        _building.remove(key);
+      }
+    }
   }
 
   /// Returns the maximum age that applies to the [row] of [commit] for a
@@ -296,7 +376,8 @@ final class StatusRowCache {
   /// there is none.
   ///
   /// The row is stored only within [storeDeadline] of the time its tasks were
-  /// read; the class documentation explains why.
+  /// read; the class documentation explains why. If the write itself only
+  /// returns after the deadline, the row is removed again.
   Future<bool> _store(
     String key,
     StatusRow row, {
@@ -304,13 +385,45 @@ final class StatusRowCache {
   }) async {
     try {
       final entry = row.toEntry(_cache);
-      if (_now().difference(row.builtAt) > storeDeadline) {
+      if (_isPastStoreDeadline(row)) {
         log.warn(
           'Status row not stored: building it took longer than '
           '${storeDeadline.inSeconds} s',
         );
         return false;
       }
+      final stored = await _write(key, entry, overwrite: overwrite);
+      // The write can take long, for example when the connection to the
+      // cache has to be made again. A row that reached the cache after the
+      // deadline may have replaced a newer one, so it is removed, whether
+      // or not the write reported success. Whoever needs the row next
+      // builds it again.
+      if (_isPastStoreDeadline(row)) {
+        log.warn(
+          'Status row removed: storing it took until after the '
+          '${storeDeadline.inSeconds} s deadline',
+        );
+        await _cache.purge(subcacheName, key);
+        return false;
+      }
+      return stored;
+    } catch (e) {
+      log.warn('Failed to store a status row', e);
+      return false;
+    }
+  }
+
+  bool _isPastStoreDeadline(StatusRow row) =>
+      _now().difference(row.builtAt) > storeDeadline;
+
+  /// Sends [entry] to the cache, to be stored under [key], and returns
+  /// whether the cache reported no failure. Does not throw.
+  Future<bool> _write(
+    String key,
+    Uint8List entry, {
+    required bool overwrite,
+  }) async {
+    try {
       if (overwrite) {
         return await _cache.set(subcacheName, key, entry, ttl: rowTtl) != null;
       }
@@ -328,15 +441,17 @@ final class StatusRowCache {
   /// Meant to be called about once a minute. Returns what the run did, or
   /// `null` if it did nothing because another run is in progress.
   ///
+  /// Throws if the run fails, and also if the cache cannot be reached: a
+  /// cache that is down must not look like a run that was skipped.
+  ///
   /// A failed run loses nothing: the checkpoint is stored last, so the next
   /// run covers the same writes again.
   Future<StatusRowRefresh?> refresh() async {
     StatusRowRefresh? result;
-    final ran = await _cache.tryLock(
+    final ran = await _cache.tryLockOrThrow(
       '$subcacheName/$format/refresh',
       () async => result = await _refresh(),
-      _jobLockTtl,
-      0,
+      jobLockTtl,
     );
     if (!ran) {
       log.info('Status row refresh skipped: another run holds the lock');
@@ -362,18 +477,30 @@ final class StatusRowCache {
       since.subtract(overlap),
     );
     final commits = {for (final task in changed) task.commitSha};
-    final stored = await [
-      for (final commit in commits)
-        _buildRow(commit).then(
-          (row) => _store(_rowKey(generation, commit), row, overwrite: true),
-        ),
-    ].wait;
+    var allStored = true;
+    for (final batch in commits.slices(jobConcurrency)) {
+      final stored = await [
+        for (final commit in batch)
+          _buildRow(commit).then(
+            (row) => _store(_rowKey(generation, commit), row, overwrite: true),
+          ),
+      ].wait;
+      allStored = allStored && !stored.contains(false);
+    }
 
     // Advance the checkpoint last, and only if every row was stored.
-    if (stored.contains(false)) {
+    if (!allStored) {
       throw StateError(
         'Failed to store every rebuilt status row; the checkpoint was not '
         'advanced',
+      );
+    }
+    // The lock of this run has expired, so another run may have advanced
+    // the checkpoint or started a new generation. Do not overwrite it.
+    if (_now().difference(start) >= jobLockTtl) {
+      throw StateError(
+        'Status row refresh took longer than its lock is held for; the '
+        'checkpoint was not advanced',
       );
     }
     final checkpoint = await _cache.set(
@@ -467,27 +594,44 @@ final class StatusRow {
   /// of the row are decoded lazily, when [tasksJson] or [outcomes] is first
   /// read, and that can throw a [FormatException] too.
   factory StatusRow.fromEntry(Uint8List entry) {
-    // Layout: the build time and the length of the first part, each on its
-    // own line, followed by the two parts.
-    final timeEnd = entry.indexOf(_lineFeed);
-    final lengthEnd = timeEnd < 0 ? -1 : entry.indexOf(_lineFeed, timeEnd + 1);
-    if (lengthEnd < 0) {
-      throw const FormatException('Not a status row');
+    // Layout: three numbers, each on its own line, followed by the two
+    // parts. The numbers are the build time, the length of the first part
+    // (the outcomes) as stored, and the length of the tasks JSON before it
+    // was compressed.
+    var offset = 0;
+    int nextNumber() {
+      final end = entry.indexOf(_lineFeed, offset);
+      if (end < 0) {
+        throw const FormatException('Not a status row');
+      }
+      final number = int.parse(ascii.decode(entry.sublist(offset, end)));
+      offset = end + 1;
+      return number;
     }
-    final builtAt = int.parse(ascii.decode(entry.sublist(0, timeEnd)));
-    final length = int.parse(
-      ascii.decode(entry.sublist(timeEnd + 1, lengthEnd)),
-    );
-    if (length < 0 || lengthEnd + 1 + length > entry.length) {
+
+    final builtAt = nextNumber();
+    final outcomesLength = nextNumber();
+    final tasksJsonLength = nextNumber();
+    if (builtAt < -_maxEpochMilliseconds || builtAt > _maxEpochMilliseconds) {
+      throw const FormatException('Status row build time out of range');
+    }
+    if (outcomesLength < 0 || outcomesLength > entry.length - offset) {
       throw const FormatException('Truncated status row');
+    }
+    if (tasksJsonLength < 0) {
+      throw const FormatException('Negative length in a status row');
     }
     return StatusRow._(
       DateTime.fromMillisecondsSinceEpoch(builtAt),
       null,
       null,
-      (entry, lengthEnd + 1, lengthEnd + 1 + length),
+      (entry, offset, offset + outcomesLength, tasksJsonLength),
     );
   }
+
+  /// The largest number of milliseconds since the epoch, before or after
+  /// it, that a [DateTime] can hold.
+  static const int _maxEpochMilliseconds = 8640000000000000;
 
   /// When the tasks that this row was built from were read from Firestore.
   final DateTime builtAt;
@@ -497,23 +641,34 @@ final class StatusRow {
 
   /// The encoded row this was decoded from, with the offsets of its two
   /// parts: the outcomes run from the first offset to the second, and the
-  /// tasks JSON from the second offset to the end.
-  final (Uint8List, int, int)? _entry;
+  /// tasks JSON from the second offset to the end. The last number is the
+  /// length that the tasks JSON has once it is decompressed.
+  final (Uint8List, int, int, int)? _entry;
 
   /// The JSON of the tasks, exactly as `/api/public/get-status` returns them.
+  ///
+  /// Throws a [FormatException] if the stored JSON is not complete.
+  /// Decompressing a truncated entry does not fail by itself: it returns
+  /// the part that is there.
   Uint8List get tasksJson {
-    return _tasksJson ??= switch (_entry!) {
-      (final entry, _, final start) => CacheService.decompress(
-        Uint8List.sublistView(entry, start),
-      ),
-    };
+    if (_tasksJson case final tasksJson?) {
+      return tasksJson;
+    }
+    final (entry, _, start, length) = _entry!;
+    final tasksJson = CacheService.decompress(
+      Uint8List.sublistView(entry, start),
+    );
+    if (tasksJson.length != length) {
+      throw const FormatException('Truncated tasks JSON in a status row');
+    }
+    return _tasksJson = tasksJson;
   }
 
   /// The per-task summary that the tree status is calculated from, in the
   /// same order as the tasks in [tasksJson].
   List<TaskOutcome> get outcomes {
     return _outcomes ??= switch (_entry!) {
-      (final entry, final start, final end) => [
+      (final entry, final start, final end, _) => [
         for (final item in _listOf(
           json.decode(
             utf8.decode(
@@ -559,6 +714,7 @@ final class StatusRow {
     final entry = BytesBuilder(copy: false)
       ..add(ascii.encode('${builtAt.millisecondsSinceEpoch}\n'))
       ..add(ascii.encode('${outcomes.length}\n'))
+      ..add(ascii.encode('${tasksJson.length}\n'))
       ..add(outcomes)
       ..add(cache.compress(tasksJson));
     return entry.takeBytes();

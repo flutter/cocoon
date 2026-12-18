@@ -14,7 +14,12 @@ import '../../service/status_row_cache.dart';
 /// Cron handler that rebuilds the cached status rows of the commits whose
 /// tasks were written since its previous run. See [StatusRowCache.refresh].
 ///
-/// Meant to be called about once a minute.
+/// Meant to be called about once a minute. It runs whether or not the
+/// `statusRowCache` flag is on, so that the rows are up to date when the
+/// flag is turned back on.
+///
+/// Fails if the run fails, and also if the cache cannot be reached, so
+/// that an outage shows in the status of the cron job.
 ///
 /// GET: /api/scheduler/refresh-status-rows
 @immutable
