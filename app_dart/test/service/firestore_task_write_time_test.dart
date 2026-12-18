@@ -8,28 +8,50 @@ import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/model/firestore/task.dart';
+import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:googleapis/firestore/v1.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
-/// Every write to a task has Firestore record when it was made, in
-/// [Task.fieldUpdateTimestamp].
+/// The transform that sets [Task.fieldUpdateTimestamp] to the time of the
+/// request, as JSON.
+const _stamp = {
+  'fieldPath': Task.fieldUpdateTimestamp,
+  'setToServerValue': 'REQUEST_TIME',
+};
+
+/// [Task.fieldUpdateTimestamp] quoted with backticks, which Firestore accepts
+/// as a field path too.
+const _quoted = '`${Task.fieldUpdateTimestamp}`';
+
+/// The transforms that [write] applies after its update, as JSON.
+List<Map<String, Object?>> _transformsJson(Write write) {
+  return [for (final transform in write.updateTransforms!) transform.toJson()];
+}
+
+/// Matches an [ArgumentError] about the argument [name] whose message
+/// contains [message].
+Matcher _throwsArgumentError(String name, String message) {
+  return throwsA(
+    isA<ArgumentError>()
+        .having((e) => e.name, 'name', name)
+        .having((e) => '${e.message}', 'message', contains(message)),
+  );
+}
+
+/// Every write to a task sets [Task.fieldUpdateTimestamp] to Firestore's
+/// server time. The tests of the fake service are in
+/// `packages/cocoon_integration_test/test/fake_firestore_service_test.dart`.
 void main() {
   useTestLoggerPerTest();
-
-  /// What has Firestore set the field to the time of the write.
-  const stamp = {
-    'fieldPath': Task.fieldUpdateTimestamp,
-    'setToServerValue': 'REQUEST_TIME',
-  };
 
   final task = generateFirestoreTask(1, commitSha: 'abc123');
   final commit = generateFirestoreCommit(1, sha: 'abc123');
 
   group('FirestoreService.withTaskWriteTimes', () {
-    test('has Firestore set the time on a task that is written whole', () {
+    test('adds the transform to a task that is written whole', () {
       final [write] = FirestoreService.withTaskWriteTimes(
         documentsToWrites([task], exists: false),
       );
@@ -38,11 +60,10 @@ void main() {
       expect(write.update!.fields, task.fields);
       expect(write.updateMask, isNull);
       expect(write.currentDocument!.exists, isFalse);
-      expect([for (final t in write.updateTransforms!) t.toJson()], [stamp]);
+      expect(_transformsJson(write), [_stamp]);
     });
 
-    test('has Firestore set the time on a task of which one field is '
-        'written', () {
+    test('adds the transform to a write of one field of a task', () {
       final [write] = FirestoreService.withTaskWriteTimes([
         Task.patchStatus(
           TaskId.parse(task.name!.split('/').last),
@@ -53,11 +74,12 @@ void main() {
       expect(write.update!.fields!.keys, [Task.fieldStatus]);
       expect(write.updateMask!.fieldPaths, [Task.fieldStatus]);
       expect(write.currentDocument!.exists, isTrue);
-      expect([for (final t in write.updateTransforms!) t.toJson()], [stamp]);
+      expect(_transformsJson(write), [_stamp]);
     });
 
-    test('does not write back the time that a task was read with', () {
-      // As a task that was read, changed, and is written whole again.
+    test('does not write back the updateTimestamp that a task was read '
+        'with', () {
+      // A task that was read, changed, and is written back whole.
       final read = Task.fromDocument(
         Document(
           name: task.name,
@@ -81,15 +103,62 @@ void main() {
       ]);
 
       expect(whole.update!.fields, task.fields);
+      expect(masked.update!.fields, task.fields);
       expect(masked.updateMask!.fieldPaths, [Task.fieldStatus]);
-      for (final write in [whole, masked]) {
-        expect([for (final t in write.updateTransforms!) t.toJson()], [stamp]);
-      }
-      // What was passed in is as it was.
+      expect(_transformsJson(whole), [_stamp]);
+      expect(_transformsJson(masked), [_stamp]);
+      // The task that was passed in is not modified.
       expect(read.fields, contains(Task.fieldUpdateTimestamp));
     });
 
-    test('keeps what else a write has Firestore do, and sets the time '
+    test('keeps an update mask that becomes empty', () {
+      // A write without a mask replaces the whole document, so a mask that
+      // only named updateTimestamp must stay a mask, with no paths.
+      final [onlyStamp, noPaths] = FirestoreService.withTaskWriteTimes([
+        Write(
+          update: Document(
+            name: task.name,
+            fields: {
+              Task.fieldUpdateTimestamp: Value(
+                timestampValue: '2026-12-01T00:00:00Z',
+              ),
+            },
+          ),
+          updateMask: DocumentMask(fieldPaths: [Task.fieldUpdateTimestamp]),
+        ),
+        Write(
+          update: Document(name: task.name),
+          updateMask: DocumentMask(),
+        ),
+      ]);
+
+      for (final write in [onlyStamp, noPaths]) {
+        expect(write.updateMask, isNotNull);
+        expect(write.updateMask!.fieldPaths, isEmpty);
+        expect(write.update!.fields, isEmpty);
+        expect(_transformsJson(write), [_stamp]);
+      }
+    });
+
+    test('recognizes updateTimestamp quoted with backticks', () {
+      final [write] = FirestoreService.withTaskWriteTimes([
+        Write(
+          update: task,
+          updateMask: DocumentMask(fieldPaths: [Task.fieldStatus, _quoted]),
+          updateTransforms: [
+            FieldTransform(
+              fieldPath: _quoted,
+              setToServerValue: 'REQUEST_TIME',
+            ),
+          ],
+        ),
+      ]);
+
+      expect(write.updateMask!.fieldPaths, [Task.fieldStatus]);
+      expect(_transformsJson(write), [_stamp]);
+    });
+
+    test('keeps the other transforms of a write and adds the transform '
         'once', () {
       final other = FieldTransform(
         fieldPath: Task.fieldAttempt,
@@ -101,14 +170,54 @@ void main() {
       final twice = FirestoreService.withTaskWriteTimes(once);
 
       for (final [write] in [once, twice]) {
-        expect(
-          [for (final t in write.updateTransforms!) t.toJson()],
-          [other.toJson(), stamp],
-        );
+        expect(_transformsJson(write), [other.toJson(), _stamp]);
       }
     });
 
-    test('leaves the writes that are passed in as they are', () {
+    test('adds the transform to a write that only transforms fields of a '
+        'task', () {
+      final other = FieldTransform(
+        fieldPath: Task.fieldAttempt,
+        increment: Value(integerValue: '1'),
+      );
+      final original = Write(
+        currentDocument: Precondition(exists: true),
+        transform: DocumentTransform(
+          document: task.name,
+          fieldTransforms: [
+            other,
+            FieldTransform(
+              fieldPath: _quoted,
+              setToServerValue: 'REQUEST_TIME',
+            ),
+          ],
+        ),
+      );
+      final once = FirestoreService.withTaskWriteTimes([original]);
+      final twice = FirestoreService.withTaskWriteTimes(once);
+
+      for (final [write] in [once, twice]) {
+        expect(write.update, isNull);
+        expect(write.currentDocument!.exists, isTrue);
+        expect(write.transform!.document, task.name);
+        expect(
+          [for (final t in write.transform!.fieldTransforms!) t.toJson()],
+          [other.toJson(), _stamp],
+        );
+      }
+      // The write that was passed in is not modified.
+      expect(original.transform!.fieldTransforms, hasLength(2));
+
+      final [bare] = FirestoreService.withTaskWriteTimes([
+        Write(transform: DocumentTransform(document: task.name)),
+      ]);
+      expect(
+        [for (final t in bare.transform!.fieldTransforms!) t.toJson()],
+        [_stamp],
+      );
+    });
+
+    test('does not modify the writes that are passed in', () {
       final writes = documentsToWrites([task], exists: true);
       FirestoreService.withTaskWriteTimes(writes);
 
@@ -116,13 +225,32 @@ void main() {
       expect(writes.single.update, same(task));
     });
 
-    test('leaves writes to other documents alone', () {
+    test('does not change writes to other documents', () {
+      const project = Config.flutterGcpProjectId;
+      const database = Config.flutterGcpFirestoreDatabase;
       final writes = [
         Write(update: commit),
         Write(delete: task.name),
-        Write(update: Document(name: '$kDocumentParent/tasks')),
-        Write(update: Document(name: '$kDocumentParent/other/tasks/abc')),
+        Write(transform: DocumentTransform(document: commit.name)),
         Write(),
+        // Not the name of a task document in this database:
+        for (final name in [
+          // the collection itself, and a task without an ID;
+          '$kDocumentParent/tasks',
+          '$kDocumentParent/tasks/',
+          // a document of another collection, and a subcollection;
+          '$kDocumentParent/other/tasks/abc',
+          '$kDocumentParent/other/documents/tasks/abc',
+          '$kDocumentParent/tasks/abc/tasks/def',
+          // a name that does not start with the database;
+          'documents/tasks/abc',
+          // another project, and another database.
+          'projects/other/databases/$database/documents/tasks/abc',
+          'projects/$project/databases/other/documents/tasks/abc',
+        ]) ...[
+          Write(update: Document(name: name)),
+          Write(transform: DocumentTransform(document: name)),
+        ],
       ];
 
       final result = FirestoreService.withTaskWriteTimes(writes);
@@ -136,8 +264,8 @@ void main() {
     });
   });
 
-  group('the real service', () {
-    // Over an HTTP client that keeps what is sent.
+  group('FirestoreService', () {
+    // Uses an HTTP client that records the requests.
     late List<({String method, Map<String, Object?> body})> sent;
     late FirestoreService service;
 
@@ -161,8 +289,8 @@ void main() {
       service = FirestoreService.forTesting(FirestoreApi(client));
     });
 
-    /// What each write that was sent has Firestore do after it, by the
-    /// last part of the name of its document.
+    /// The `updateTransforms` of each write in the last request, keyed by
+    /// the last segment of the name of its document.
     Map<String, Object?> transformsSent() {
       final writes = sent.last.body['writes'] as List<Object?>;
       return {
@@ -176,7 +304,7 @@ void main() {
 
     final writes = documentsToWrites([task, commit], exists: true);
 
-    test('sets the time in a batch write', () async {
+    test('batchWriteDocuments adds the transform to tasks', () async {
       await service.batchWriteDocuments(
         BatchWriteRequest(writes: writes, labels: {'a': 'b'}),
         kDatabase,
@@ -185,134 +313,46 @@ void main() {
       expect(sent.single.method, 'batchWrite');
       expect(sent.single.body['labels'], {'a': 'b'});
       expect(transformsSent(), {
-        'abc123_task1_1': [stamp],
+        'abc123_task1_1': [_stamp],
         'abc123': null,
       });
     });
 
-    test('sets the time when a transaction is committed', () async {
+    test('commit adds the transform to tasks', () async {
       await service.commit(await service.beginTransaction(), writes);
 
       expect([for (final s in sent) s.method], ['beginTransaction', 'commit']);
       expect(sent.last.body['transaction'], 'dHg=');
       expect(transformsSent(), {
-        'abc123_task1_1': [stamp],
+        'abc123_task1_1': [_stamp],
         'abc123': null,
       });
     });
 
-    test('sets the time in a write that is its own transaction', () async {
+    test('writeViaTransaction adds the transform to tasks', () async {
       await service.writeViaTransaction(writes);
 
       expect([for (final s in sent) s.method], ['beginTransaction', 'commit']);
       expect(transformsSent(), {
-        'abc123_task1_1': [stamp],
+        'abc123_task1_1': [_stamp],
         'abc123': null,
       });
     });
 
-    test('does not create a task with a request that cannot set the '
-        'time', () async {
+    test('createDocument rejects tasks, because it cannot set '
+        'updateTimestamp', () async {
       await expectLater(
         service.createDocument(
           task,
           collectionId: kTaskCollectionId,
           documentId: 'abc123_task1_1',
         ),
-        throwsArgumentError,
+        _throwsArgumentError('collectionId', 'createDocument'),
       );
       expect(sent, isEmpty);
 
       await service.createDocument(commit, collectionId: 'commits');
       expect(sent.single.method, 'commits');
-    });
-  });
-
-  group('the fake service', () {
-    late FakeFirestoreService firestore;
-    late DateTime now;
-
-    setUp(() {
-      now = DateTime.utc(2026, 12, 17, 8);
-      firestore = FakeFirestoreService()..now = () => now;
-    });
-
-    String? writtenAt(Document document) {
-      return firestore
-          .peekDocumentByName(document.name!)
-          .fields![Task.fieldUpdateTimestamp]
-          ?.timestampValue;
-    }
-
-    test('sets the time on every write to a task, however it is '
-        'made', () async {
-      await firestore.batchWriteDocuments(
-        BatchWriteRequest(writes: documentsToWrites([task], exists: false)),
-        kDatabase,
-      );
-      expect(writtenAt(task), '2026-12-17T08:00:00.000Z');
-
-      now = now.add(const Duration(minutes: 1));
-      await firestore.batchWriteDocuments(
-        BatchWriteRequest(
-          writes: [
-            Task.patchStatus(
-              TaskId.parse(task.name!.split('/').last),
-              TaskStatus.inProgress,
-            ),
-          ],
-        ),
-        kDatabase,
-      );
-      expect(writtenAt(task), '2026-12-17T08:01:00.000Z');
-      expect(
-        Task.fromDocument(firestore.peekDocumentByName(task.name!)).status,
-        TaskStatus.inProgress,
-      );
-
-      now = now.add(const Duration(minutes: 1));
-      await firestore.writeViaTransaction(
-        documentsToWrites([task], exists: true),
-      );
-      expect(writtenAt(task), '2026-12-17T08:02:00.000Z');
-
-      now = now.add(const Duration(minutes: 1));
-      await firestore.commit(
-        await firestore.beginTransaction(),
-        documentsToWrites([task]),
-      );
-      expect(writtenAt(task), '2026-12-17T08:03:00.000Z');
-    });
-
-    test('sets no time on other documents, nor on a task that is put '
-        'there behind its back', () async {
-      await firestore.batchWriteDocuments(
-        BatchWriteRequest(writes: documentsToWrites([commit], exists: false)),
-        kDatabase,
-      );
-      firestore.putDocument(task);
-
-      expect(writtenAt(commit), isNull);
-      expect(writtenAt(task), isNull);
-    });
-
-    test('does not create a task with createDocument either', () async {
-      await expectLater(
-        firestore.createDocument(task, collectionId: kTaskCollectionId),
-        throwsArgumentError,
-      );
-      expect(firestore.tryPeekDocumentByName(task.name!), isNull);
-    });
-
-    test('refuses to set the time of a field that is not named', () {
-      expect(
-        () => firestore.putDocument(
-          task,
-          updateTransforms: [FieldTransform(setToServerValue: 'REQUEST_TIME')],
-        ),
-        throwsArgumentError,
-      );
-      expect(firestore.tryPeekDocumentByName(task.name!), isNull);
     });
   });
 }
