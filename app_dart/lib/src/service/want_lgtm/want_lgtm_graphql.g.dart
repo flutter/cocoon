@@ -22,6 +22,14 @@ _GraphQLRepository _$GraphQLRepositoryFromJson(Map json) => _GraphQLRepository(
       : _GraphQLPullRequest.fromJson(
           Map<String, Object?>.from(json['pullRequest'] as Map),
         ),
+  pullRequests: json['pullRequests'] == null
+      ? null
+      : _GraphQLConnection<_GraphQLOpenPrNode>.fromJson(
+          Map<String, Object?>.from(json['pullRequests'] as Map),
+          (value) => _GraphQLOpenPrNode.fromJson(
+            Map<String, Object?>.from(value as Map),
+          ),
+        ),
 );
 
 _GraphQLPullRequest _$GraphQLPullRequestFromJson(Map json) =>
@@ -118,3 +126,57 @@ _GraphQLTimelineNode _$GraphQLTimelineNodeFromJson(Map json) =>
               Map<String, Object?>.from(json['requestedReviewer'] as Map),
             ),
     );
+
+_GraphQLOpenPrNode _$GraphQLOpenPrNodeFromJson(Map json) => _GraphQLOpenPrNode(
+  number: (json['number'] as num?)?.toInt(),
+  headRefOid: json['headRefOid'] as String?,
+  body: json['body'] as String?,
+  author: json['author'] == null
+      ? null
+      : _GraphQLActor.fromJson(
+          Map<String, Object?>.from(json['author'] as Map),
+        ),
+  commits: json['commits'] == null
+      ? null
+      : _GraphQLConnection<_GraphQLPrCommitNode>.fromJson(
+          Map<String, Object?>.from(json['commits'] as Map),
+          (value) => _GraphQLPrCommitNode.fromJson(
+            Map<String, Object?>.from(value as Map),
+          ),
+        ),
+);
+
+_GraphQLPrCommitNode _$GraphQLPrCommitNodeFromJson(Map json) =>
+    _GraphQLPrCommitNode(
+      commit: json['commit'] == null
+          ? null
+          : _GraphQLCommit.fromJson(
+              Map<String, Object?>.from(json['commit'] as Map),
+            ),
+    );
+
+_GraphQLCommit _$GraphQLCommitFromJson(Map json) => _GraphQLCommit(
+  checkSuites: json['checkSuites'] == null
+      ? null
+      : _GraphQLConnection<_GraphQLCheckSuiteNode>.fromJson(
+          Map<String, Object?>.from(json['checkSuites'] as Map),
+          (value) => _GraphQLCheckSuiteNode.fromJson(
+            Map<String, Object?>.from(value as Map),
+          ),
+        ),
+);
+
+_GraphQLCheckSuiteNode _$GraphQLCheckSuiteNodeFromJson(Map json) =>
+    _GraphQLCheckSuiteNode(
+      checkRuns: json['checkRuns'] == null
+          ? null
+          : _GraphQLConnection<_GraphQLCheckRunNode>.fromJson(
+              Map<String, Object?>.from(json['checkRuns'] as Map),
+              (value) => _GraphQLCheckRunNode.fromJson(
+                Map<String, Object?>.from(value as Map),
+              ),
+            ),
+    );
+
+_GraphQLCheckRunNode _$GraphQLCheckRunNodeFromJson(Map json) =>
+    _GraphQLCheckRunNode(name: json['name'] as String?);

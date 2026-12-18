@@ -321,6 +321,12 @@ Server createServer({
       authenticationProvider: cronAuthProvider,
       firestore: firestore,
     ),
+    '/api/backfill-want-lgtm': BackfillWantLgtm(
+      config: config,
+      authenticationProvider: cronAuthProvider,
+      cache: cache,
+      firestore: firestore,
+    ),
 
     /// Temporary API to trigger a dispatch-able workflow from Cocoon.
     '/api/trigger-workflow': TriggerWorkflow(

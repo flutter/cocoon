@@ -22,6 +22,7 @@ class FakeConfig implements Config {
     this.maxLuciTaskRetriesValue,
     this.maxFilesChangedForSkippingEnginePhaseValue,
     this.oauthClientIdValue,
+    this.githubAppIdValue,
     this.githubOAuthTokenValue,
     this.geminiLogAnalyzerKeyValue,
     this.mergeConflictPullRequestMessageValue =
@@ -66,6 +67,7 @@ class FakeConfig implements Config {
   int? maxLuciTaskRetriesValue;
   int? batchSizeValue;
   String? oauthClientIdValue;
+  String? githubAppIdValue;
   String? githubOAuthTokenValue;
   String? geminiLogAnalyzerKeyValue;
   String mergeConflictPullRequestMessageValue;
@@ -223,7 +225,7 @@ class FakeConfig implements Config {
   }
 
   @override
-  Future<String> get githubAppId => throw UnimplementedError();
+  Future<String> get githubAppId async => githubAppIdValue ?? '64368';
 
   @override
   Future<String> get githubPrivateKey => throw UnimplementedError();

@@ -388,3 +388,92 @@ final class WantLgtmInvalid extends WantLgtmVerdict {
   String toString() =>
       'WantLgtmInvalid(invalidTokens: $invalidTokens, title: $title)';
 }
+
+/// An immutable summary of an open pull request scanned during WANT_LGTM
+/// backfill.
+@immutable
+final class WantLgtmOpenPrSummary {
+  const WantLgtmOpenPrSummary({
+    required this.number,
+    required this.headRefOid,
+    required this.body,
+    required this.authorLogin,
+    required this.hasWantLgtmCheckRun,
+  });
+
+  /// Pull request number.
+  final int number;
+
+  /// Commit SHA of the PR head (empty string if missing).
+  final String headRefOid;
+
+  /// Full markdown body of the PR.
+  final String body;
+
+  /// PR author login, lowercase (empty string if author is null/ghost).
+  final String authorLogin;
+
+  /// Whether the head commit already has a `WANT_LGTM` check run from the
+  /// configured GitHub App.
+  final bool hasWantLgtmCheckRun;
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is WantLgtmOpenPrSummary &&
+            other.number == number &&
+            other.headRefOid == headRefOid &&
+            other.body == body &&
+            other.authorLogin == authorLogin &&
+            other.hasWantLgtmCheckRun == hasWantLgtmCheckRun);
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(number, headRefOid, body, authorLogin, hasWantLgtmCheckRun);
+
+  @override
+  String toString() =>
+      'WantLgtmOpenPrSummary(number: $number, headRefOid: $headRefOid, '
+      'authorLogin: $authorLogin, hasWantLgtmCheckRun: $hasWantLgtmCheckRun)';
+}
+
+/// A single paginated page of open pull requests returned by GraphQL.
+@immutable
+final class WantLgtmOpenPrsPage {
+  const WantLgtmOpenPrsPage({
+    required this.pullRequests,
+    required this.hasNextPage,
+    required this.endCursor,
+  });
+
+  /// Open pull requests on this page in ascending creation order.
+  final List<WantLgtmOpenPrSummary> pullRequests;
+
+  /// Whether another page of open pull requests exists after [endCursor].
+  final bool hasNextPage;
+
+  /// GraphQL cursor for fetching the next page, if any.
+  final String? endCursor;
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is WantLgtmOpenPrsPage &&
+            const ListEquality<WantLgtmOpenPrSummary>().equals(
+              other.pullRequests,
+              pullRequests,
+            ) &&
+            other.hasNextPage == hasNextPage &&
+            other.endCursor == endCursor);
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(Object.hashAll(pullRequests), hasNextPage, endCursor);
+
+  @override
+  String toString() =>
+      'WantLgtmOpenPrsPage(pullRequests: ${pullRequests.length}, '
+      'hasNextPage: $hasNextPage, endCursor: $endCursor)';
+}

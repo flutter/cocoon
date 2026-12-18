@@ -343,4 +343,221 @@ void main() {
     expect(capturedDocuments, hasLength(2));
     expect(identical(capturedDocuments[0], capturedDocuments[1]), isTrue);
   });
+
+  group('fetchOpenPrsPage', () {
+    Map<String, Object?> createOpenPrsResponse({
+      required List<Map<String, Object?>?> nodes,
+      bool hasNextPage = false,
+      String? endCursor,
+    }) => {
+      'repository': {
+        'pullRequests': {
+          'pageInfo': {'hasNextPage': hasNextPage, 'endCursor': endCursor},
+          'nodes': nodes,
+        },
+      },
+    };
+
+    Map<String, Object?> createOpenPrNode({
+      required int number,
+      String? headRefOid = 'sha_abc',
+      String? body = '',
+      String? authorLogin = 'author1',
+      List<Map<String, Object?>> checkSuites = const [],
+    }) => {
+      'number': number,
+      'headRefOid': headRefOid,
+      'body': body,
+      'author': authorLogin != null ? {'login': authorLogin} : null,
+      'commits': {
+        'nodes': [
+          {
+            'commit': {
+              'checkSuites': {'nodes': checkSuites},
+            },
+          },
+        ],
+      },
+    };
+
+    test(
+      'parses open PRs, check run presence, cursor forwarding, and pageInfo',
+      () async {
+        final slug = RepositorySlug('flutter', 'cocoon');
+        QueryOptions? capturedOptions;
+
+        fakeClient.queryResultForOptions = (QueryOptions options) {
+          capturedOptions = options;
+          return createFakeQueryResult(
+            data: createOpenPrsResponse(
+              hasNextPage: true,
+              endCursor: 'cursor_next',
+              nodes: [
+                createOpenPrNode(
+                  number: 101,
+                  headRefOid: 'sha_101',
+                  body: 'No directive here',
+                  authorLogin: 'Alice',
+                  checkSuites: [
+                    {
+                      'checkRuns': {
+                        'nodes': [
+                          {'name': 'WANT_LGTM'},
+                        ],
+                      },
+                    },
+                  ],
+                ),
+                createOpenPrNode(
+                  number: 102,
+                  headRefOid: 'sha_102',
+                  body: 'WANT_LGTM=bob',
+                  authorLogin: 'Carol',
+                  checkSuites: const [],
+                ),
+                createOpenPrNode(
+                  number: 103,
+                  headRefOid: null,
+                  body: null,
+                  authorLogin: null,
+                  checkSuites: [
+                    {
+                      'checkRuns': {
+                        'nodes': [
+                          {'name': 'ci.yaml validation'},
+                        ],
+                      },
+                    },
+                  ],
+                ),
+                null,
+              ],
+            ),
+          );
+        };
+
+        final page = await client.fetchOpenPrsPage(
+          slug,
+          appId: 64368,
+          pageSize: 50,
+          cursor: 'cursor_prev',
+        );
+
+        expect(capturedOptions?.variables, {
+          'owner': 'flutter',
+          'name': 'cocoon',
+          'appId': 64368,
+          'pageSize': 50,
+          'cursor': 'cursor_prev',
+        });
+        expect(page.hasNextPage, isTrue);
+        expect(page.endCursor, 'cursor_next');
+        expect(page.pullRequests, [
+          const WantLgtmOpenPrSummary(
+            number: 101,
+            headRefOid: 'sha_101',
+            body: 'No directive here',
+            authorLogin: 'alice',
+            hasWantLgtmCheckRun: true,
+          ),
+          const WantLgtmOpenPrSummary(
+            number: 102,
+            headRefOid: 'sha_102',
+            body: 'WANT_LGTM=bob',
+            authorLogin: 'carol',
+            hasWantLgtmCheckRun: false,
+          ),
+          const WantLgtmOpenPrSummary(
+            number: 103,
+            headRefOid: '',
+            body: '',
+            authorLogin: '',
+            hasWantLgtmCheckRun: false,
+          ),
+        ]);
+        expect(
+          page,
+          WantLgtmOpenPrsPage(
+            pullRequests: page.pullRequests,
+            hasNextPage: true,
+            endCursor: 'cursor_next',
+          ),
+        );
+        expect(
+          page.hashCode,
+          WantLgtmOpenPrsPage(
+            pullRequests: page.pullRequests,
+            hasNextPage: true,
+            endCursor: 'cursor_next',
+          ).hashCode,
+        );
+        expect(page.toString(), contains('hasNextPage: true'));
+        expect(page.pullRequests.first.hashCode, isNot(0));
+        expect(page.pullRequests.first.toString(), contains('number: 101'));
+      },
+    );
+
+    test(
+      'omits cursor variable when null and reuses pre-parsed DocumentNode',
+      () async {
+        final slug = RepositorySlug('flutter', 'flutter');
+        final capturedOptions = <QueryOptions>[];
+
+        fakeClient.queryResultForOptions = (QueryOptions options) {
+          capturedOptions.add(options);
+          return createFakeQueryResult(
+            data: createOpenPrsResponse(nodes: const []),
+          );
+        };
+
+        await client.fetchOpenPrsPage(slug, appId: 64368);
+        await client.fetchOpenPrsPage(slug, appId: 64368);
+
+        expect(capturedOptions, hasLength(2));
+        expect(capturedOptions.first.variables.containsKey('cursor'), isFalse);
+        expect(
+          identical(capturedOptions[0].document, capturedOptions[1].document),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'throws WantLgtmGraphQLException when repository pullRequests is null',
+      () async {
+        final slug = RepositorySlug('flutter', 'flutter');
+        fakeClient.queryResultForOptions = (QueryOptions options) {
+          return createFakeQueryResult(
+            data: {
+              'repository': {'pullRequests': null},
+            },
+          );
+        };
+
+        await expectLater(
+          () => client.fetchOpenPrsPage(slug, appId: 64368),
+          throwsA(isA<WantLgtmGraphQLException>()),
+        );
+      },
+    );
+
+    test(
+      'throws WantLgtmGraphQLException when GraphQL result has exception',
+      () async {
+        final slug = RepositorySlug('flutter', 'flutter');
+        fakeClient.queryResultForOptions = (QueryOptions options) {
+          return createFakeQueryResult(
+            exception: OperationException(
+              graphqlErrors: [const GraphQLError(message: 'Rate limit')],
+            ),
+          );
+        };
+
+        await expectLater(
+          () => client.fetchOpenPrsPage(slug, appId: 64368),
+          throwsA(isA<WantLgtmGraphQLException>()),
+        );
+      },
+    );
+  });
 }
