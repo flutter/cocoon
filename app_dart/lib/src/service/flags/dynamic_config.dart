@@ -51,6 +51,7 @@ final class DynamicConfig {
     omitDashboardChecks: OmitDashboardChecks.defaultInstance,
     orderedPresubmit: OrderedPresubmit.defaultInstance,
     dynamicTestSuppression: false,
+    statusRowCache: true,
     geminiModel: 'gemini-3-flash-preview',
     wantLgtm: WantLgtmFlags.defaultInstance,
     jwksKmsKeyName: null,
@@ -104,6 +105,21 @@ final class DynamicConfig {
   @JsonKey()
   final bool dynamicTestSuppression;
 
+  /// Whether `/api/public/get-status` and the tree status read each
+  /// commit's tasks from the status row cache in Redis instead of from
+  /// Firestore.
+  ///
+  /// This is a kill switch, on by default. When it is off, both read
+  /// Firestore directly, as they did before the row cache existed. The
+  /// cron job `/api/scheduler/refresh-status-rows` keeps running, so the
+  /// rows stay up to date and are used again as soon as this is turned
+  /// back on.
+  ///
+  /// TODO(chingjun): Remove this flag after 2027-02-01, once the row
+  /// cache has run in production without problems.
+  @JsonKey()
+  final bool statusRowCache;
+
   /// The Gemini model to use for log analysis.
   @JsonKey()
   final String geminiModel;
@@ -129,6 +145,7 @@ final class DynamicConfig {
     required this.omitDashboardChecks,
     required this.orderedPresubmit,
     required this.dynamicTestSuppression,
+    required this.statusRowCache,
     required this.geminiModel,
     required this.wantLgtm,
     required this.jwksKmsKeyName,
@@ -150,6 +167,7 @@ final class DynamicConfig {
     OmitDashboardChecks? omitDashboardChecks,
     OrderedPresubmit? orderedPresubmit,
     bool? dynamicTestSuppression,
+    bool? statusRowCache,
     String? geminiModel,
     WantLgtmFlags? wantLgtm,
     String? jwksKmsKeyName,
@@ -185,6 +203,7 @@ final class DynamicConfig {
       orderedPresubmit: orderedPresubmit ?? defaultInstance.orderedPresubmit,
       dynamicTestSuppression:
           dynamicTestSuppression ?? defaultInstance.dynamicTestSuppression,
+      statusRowCache: statusRowCache ?? defaultInstance.statusRowCache,
       geminiModel: geminiModel ?? defaultInstance.geminiModel,
       wantLgtm: wantLgtm ?? defaultInstance.wantLgtm,
       jwksKmsKeyName: resolvedJwksKmsKeyName,

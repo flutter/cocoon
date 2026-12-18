@@ -21,6 +21,7 @@ import 'package:cocoon_service/src/service/flags/dynamic_config_updater.dart';
 import 'package:cocoon_service/src/service/get_files_changed.dart';
 import 'package:cocoon_service/src/service/log_analyzer.dart';
 import 'package:cocoon_service/src/service/scheduler/ci_yaml_fetcher.dart';
+import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_google_genai/genkit_google_genai.dart';
 import 'package:http/http.dart' as http;
@@ -161,9 +162,16 @@ Future<void> main() async {
     );
 
     final commitService = CommitService(config: config, firestore: firestore);
+    final statusRows = StatusRowCache(
+      cache: cache,
+      firestore: firestore,
+      // Set by App Engine. Each deployed version keeps rows of its own.
+      serverVersion: io.Platform.environment['GAE_VERSION'],
+    );
     final buildStatusService = BuildStatusService(
       firestore: firestore,
       config: config,
+      statusRows: statusRows,
     );
 
     final server = createServer(
@@ -187,6 +195,7 @@ Future<void> main() async {
       buildStatusService: buildStatusService,
       contentAwareHashService: contentHashService,
       logAnalyzer: GenkitLogAnalyzer(ai, modelName: config.flags.geminiModel),
+      statusRows: statusRows,
     );
 
     return runAppEngine(

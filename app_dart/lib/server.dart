@@ -16,6 +16,7 @@ import 'src/request_handlers/lookup_hash.dart';
 import 'src/request_handlers/merge_queue_hooks.dart';
 import 'src/request_handlers/rerun_all_failed_jobs.dart';
 import 'src/request_handlers/rerun_failed_job.dart';
+import 'src/request_handlers/scheduler/refresh_status_rows.dart';
 import 'src/request_handlers/trigger_workflow.dart';
 import 'src/request_handlers/update_discord_status.dart';
 import 'src/request_handlers/update_suppressed_test.dart';
@@ -28,6 +29,7 @@ import 'src/service/content_aware_hash_service.dart';
 import 'src/service/discord_service.dart';
 import 'src/service/log_analyzer.dart';
 import 'src/service/scheduler/ci_yaml_fetcher.dart';
+import 'src/service/status_row_cache.dart';
 
 typedef Server = Future<void> Function(Request);
 
@@ -53,6 +55,7 @@ Server createServer({
   required ContentAwareHashService contentAwareHashService,
   required AuthenticationProvider presubmitAuthProvider,
   required LogAnalyzer logAnalyzer,
+  StatusRowCache? statusRows,
 }) {
   final githubWebhook = GithubWebhook(
     config: config,
@@ -271,6 +274,13 @@ Server createServer({
           buildBucketClient: buildBucketClient,
           presubmitBuildCompletionService: presubmitBuildCompletionService,
         ),
+    // Called by cron.yaml once a minute.
+    if (statusRows != null)
+      '/api/scheduler/refresh-status-rows': RefreshStatusRows(
+        config: config,
+        authenticationProvider: cronAuthProvider,
+        statusRows: statusRows,
+      ),
     '/api/scheduler/vacuum-stale-tasks': VacuumStaleTasks(
       config: config,
       authenticationProvider: cronAuthProvider,
@@ -431,6 +441,7 @@ Server createServer({
         config: config,
         buildStatusService: buildStatusService,
         firestore: firestore,
+        statusRows: statusRows,
       ),
     ),
 

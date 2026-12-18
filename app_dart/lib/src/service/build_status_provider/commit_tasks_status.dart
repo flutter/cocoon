@@ -33,7 +33,11 @@ final class CommitTasksStatus {
   /// added here to provide build list explicitly.
   ///
   /// Note we use the latest run as the `task`, surfacing on the dashboard.
-  List<FullTask> collateTasksByTaskName() {
+  List<FullTask> collateTasksByTaskName() => collate(tasks);
+
+  /// Collates [tasks] the way [collateTasksByTaskName] does. The result
+  /// depends only on the tasks, not on the commit.
+  static List<FullTask> collate(List<Task> tasks) {
     // First, create a Map<Builder, [Tasks from High Attempt > Low]>
     final tasksByBuilder = tasks.groupListsBy((t) => t.taskName);
 

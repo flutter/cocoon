@@ -82,6 +82,11 @@
       "type": "boolean",
       "description": "Whether to allow tree status suppression for specific failed tests."
     },
+    "statusRowCache": {
+      "type": "boolean",
+      "default": true,
+      "description": "Kill switch, on by default: whether /api/public/get-status and the tree status read each commit's tasks from the status row cache in Redis instead of from Firestore. The cron job /api/scheduler/refresh-status-rows keeps the rows up to date either way. Temporary: to be removed after 2027-02-01."
+    },
     "geminiModel": {
       "type": "string",
       "default": "gemini-3-flash-preview",

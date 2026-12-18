@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:cocoon_common/core_extensions.dart';
-import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_server/logging.dart';
 import 'package:github/github.dart';
 import 'package:meta/meta.dart';
@@ -13,17 +12,25 @@ import 'package:meta/meta.dart';
 import '../../cocoon_service.dart';
 import '../model/firestore/github_build_status.dart';
 import 'build_status_provider/commit_tasks_status.dart';
+import 'status_row_cache.dart';
 
 /// Class that calculates the current build status.
 interface class BuildStatusService {
   const BuildStatusService({
     required FirestoreService firestore,
     required Config config,
+    StatusRowCache? statusRows,
   }) : _firestore = firestore,
-       _config = config;
+       _config = config,
+       _statusRows = statusRows;
 
   final FirestoreService _firestore;
   final Config _config;
+
+  /// If set, and unless the `statusRowCache` flag is turned off,
+  /// [calculateCumulativeStatus] reads the tasks of each commit from this
+  /// cache instead of from Firestore.
+  final StatusRowCache? _statusRows;
 
   @visibleForTesting
   static const int numberOfCommitsToReferenceForTreeStatus = 20;
@@ -49,11 +56,7 @@ interface class BuildStatusService {
     RepositorySlug slug, {
     required String branch,
   }) async {
-    final commits = await retrieveCommitStatusFirestore(
-      limit: numberOfCommitsToReferenceForTreeStatus,
-      slug: slug,
-      branch: branch,
-    );
+    final commits = await _outcomesOfRecentCommits(slug, branch: branch);
     if (commits.isEmpty) {
       log.info('Tree status of failure for $slug: no commits found');
       return BuildStatus.failure();
@@ -61,8 +64,8 @@ interface class BuildStatusService {
 
     // First, create a list of every ToT task we want to see non-failing.
     final toBePassing = {
-      for (final t in commits.first.tasks)
-        if (!t.bringup) t.taskName,
+      for (final task in commits.first)
+        if (task.counts) task.name,
     };
 
     final failingTasks = <String>{};
@@ -86,17 +89,17 @@ interface class BuildStatusService {
     // If we see a task fail, mark as failing.
     // If we see a task pass, mark as passing and no longer look for it.
     for (final commit in commits) {
-      for (final collatedTask in commit.collateTasksByTaskName()) {
-        if (!toBePassing.contains(collatedTask.task.taskName)) {
+      for (final task in commit) {
+        if (!toBePassing.contains(task.name)) {
           continue;
         }
-        if (collatedTask.lastCompletedAttemptWasFailure) {
-          if (suppressedTasks.contains(collatedTask.task.taskName)) {
+        if (task.lastCompletedAttemptWasFailure) {
+          if (suppressedTasks.contains(task.name)) {
             continue;
           }
-          failingTasks.add(collatedTask.task.taskName);
-        } else if (collatedTask.task.status == TaskStatus.succeeded) {
-          toBePassing.remove(collatedTask.task.taskName);
+          failingTasks.add(task.name);
+        } else if (task.succeeded) {
+          toBePassing.remove(task.name);
         }
       }
     }
@@ -106,6 +109,36 @@ interface class BuildStatusService {
     } else {
       return BuildStatus.failure([...failingTasks]);
     }
+  }
+
+  /// Returns the per-task summaries that the tree status is calculated
+  /// from, one list per commit, newest commit first.
+  ///
+  /// With a status row cache they come from the cached rows, so
+  /// the tasks of a commit that has not changed are not read from
+  /// Firestore again on every call.
+  Future<List<List<TaskOutcome>>> _outcomesOfRecentCommits(
+    RepositorySlug slug, {
+    required String branch,
+  }) async {
+    if (_statusRows case final rows? when _config.flags.statusRowCache) {
+      final commits = await _firestore.queryRecentCommits(
+        limit: numberOfCommitsToReferenceForTreeStatus,
+        slug: slug,
+        branch: branch,
+      );
+      return rows.outcomesOf(
+        [for (final commit in commits) commit.sha],
+        // The tree status gates merges, so never use a row older than this.
+        maxAge: StatusRowCache.recheckAfter,
+      );
+    }
+    final commits = await retrieveCommitStatusFirestore(
+      limit: numberOfCommitsToReferenceForTreeStatus,
+      slug: slug,
+      branch: branch,
+    );
+    return [for (final commit in commits) TaskOutcome.listOf(commit.tasks)];
   }
 
   Future<Set<String>> _getSuppressedTasks(RepositorySlug slug) async {

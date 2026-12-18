@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cocoon_common/core_extensions.dart';
 import 'package:cocoon_common/rpc_model.dart' as rpc_model;
@@ -13,20 +15,27 @@ import '../../cocoon_service.dart';
 import '../request_handling/exceptions.dart';
 import '../request_handling/public_api_request_handler.dart';
 import '../service/build_status_service.dart';
+import '../service/status_row_cache.dart';
 
 final class GetStatus extends PublicApiRequestHandler {
   const GetStatus({
     required super.config,
     required BuildStatusService buildStatusService,
     required FirestoreService firestore,
+    StatusRowCache? statusRows,
     @visibleForTesting DateTime Function() now = DateTime.now,
   }) : _now = now,
        _buildStatusService = buildStatusService,
-       _firestore = firestore;
+       _firestore = firestore,
+       _statusRows = statusRows;
 
   final FirestoreService _firestore;
   final BuildStatusService _buildStatusService;
   final DateTime Function() _now;
+
+  /// If set, and unless the `statusRowCache` flag is turned off, the tasks
+  /// of each commit are read from this cache instead of from Firestore.
+  final StatusRowCache? _statusRows;
 
   static const String kLastCommitShaParam = 'lastCommitSha';
   static const String kBranchParam = 'branch';
@@ -65,10 +74,24 @@ final class GetStatus extends PublicApiRequestHandler {
     } else {
       lastCommitCreated = _now();
     }
+    final created = TimeRange.before(lastCommitCreated, exclusive: true);
+
+    if (_statusRows case final rows? when config.flags.statusRowCache) {
+      return _getFromRows(
+        rows,
+        limit: commitNumber,
+        created: created,
+        branch: branch,
+        slug: slug,
+        // The first page has the commits whose tasks are still running, so
+        // its rows are re-checked against Firestore periodically.
+        maxAge: lastCommitSha == null ? StatusRowCache.recheckAfter : null,
+      );
+    }
 
     final commits = await _buildStatusService.retrieveCommitStatusFirestore(
       limit: commitNumber,
-      created: TimeRange.before(lastCommitCreated, exclusive: true),
+      created: created,
       branch: branch,
       slug: slug,
     );
@@ -77,39 +100,69 @@ final class GetStatus extends PublicApiRequestHandler {
       'Commits': [
         ...commits.map((status) {
           return rpc_model.CommitStatus(
-            commit: rpc_model.Commit(
-              author: rpc_model.CommitAuthor(
-                login: status.commit.author,
-                avatarUrl: status.commit.avatar,
-              ),
-              branch: status.commit.branch,
-              timestamp: status.commit.createTimestamp,
-              sha: status.commit.sha,
-              message: status.commit.message,
-              repository: status.commit.repositoryPath,
-            ),
-            tasks: [
-              ...status.collateTasksByTaskName().map((fullTask) {
-                return rpc_model.Task(
-                  attempts: fullTask.task.currentAttempt,
-                  buildNumberList: fullTask.buildList,
-                  builderName: fullTask.task.taskName,
-                  createTimestamp: fullTask.task.createTimestamp,
-                  startTimestamp: fullTask.task.startTimestamp,
-                  endTimestamp: fullTask.task.endTimestamp,
-                  isBringup: fullTask.task.bringup,
-                  isFlaky:
-                      fullTask.didAtLeastOneFailureOccur &&
-                      fullTask.totalSubTasks > 1,
-                  status: fullTask.task.status,
-                  lastAttemptFailed: fullTask.lastCompletedAttemptWasFailure,
-                  currentBuildNumber: fullTask.task.buildNumber,
-                );
-              }),
-            ],
+            commit: _commitOf(status.commit),
+            tasks: StatusRow.tasksOf(status.collateTasksByTaskName()),
           );
         }),
       ],
     });
+  }
+
+  /// Builds the same response as [get] does without rows, byte for byte,
+  /// but reads a commit's tasks from Firestore only when [rows] has no
+  /// usable row for that commit.
+  ///
+  /// The list of commits is still read from Firestore on every call: it is
+  /// a single query, and which commits are on the page changes more often
+  /// than anything else.
+  Future<Response> _getFromRows(
+    StatusRowCache rows, {
+    required int limit,
+    required TimeRange created,
+    required String branch,
+    required RepositorySlug slug,
+    required Duration? maxAge,
+  }) async {
+    final commits = await _firestore.queryRecentCommits(
+      limit: limit,
+      created: created,
+      branch: branch,
+      slug: slug,
+    );
+    final tasks = await rows.tasksJsonOf([
+      for (final commit in commits) commit.sha,
+    ], maxAge: maxAge);
+
+    // {"Commits":[{"Commit":{...},"Tasks":[...]},...]}
+    final body = BytesBuilder(copy: false)..add(utf8.encode('{"Commits":['));
+    for (final (index, commit) in commits.indexed) {
+      body
+        ..add(utf8.encode(index == 0 ? '{"Commit":' : ',{"Commit":'))
+        ..add(_json.convert(_commitOf(commit)))
+        ..add(utf8.encode(',"Tasks":'))
+        ..add(tasks[index])
+        ..add(utf8.encode('}'));
+    }
+    body.add(utf8.encode(']}'));
+    return Response.stream(
+      Stream.value(body.takeBytes()),
+      contentType: kContentTypeJson,
+    );
+  }
+
+  static final _json = JsonUtf8Encoder();
+
+  static rpc_model.Commit _commitOf(Commit commit) {
+    return rpc_model.Commit(
+      author: rpc_model.CommitAuthor(
+        login: commit.author,
+        avatarUrl: commit.avatar,
+      ),
+      branch: commit.branch,
+      timestamp: commit.createTimestamp,
+      sha: commit.sha,
+      message: commit.message,
+      repository: commit.repositoryPath,
+    );
   }
 }

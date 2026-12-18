@@ -205,6 +205,21 @@ mixin FirestoreQueries {
     );
   }
 
+  /// Returns the tasks that were written after [since], oldest write first.
+  ///
+  /// The write time is [Task.fieldUpdateTimestamp], which Firestore sets on
+  /// every task write made through [FirestoreService]. A task without that
+  /// field (one that has not been written since the field was introduced)
+  /// is not returned.
+  Future<List<Task>> queryTasksWrittenAfter(DateTime since) async {
+    final documents = await query(
+      kTaskCollectionId,
+      {'${Task.fieldUpdateTimestamp} >': since},
+      orderMap: {Task.fieldUpdateTimestamp: kQueryOrderAscending},
+    );
+    return [...documents.map(Task.fromDocument)];
+  }
+
   /// Queries the last [commitLimit] commits, and returns the commit and tasks.
   ///
   /// For tasks with multiple attempts, only the most recent task is returned.
@@ -553,6 +568,8 @@ class FirestoreService with FirestoreQueries {
       return comparisonOject.toValue();
     } else if (comparisonOject is List) {
       return comparisonOject.toValue();
+    } else if (comparisonOject is DateTime) {
+      return Value(timestampValue: comparisonOject.toUtc().toIso8601String());
     }
     return (comparisonOject as String).toValue();
   }

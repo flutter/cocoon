@@ -3,7 +3,9 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:io' show File;
 
+import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/cocoon_service.dart';
@@ -11,21 +13,32 @@ import 'package:cocoon_service/server.dart';
 import 'package:cocoon_service/src/request_handling/http_io.dart';
 import 'package:cocoon_service/src/service/commit_service.dart';
 import 'package:cocoon_service/src/service/log_analyzer.dart';
+import 'package:cocoon_service/src/service/status_row_cache.dart';
 import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
 
 void main() {
   useTestLoggerPerTest();
 
-  Server buildServer({Config? config, FakeCloudKmsService? cloudKms}) {
+  Server buildServer({
+    Config? config,
+    FakeCloudKmsService? cloudKms,
+    bool statusRows = false,
+    bool fromScheduler = true,
+    FakeFirestoreService? firestore,
+  }) {
     final resolvedConfig = config ?? FakeConfig(webhookKeyValue: 'fake-secret');
-    final firestore = FakeFirestoreService();
+    firestore ??= FakeFirestoreService();
+    final cache = CacheService.inMemory();
     final bigQuery = MockBigQueryService();
     return createServer(
       config: resolvedConfig,
-      cache: CacheService.inMemory(),
+      cache: cache,
       cloudKms: cloudKms ?? FakeCloudKmsService(),
       dashboardAuthProvider: FakeDashboardAuthentication(),
-      cronAuthProvider: FakeDashboardAuthentication(),
+      cronAuthProvider: FakeDashboardAuthentication(
+        authenticated: fromScheduler,
+      ),
       presubmitAuthProvider: FakeDashboardAuthentication(),
       swarmingAuthProvider: FakeDashboardAuthentication(),
       branchService: BranchService(
@@ -53,6 +66,9 @@ void main() {
         config: FakeConfig(webhookKeyValue: 'fake-secret'),
       ),
       logAnalyzer: FakeLogAnalyzer(),
+      statusRows: statusRows
+          ? StatusRowCache(cache: cache, firestore: firestore)
+          : null,
     );
   }
 
@@ -87,6 +103,83 @@ void main() {
     );
     expect(jsonDecode(request.response.body), <String, Object?>{
       'keys': <Map<String, Object?>>[jwk.toJson()],
+    });
+  });
+
+  group('GET /api/scheduler/refresh-status-rows', () {
+    const path = '/api/scheduler/refresh-status-rows';
+
+    test('runs the job that keeps the status rows up to date', () async {
+      final server = buildServer(statusRows: true);
+
+      final request = FakeHttpRequest(path: path);
+      await server(request.toRequest());
+
+      expect(request.response.statusCode, HttpStatus.ok);
+      expect(jsonDecode(request.response.body), {
+        'NewGeneration': true,
+        'TasksChanged': 0,
+        'RowsRebuilt': 0,
+      });
+    });
+
+    test('is for the scheduler only', () async {
+      final server = buildServer(statusRows: true, fromScheduler: false);
+
+      final request = FakeHttpRequest(path: path);
+      await server(request.toRequest());
+
+      expect(request.response.statusCode, HttpStatus.unauthorized);
+    });
+
+    test('keeps the rows that GET /api/public/get-status answers '
+        'from', () async {
+      final firestore = FakeFirestoreService()
+        ..putDocuments([
+          generateFirestoreCommit(1, sha: 'abc123'),
+          generateFirestoreTask(1, commitSha: 'abc123'),
+        ]);
+      final server = buildServer(statusRows: true, firestore: firestore);
+      await server(FakeHttpRequest(path: path).toRequest());
+
+      Future<String> statusOf({required String page}) async {
+        final request = FakeHttpRequest(
+          path: '/api/public/get-status',
+          // Each a request of its own to the cache of responses.
+          queryParametersValue: {'page': page},
+        );
+        await server(request.toRequest());
+        expect(request.response.statusCode, HttpStatus.ok);
+        return request.response.body;
+      }
+
+      final before = await statusOf(page: 'first');
+      expect(before, contains('"Sha":"abc123"'));
+      expect(before, contains('"BuilderName":"task1"'));
+
+      // Behind the back of the server: nothing but the task itself tells of
+      // this write, so the row is as it was.
+      firestore.putDocument(
+        generateFirestoreTask(
+          1,
+          commitSha: 'abc123',
+          status: TaskStatus.failed,
+        ),
+      );
+      expect(await statusOf(page: 'second'), before);
+    });
+
+    test('is requested once a minute', () {
+      final cron = loadYaml(File('../cron.yaml').readAsStringSync()) as YamlMap;
+      final jobs = [
+        for (final job in cron['cron'] as YamlList)
+          if ((job as YamlMap)['url'] == path) job,
+      ];
+
+      expect(jobs, hasLength(1));
+      expect(jobs.single['schedule'], 'every 1 minutes');
+      // To the service that this server is: the default one.
+      expect(jobs.single['target'], isNull);
     });
   });
 }

@@ -763,6 +763,7 @@ abstract base class _FakeInMemoryFirestoreService
       final String v => v == fieldValue?.stringValue,
       final int v => v == int.tryParse(fieldValue?.integerValue ?? ''),
       final bool v => v == fieldValue?.booleanValue,
+      final DateTime v => _timeOf(fieldValue)?.isAtSameMomentAs(v) ?? false,
       _ => false,
     };
   }
@@ -771,8 +772,13 @@ abstract base class _FakeInMemoryFirestoreService
     return switch (rawValue) {
       final String v => fieldValue.stringValue?.compareTo(v),
       final int v => int.tryParse(fieldValue.integerValue ?? '')?.compareTo(v),
+      final DateTime v => _timeOf(fieldValue)?.compareTo(v),
       _ => throw UnimplementedError('"${rawValue.runtimeType}" filter'),
     };
+  }
+
+  static DateTime? _timeOf(Value? fieldValue) {
+    return DateTime.tryParse(fieldValue?.timestampValue ?? '');
   }
 
   static int _compareValues(Value a, Value b) {
