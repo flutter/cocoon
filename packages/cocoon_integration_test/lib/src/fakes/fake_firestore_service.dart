@@ -6,8 +6,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cocoon_service/src/model/firestore/base.dart';
-import 'package:cocoon_service/src/model/firestore/task.dart'
-    show kTaskCollectionId;
 import 'package:cocoon_service/src/service/config.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:googleapis/firestore/v1.dart';
@@ -36,6 +34,7 @@ abstract base class _FakeInMemoryFirestoreService
     _failOnTransactionCommit = false;
     _clearAfterTransactionFailure = false;
     rollbacks.clear();
+    now = DateTime.now;
   }
 
   @protected
@@ -84,11 +83,12 @@ abstract base class _FakeInMemoryFirestoreService
     return result;
   }
 
-  /// What time it is for this fake.
+  /// The clock of this fake. [reset] restores [DateTime.now].
   ///
-  /// It is the time of every write: of the create and update times of the
-  /// documents written, and of a field that a write asks Firestore to set to
-  /// the time of the request.
+  /// A write uses one reading of it for the create and update times of the
+  /// document and for every field that the write sets to the time of the
+  /// request. All writes of a transaction share one reading. It is also the
+  /// read time that [batchGetDocuments] reports.
   DateTime Function() now = DateTime.now;
 
   DateTime _now() => now();
@@ -165,7 +165,9 @@ abstract base class _FakeInMemoryFirestoreService
   /// a new document, and the _previous_ [Document.createTime] is used for a
   /// pre-existing document.
   ///
-  /// If [updated] is set, it is used, otherwise [DateTime.now] is used.
+  /// If [updated] is set, it is used, otherwise [DateTime.now] is used. It is
+  /// also the value of every field that [updateTransforms] sets to the time
+  /// of the request.
   ///
   /// Returns a clone of the newly inserted document.
   Document putDocument(
@@ -204,10 +206,9 @@ abstract base class _FakeInMemoryFirestoreService
       }
     }
 
+    final writeTime = (updated ?? _now()).toUtc().toIso8601String();
     for (final transform in updateTransforms ?? const <FieldTransform>[]) {
-      final path = transform.fieldPath;
-      if (path != null && transform.setToServerValue == 'REQUEST_TIME') {
-        fields[path] = Value(timestampValue: _now().toUtc().toIso8601String());
+      if (_setToRequestTime(fields, transform, writeTime)) {
         continue;
       }
       final field = fields[transform.fieldPath];
@@ -251,9 +252,27 @@ abstract base class _FakeInMemoryFirestoreService
           created?.toUtc().toIso8601String() ??
           existing?.createTime ??
           _now().toUtc().toIso8601String(),
-      updateTime: (updated ?? _now()).toUtc().toIso8601String(),
+      updateTime: writeTime,
     );
     return _clone(_documents[name]!);
+  }
+
+  /// If [transform] sets a field to the time of the request, sets that field
+  /// in [fields] to [writeTime] and returns `true`. Otherwise returns `false`.
+  static bool _setToRequestTime(
+    Map<String, Value> fields,
+    FieldTransform transform,
+    String writeTime,
+  ) {
+    if (transform.setToServerValue != 'REQUEST_TIME') {
+      return false;
+    }
+    final path = transform.fieldPath;
+    if (path == null || path.isEmpty) {
+      throw ArgumentError.value(path, 'fieldPath', 'must be non-empty');
+    }
+    fields[path] = Value(timestampValue: writeTime);
+    return true;
   }
 
   /// Stores multiple [documents].
@@ -334,7 +353,10 @@ abstract base class _FakeInMemoryFirestoreService
   }
 
   /// Same as [batchWriteDocuments], but does not yield the microtask loop.
-  List<Status> _batchWriteSync(List<Write> writes) {
+  ///
+  /// If [updated] is set, it is the time of every write, as in a
+  /// transaction. Otherwise each write reads the clock for itself.
+  List<Status> _batchWriteSync(List<Write> writes, {DateTime? updated}) {
     final response = <Status>[];
     // As the real service does before it sends them.
     for (final write in FirestoreService.withTaskWriteTimes(writes)) {
@@ -358,11 +380,6 @@ abstract base class _FakeInMemoryFirestoreService
             response.add(Status(code: 9, message: '"$name" does not exist'));
             continue;
           }
-          putDocument(
-            document,
-            fieldMask: write.updateMask?.fieldPaths,
-            updateTransforms: write.updateTransforms,
-          );
 
         // Must not find an existing document and insert.
         case final p? when p.exists == false:
@@ -371,20 +388,17 @@ abstract base class _FakeInMemoryFirestoreService
             response.add(Status(code: 9, message: '"$name" already exists'));
             continue;
           }
-          putDocument(
-            document,
-            fieldMask: write.updateMask?.fieldPaths,
-            updateTransforms: write.updateTransforms,
-          );
 
         // Upsert: update if existing and insert if missing.
         default:
-          putDocument(
-            document,
-            fieldMask: write.updateMask?.fieldPaths,
-            updateTransforms: write.updateTransforms,
-          );
+          break;
       }
+      putDocument(
+        document,
+        updated: updated,
+        fieldMask: write.updateMask?.fieldPaths,
+        updateTransforms: write.updateTransforms,
+      );
       response.add(Status(code: 0));
     }
     return response;
@@ -444,15 +458,7 @@ abstract base class _FakeInMemoryFirestoreService
     required String collectionId,
     String? documentId,
   }) async {
-    if (collectionId == kTaskCollectionId) {
-      // As the real service.
-      throw ArgumentError.value(
-        collectionId,
-        'collectionId',
-        'Tasks are not created with createDocument, which cannot record '
-            'when they were written',
-      );
-    }
+    FirestoreService.validateCreateCollection(collectionId);
     final Document? exists;
     if (documentId != null) {
       exists = tryPeekDocumentByPath(collectionId, documentId);
@@ -490,7 +496,9 @@ abstract base class _FakeInMemoryFirestoreService
     // writes to a document, i.e. there are not multiple writes each writing
     // to the same document.
     final beforeTransaction = _documents.map((k, v) => MapEntry(k, _clone(v)));
-    final result = _batchWriteSync(writes);
+    // All writes of a transaction have the same time.
+    final commitTime = _now();
+    final result = _batchWriteSync(writes, updated: commitTime);
     if (_failOnTransactionCommit || result.any((r) => r.code != 0)) {
       _documents
         ..clear()
@@ -513,7 +521,7 @@ abstract base class _FakeInMemoryFirestoreService
       );
     }
 
-    final updated = _now().toUtc().toIso8601String();
+    final updated = commitTime.toUtc().toIso8601String();
     return CommitResponse(
       commitTime: updated,
       writeResults: List.generate(

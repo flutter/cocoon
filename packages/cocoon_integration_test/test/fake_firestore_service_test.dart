@@ -4,12 +4,24 @@
 
 import 'dart:io';
 
+import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/testing.dart';
 import 'package:cocoon_server_test/test_logging.dart';
+import 'package:cocoon_service/src/model/firestore/task.dart';
 import 'package:cocoon_service/src/service/firestore.dart';
 import 'package:googleapis/firestore/v1.dart' as g;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+
+/// Matches an [ArgumentError] about the argument [name] whose message
+/// contains [message].
+Matcher _throwsArgumentError(String name, String message) {
+  return throwsA(
+    isA<ArgumentError>()
+        .having((e) => e.name, 'name', name)
+        .having((e) => '${e.message}', 'message', contains(message)),
+  );
+}
 
 void main() {
   useTestLoggerPerTest();
@@ -1116,5 +1128,187 @@ void main() {
       );
       expect(result, isNull);
     });
+  });
+
+  group('updateTimestamp of tasks', () {
+    final task = generateFirestoreTask(1, commitSha: 'abc123');
+    final commit = generateFirestoreCommit(1, sha: 'abc123');
+    late DateTime now;
+
+    setUp(() {
+      now = DateTime.utc(2026, 12, 17, 8);
+      firestore.now = () => now;
+    });
+
+    String? updateTimestampOf(g.Document document) {
+      return firestore
+          .peekDocumentByName(document.name!)
+          .fields![Task.fieldUpdateTimestamp]
+          ?.timestampValue;
+    }
+
+    test('is set by a batch write, with each kind of precondition', () async {
+      // The document must not exist.
+      await firestore.batchWriteDocuments(
+        g.BatchWriteRequest(writes: documentsToWrites([task], exists: false)),
+        kDatabase,
+      );
+      expect(updateTimestampOf(task), '2026-12-17T08:00:00.000Z');
+
+      // The document must exist.
+      now = now.add(const Duration(minutes: 1));
+      await firestore.batchWriteDocuments(
+        g.BatchWriteRequest(
+          writes: [
+            Task.patchStatus(
+              TaskId.parse(task.name!.split('/').last),
+              TaskStatus.inProgress,
+            ),
+          ],
+        ),
+        kDatabase,
+      );
+      expect(updateTimestampOf(task), '2026-12-17T08:01:00.000Z');
+      expect(
+        Task.fromDocument(firestore.peekDocumentByName(task.name!)).status,
+        TaskStatus.inProgress,
+      );
+
+      // No precondition.
+      now = now.add(const Duration(minutes: 1));
+      await firestore.batchWriteDocuments(
+        g.BatchWriteRequest(writes: documentsToWrites([task])),
+        kDatabase,
+      );
+      expect(updateTimestampOf(task), '2026-12-17T08:02:00.000Z');
+    });
+
+    test('is set by writeViaTransaction and by commit', () async {
+      await firestore.writeViaTransaction(
+        documentsToWrites([task], exists: false),
+      );
+      expect(updateTimestampOf(task), '2026-12-17T08:00:00.000Z');
+
+      now = now.add(const Duration(minutes: 1));
+      await firestore.commit(
+        await firestore.beginTransaction(),
+        documentsToWrites([task]),
+      );
+      expect(updateTimestampOf(task), '2026-12-17T08:01:00.000Z');
+    });
+
+    test('is not set on other documents, or on a task stored with '
+        'putDocument', () async {
+      await firestore.batchWriteDocuments(
+        g.BatchWriteRequest(writes: documentsToWrites([commit], exists: false)),
+        kDatabase,
+      );
+      firestore.putDocument(task);
+
+      expect(updateTimestampOf(commit), isNull);
+      expect(updateTimestampOf(task), isNull);
+    });
+
+    test('is the same for all writes of a transaction, and equal to their '
+        'update time', () async {
+      // A clock that advances every time it is read.
+      firestore.now = () => now = now.add(const Duration(seconds: 1));
+      final other = generateFirestoreTask(2, commitSha: 'abc123');
+
+      final response = await firestore.writeViaTransaction(
+        documentsToWrites([task, other], exists: false),
+      );
+
+      expect(response.commitTime, isNotNull);
+      for (final document in [task, other]) {
+        expect(updateTimestampOf(document), response.commitTime);
+        expect(
+          firestore.peekDocumentByName(document.name!).updateTime,
+          response.commitTime,
+        );
+      }
+      expect(
+        [for (final result in response.writeResults!) result.updateTime],
+        [response.commitTime, response.commitTime],
+      );
+    });
+
+    test('is equal to the update time of the document in a batch '
+        'write', () async {
+      firestore.now = () => now = now.add(const Duration(seconds: 1));
+
+      await firestore.batchWriteDocuments(
+        g.BatchWriteRequest(writes: documentsToWrites([task], exists: false)),
+        kDatabase,
+      );
+
+      expect(updateTimestampOf(task), isNotNull);
+      expect(
+        updateTimestampOf(task),
+        firestore.peekDocumentByName(task.name!).updateTime,
+      );
+    });
+
+    test('is the time given to putDocument, when one is given', () {
+      final document = firestore.putDocument(
+        task,
+        updated: DateTime.utc(2026, 12, 1),
+        updateTransforms: [
+          g.FieldTransform(
+            fieldPath: Task.fieldUpdateTimestamp,
+            setToServerValue: 'REQUEST_TIME',
+          ),
+        ],
+      );
+
+      expect(document.updateTime, '2026-12-01T00:00:00.000Z');
+      expect(updateTimestampOf(task), '2026-12-01T00:00:00.000Z');
+    });
+
+    test('createDocument rejects tasks', () async {
+      await expectLater(
+        firestore.createDocument(task, collectionId: kTaskCollectionId),
+        _throwsArgumentError('collectionId', 'createDocument'),
+      );
+      expect(firestore.tryPeekDocumentByName(task.name!), isNull);
+    });
+
+    test('rejects a REQUEST_TIME transform that names no field', () {
+      for (final fieldPath in [null, '']) {
+        expect(
+          () => firestore.putDocument(
+            task,
+            updateTransforms: [
+              g.FieldTransform(
+                fieldPath: fieldPath,
+                setToServerValue: 'REQUEST_TIME',
+              ),
+            ],
+          ),
+          _throwsArgumentError('fieldPath', 'must be non-empty'),
+          reason: 'fieldPath: $fieldPath',
+        );
+      }
+      expect(firestore.tryPeekDocumentByName(task.name!), isNull);
+    });
+  });
+
+  test('reset restores the clock', () {
+    final document = g.Document(
+      name: firestore.resolveDocumentName('messages', 'doc1'),
+    );
+    firestore.now = () => DateTime.utc(2001);
+    expect(
+      firestore.putDocument(document).updateTime,
+      '2001-01-01T00:00:00.000Z',
+    );
+
+    firestore.reset();
+
+    final before = DateTime.now();
+    final updateTime = DateTime.parse(
+      firestore.putDocument(document).updateTime!,
+    );
+    expect(updateTime.isBefore(before), isFalse);
   });
 }
