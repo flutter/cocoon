@@ -34,6 +34,7 @@ abstract base class _FakeInMemoryFirestoreService
     _failOnTransactionCommit = false;
     _clearAfterTransactionFailure = false;
     rollbacks.clear();
+    now = DateTime.now;
   }
 
   @protected
@@ -82,7 +83,15 @@ abstract base class _FakeInMemoryFirestoreService
     return result;
   }
 
-  DateTime _now() => DateTime.now();
+  /// The clock of this fake. [reset] restores [DateTime.now].
+  ///
+  /// A write uses one reading of it for the create and update times of the
+  /// document and for every field that the write sets to the time of the
+  /// request. All writes of a transaction share one reading. It is also the
+  /// read time that [batchGetDocuments] reports.
+  DateTime Function() now = DateTime.now;
+
+  DateTime _now() => now();
 
   Document _clone(Document other) {
     return Document(
@@ -156,7 +165,9 @@ abstract base class _FakeInMemoryFirestoreService
   /// a new document, and the _previous_ [Document.createTime] is used for a
   /// pre-existing document.
   ///
-  /// If [updated] is set, it is used, otherwise [DateTime.now] is used.
+  /// If [updated] is set, it is used, otherwise [DateTime.now] is used. It is
+  /// also the value of every field that [updateTransforms] sets to the time
+  /// of the request.
   ///
   /// Returns a clone of the newly inserted document.
   Document putDocument(
@@ -195,7 +206,12 @@ abstract base class _FakeInMemoryFirestoreService
       }
     }
 
-    for (final transform in updateTransforms ?? const <FieldTransform>[]) {
+    final writeTime = (updated ?? _now()).toUtc().toIso8601String();
+    for (final transform in _applyRequestTimes(
+      fields,
+      updateTransforms,
+      writeTime,
+    )) {
       final field = fields[transform.fieldPath];
       if (field == null) {
         if (transform.appendMissingElements != null) {
@@ -237,9 +253,32 @@ abstract base class _FakeInMemoryFirestoreService
           created?.toUtc().toIso8601String() ??
           existing?.createTime ??
           _now().toUtc().toIso8601String(),
-      updateTime: (updated ?? _now()).toUtc().toIso8601String(),
+      updateTime: writeTime,
     );
     return _clone(_documents[name]!);
+  }
+
+  /// Applies the [transforms] that set a field to the time of the request:
+  /// each of those fields is set to [writeTime] in [fields]. Returns the
+  /// other transforms.
+  static List<FieldTransform> _applyRequestTimes(
+    Map<String, Value> fields,
+    List<FieldTransform>? transforms,
+    String writeTime,
+  ) {
+    final others = <FieldTransform>[];
+    for (final transform in transforms ?? const <FieldTransform>[]) {
+      if (transform.setToServerValue != 'REQUEST_TIME') {
+        others.add(transform);
+        continue;
+      }
+      final path = transform.fieldPath;
+      if (path == null || path.isEmpty) {
+        throw ArgumentError.value(path, 'fieldPath', 'must be non-empty');
+      }
+      fields[path] = Value(timestampValue: writeTime);
+    }
+    return others;
   }
 
   /// Stores multiple [documents].
@@ -320,9 +359,13 @@ abstract base class _FakeInMemoryFirestoreService
   }
 
   /// Same as [batchWriteDocuments], but does not yield the microtask loop.
-  List<Status> _batchWriteSync(List<Write> writes) {
+  ///
+  /// If [updated] is set, it is the time of every write, as in a
+  /// transaction. Otherwise each write reads the clock for itself.
+  List<Status> _batchWriteSync(List<Write> writes, {DateTime? updated}) {
     final response = <Status>[];
-    for (final write in writes) {
+    // As the real service does before it sends them.
+    for (final write in FirestoreService.withTaskWriteTimes(writes)) {
       final document = write.update;
       if (document == null) {
         response.add(Status(code: 3, message: 'Missing "update" field'));
@@ -343,7 +386,6 @@ abstract base class _FakeInMemoryFirestoreService
             response.add(Status(code: 9, message: '"$name" does not exist'));
             continue;
           }
-          putDocument(document, fieldMask: write.updateMask?.fieldPaths);
 
         // Must not find an existing document and insert.
         case final p? when p.exists == false:
@@ -352,16 +394,17 @@ abstract base class _FakeInMemoryFirestoreService
             response.add(Status(code: 9, message: '"$name" already exists'));
             continue;
           }
-          putDocument(document, fieldMask: write.updateMask?.fieldPaths);
 
         // Upsert: update if existing and insert if missing.
         default:
-          putDocument(
-            document,
-            fieldMask: write.updateMask?.fieldPaths,
-            updateTransforms: write.updateTransforms,
-          );
+          break;
       }
+      putDocument(
+        document,
+        updated: updated,
+        fieldMask: write.updateMask?.fieldPaths,
+        updateTransforms: write.updateTransforms,
+      );
       response.add(Status(code: 0));
     }
     return response;
@@ -421,6 +464,7 @@ abstract base class _FakeInMemoryFirestoreService
     required String collectionId,
     String? documentId,
   }) async {
+    FirestoreService.validateCreateCollection(collectionId);
     final Document? exists;
     if (documentId != null) {
       exists = tryPeekDocumentByPath(collectionId, documentId);
@@ -458,7 +502,9 @@ abstract base class _FakeInMemoryFirestoreService
     // writes to a document, i.e. there are not multiple writes each writing
     // to the same document.
     final beforeTransaction = _documents.map((k, v) => MapEntry(k, _clone(v)));
-    final result = _batchWriteSync(writes);
+    // All writes of a transaction have the same time.
+    final commitTime = _now();
+    final result = _batchWriteSync(writes, updated: commitTime);
     if (_failOnTransactionCommit || result.any((r) => r.code != 0)) {
       _documents
         ..clear()
@@ -481,7 +527,7 @@ abstract base class _FakeInMemoryFirestoreService
       );
     }
 
-    final updated = _now().toUtc().toIso8601String();
+    final updated = commitTime.toUtc().toIso8601String();
     return CommitResponse(
       commitTime: updated,
       writeResults: List.generate(

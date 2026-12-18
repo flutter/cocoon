@@ -351,17 +351,133 @@ class FirestoreService with FirestoreQueries {
   /// A document name is automatically generated if [documentId] is omitted.
   ///
   /// If the document already exists, a 409 [DetailedApiRequestError] is thrown.
+  ///
+  /// Tasks cannot be created with this method; see
+  /// [validateCreateCollection].
   Future<Document> createDocument(
     Document document, {
     required String collectionId,
     String? documentId,
   }) async {
+    validateCreateCollection(collectionId);
     return _api.projects.databases.documents.createDocument(
       document,
       '$kDatabase/documents',
       collectionId,
       documentId: documentId,
     );
+  }
+
+  /// Throws an [ArgumentError] if documents of [collectionId] must not be
+  /// created with [createDocument].
+  ///
+  /// That is the case for tasks: a `createDocument` request cannot carry the
+  /// field transform that sets [Task.fieldUpdateTimestamp] (see
+  /// [withTaskWriteTimes]). Create tasks with [batchWriteDocuments],
+  /// [commit] or [writeViaTransaction] instead.
+  static void validateCreateCollection(String collectionId) {
+    if (collectionId == kTaskCollectionId) {
+      throw ArgumentError.value(
+        collectionId,
+        'collectionId',
+        'Tasks cannot be created with createDocument, which cannot set '
+            '${Task.fieldUpdateTimestamp}',
+      );
+    }
+  }
+
+  /// Returns [writes] with every write to a task changed so that Firestore
+  /// sets [Task.fieldUpdateTimestamp] to its server time as part of the
+  /// write.
+  ///
+  /// Every method of this class that sends writes passes them through this
+  /// method, so that Firestore can be queried for the tasks written since a
+  /// given time. The [Write] objects that are passed in are not modified.
+  static List<Write> withTaskWriteTimes(List<Write>? writes) {
+    return [
+      for (final write in writes ?? const <Write>[]) _withTaskWriteTime(write),
+    ];
+  }
+
+  /// Returns [write] unchanged unless it writes to a task; see
+  /// [withTaskWriteTimes].
+  static Write _withTaskWriteTime(Write write) {
+    if (write.update case final task? when _isTask(task.name)) {
+      return Write(
+        currentDocument: write.currentDocument,
+        // The value always comes from Firestore: a value that the document
+        // was read with is not written back.
+        update: Document(
+          name: task.name,
+          fields: {...?task.fields}..remove(Task.fieldUpdateTimestamp),
+        ),
+        // A mask stays a mask even when it becomes empty: a write without
+        // a mask replaces the whole document.
+        updateMask: switch (write.updateMask) {
+          null => null,
+          final mask => DocumentMask(
+            fieldPaths: [
+              for (final path in mask.fieldPaths ?? const <String>[])
+                if (!_isUpdateTimestamp(path)) path,
+            ],
+          ),
+        },
+        updateTransforms: _withUpdateTimestamp(write.updateTransforms),
+      );
+    }
+    // A write that only transforms fields changes the task as well.
+    if (write.transform case final transform?
+        when _isTask(transform.document)) {
+      return Write(
+        currentDocument: write.currentDocument,
+        transform: DocumentTransform(
+          document: transform.document,
+          fieldTransforms: _withUpdateTimestamp(transform.fieldTransforms),
+        ),
+      );
+    }
+    return write;
+  }
+
+  /// Returns [transforms] followed by the transform that sets
+  /// [Task.fieldUpdateTimestamp] to the time of the request. A transform of
+  /// that field that is already in [transforms] is dropped.
+  static List<FieldTransform> _withUpdateTimestamp(
+    List<FieldTransform>? transforms,
+  ) {
+    return [
+      for (final transform in transforms ?? const <FieldTransform>[])
+        if (!_isUpdateTimestamp(transform.fieldPath)) transform,
+      FieldTransform(
+        fieldPath: Task.fieldUpdateTimestamp,
+        setToServerValue: 'REQUEST_TIME',
+      ),
+    ];
+  }
+
+  /// Whether [fieldPath] is [Task.fieldUpdateTimestamp], as it is or quoted
+  /// with backticks, which Firestore accepts as well.
+  static bool _isUpdateTimestamp(String? fieldPath) {
+    return fieldPath == Task.fieldUpdateTimestamp ||
+        fieldPath == '`${Task.fieldUpdateTimestamp}`';
+  }
+
+  /// Whether [name] is the name of a task document in this database.
+  static bool _isTask(String? name) {
+    return switch (name?.split('/')) {
+      [
+        'projects',
+        Config.flutterGcpProjectId,
+        'databases',
+        Config.flutterGcpFirestoreDatabase,
+        'documents',
+        kTaskCollectionId,
+        final id,
+      ]
+          when id.isNotEmpty =>
+        true,
+      _ => false,
+    };
   }
 
   /// Batch writes documents to Firestore.
@@ -374,7 +490,13 @@ class FirestoreService with FirestoreQueries {
     BatchWriteRequest request,
     String database,
   ) async {
-    return _api.projects.databases.documents.batchWrite(request, database);
+    return _api.projects.databases.documents.batchWrite(
+      BatchWriteRequest(
+        labels: request.labels,
+        writes: withTaskWriteTimes(request.writes),
+      ),
+      database,
+    );
   }
 
   /// Begins a read-write transaction.
@@ -396,7 +518,7 @@ class FirestoreService with FirestoreQueries {
   ) async {
     final request = CommitRequest(
       transaction: transaction.identifier,
-      writes: writes,
+      writes: withTaskWriteTimes(writes),
     );
     return await _api.projects.databases.documents.commit(request, kDatabase);
   }
@@ -418,7 +540,7 @@ class FirestoreService with FirestoreQueries {
         .beginTransaction(beginTransactionRequest, kDatabase);
     final commitRequest = CommitRequest(
       transaction: beginTransactionResponse.transaction,
-      writes: writes,
+      writes: withTaskWriteTimes(writes),
     );
     return _api.projects.databases.documents.commit(commitRequest, kDatabase);
   }
