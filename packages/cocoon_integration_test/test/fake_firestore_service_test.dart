@@ -1265,6 +1265,26 @@ void main() {
       expect(updateTimestampOf(task), '2026-12-01T00:00:00.000Z');
     });
 
+    test('is set together with the other transforms of the write', () {
+      firestore.putDocument(
+        task,
+        updateTransforms: [
+          g.FieldTransform(
+            fieldPath: 'labels',
+            appendMissingElements: g.ArrayValue(values: ['a'.toValue()]),
+          ),
+          g.FieldTransform(
+            fieldPath: Task.fieldUpdateTimestamp,
+            setToServerValue: 'REQUEST_TIME',
+          ),
+        ],
+      );
+
+      final labels = firestore.peekDocumentByName(task.name!).fields!['labels'];
+      expect(labels?.arrayValue?.values?.single.stringValue, 'a');
+      expect(updateTimestampOf(task), '2026-12-17T08:00:00.000Z');
+    });
+
     test('createDocument rejects tasks', () async {
       await expectLater(
         firestore.createDocument(task, collectionId: kTaskCollectionId),

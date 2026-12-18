@@ -207,10 +207,11 @@ abstract base class _FakeInMemoryFirestoreService
     }
 
     final writeTime = (updated ?? _now()).toUtc().toIso8601String();
-    for (final transform in updateTransforms ?? const <FieldTransform>[]) {
-      if (_setToRequestTime(fields, transform, writeTime)) {
-        continue;
-      }
+    for (final transform in _applyRequestTimes(
+      fields,
+      updateTransforms,
+      writeTime,
+    )) {
       final field = fields[transform.fieldPath];
       if (field == null) {
         if (transform.appendMissingElements != null) {
@@ -257,22 +258,27 @@ abstract base class _FakeInMemoryFirestoreService
     return _clone(_documents[name]!);
   }
 
-  /// If [transform] sets a field to the time of the request, sets that field
-  /// in [fields] to [writeTime] and returns `true`. Otherwise returns `false`.
-  static bool _setToRequestTime(
+  /// Applies the [transforms] that set a field to the time of the request:
+  /// each of those fields is set to [writeTime] in [fields]. Returns the
+  /// other transforms.
+  static List<FieldTransform> _applyRequestTimes(
     Map<String, Value> fields,
-    FieldTransform transform,
+    List<FieldTransform>? transforms,
     String writeTime,
   ) {
-    if (transform.setToServerValue != 'REQUEST_TIME') {
-      return false;
+    final others = <FieldTransform>[];
+    for (final transform in transforms ?? const <FieldTransform>[]) {
+      if (transform.setToServerValue != 'REQUEST_TIME') {
+        others.add(transform);
+        continue;
+      }
+      final path = transform.fieldPath;
+      if (path == null || path.isEmpty) {
+        throw ArgumentError.value(path, 'fieldPath', 'must be non-empty');
+      }
+      fields[path] = Value(timestampValue: writeTime);
     }
-    final path = transform.fieldPath;
-    if (path == null || path.isEmpty) {
-      throw ArgumentError.value(path, 'fieldPath', 'must be non-empty');
-    }
-    fields[path] = Value(timestampValue: writeTime);
-    return true;
+    return others;
   }
 
   /// Stores multiple [documents].
