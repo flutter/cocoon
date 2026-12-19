@@ -26,19 +26,33 @@ final class BuildStatusSnapshot extends AppDocument<BuildStatusSnapshot> {
     return docs.isEmpty ? null : BuildStatusSnapshot.fromDocument(docs.first);
   }
 
-  /// Returns the latest _successful_ [BuildStatusSnapshot].
+  /// How many of the most recent snapshots
+  /// [getFirstFailingSinceLatestPassing] looks at.
+  @visibleForTesting
+  static const int maxRecentSnapshots = 100;
+
+  /// Returns the _failing_ [BuildStatusSnapshot] that turned the tree red: the
+  /// first one created after the latest successful snapshot, or the first one
+  /// ever if no successful snapshots exist.
   ///
-  /// If no successful snapshots exist, returns `null`.
-  static Future<BuildStatusSnapshot?> getLatestPassing(
+  /// Only the [maxRecentSnapshots] most recent snapshots are looked at; if all
+  /// of them are failing, the oldest of them is returned.
+  ///
+  /// If the latest snapshot is successful, or no snapshots exist, returns
+  /// `null`.
+  static Future<BuildStatusSnapshot?> getFirstFailingSinceLatestPassing(
     FirestoreService firestore,
   ) async {
     final docs = await firestore.query(
       metadata.collectionId,
-      {'$_fieldStatus =': BuildStatus.success.name},
-      limit: 1,
+      {},
+      limit: maxRecentSnapshots,
       orderMap: {_fieldCreateTimestamp: kQueryOrderDescending},
     );
-    return docs.isEmpty ? null : BuildStatusSnapshot.fromDocument(docs.first);
+    return docs
+        .map(BuildStatusSnapshot.fromDocument)
+        .takeWhile((snapshot) => snapshot.status == BuildStatus.failure)
+        .lastOrNull;
   }
 
   @override

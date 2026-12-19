@@ -198,6 +198,110 @@ void main() {
     );
   });
 
+  group('time to become green', () {
+    Future<void> createSnapshot(
+      BuildStatus status, {
+      required Duration ago,
+      List<String> failingTasks = const [],
+    }) async {
+      await firestore.createDocument(
+        BuildStatusSnapshot(
+          createdOn: alwaysTime.subtract(ago),
+          status: status,
+          failingTasks: failingTasks,
+        ),
+        collectionId: BuildStatusSnapshot.metadata.collectionId,
+      );
+    }
+
+    Future<String> postedMessage() async {
+      await decodeHandlerBody<Map<String, Object?>>();
+      final [String message] = verify(
+        discord.postTreeStatusMessage(captureAny),
+      ).captured;
+      return message;
+    }
+
+    setUp(() {
+      firestore.putDocument(generateFirestoreCommit(1));
+      firestore.putDocument(
+        generateFirestoreTask(1, status: TaskStatus.succeeded, commitSha: '1'),
+      );
+    });
+
+    test('counts from the first failure after the last success', () async {
+      await createSnapshot(BuildStatus.success, ago: const Duration(hours: 3));
+      await createSnapshot(
+        BuildStatus.failure,
+        ago: const Duration(hours: 2),
+        failingTasks: ['Linux foo'],
+      );
+      await createSnapshot(
+        BuildStatus.failure,
+        ago: const Duration(hours: 1),
+        failingTasks: ['Linux foo', 'Mac bar'],
+      );
+
+      expect(
+        await postedMessage(),
+        contains('It took 120 minutes to become green'),
+      );
+    });
+
+    test('does not count failures before the last success', () async {
+      await createSnapshot(
+        BuildStatus.failure,
+        ago: const Duration(hours: 5),
+        failingTasks: ['Mac bar'],
+      );
+      await createSnapshot(BuildStatus.success, ago: const Duration(hours: 3));
+      await createSnapshot(
+        BuildStatus.failure,
+        ago: const Duration(hours: 1),
+        failingTasks: ['Linux foo'],
+      );
+
+      expect(
+        await postedMessage(),
+        contains('It took 60 minutes to become green'),
+      );
+    });
+
+    test('counts from the first snapshot if none was a success', () async {
+      await createSnapshot(
+        BuildStatus.failure,
+        ago: const Duration(hours: 2),
+        failingTasks: ['Linux foo'],
+      );
+      await createSnapshot(
+        BuildStatus.failure,
+        ago: const Duration(hours: 1),
+        failingTasks: ['Linux foo', 'Mac bar'],
+      );
+
+      expect(
+        await postedMessage(),
+        contains('It took 120 minutes to become green'),
+      );
+    });
+
+    test('looks at a limited number of snapshots', () async {
+      const limit = BuildStatusSnapshot.maxRecentSnapshots;
+      for (var minutes = 1; minutes <= limit + 1; minutes++) {
+        await createSnapshot(
+          BuildStatus.failure,
+          ago: Duration(minutes: minutes),
+          failingTasks: ['Linux foo'],
+        );
+      }
+
+      expect(
+        await postedMessage(),
+        contains('It took $limit minutes to become green'),
+      );
+    });
+  });
+
   test('posts on failed -> failed (tasks changed)', () async {
     firestore.putDocument(generateFirestoreCommit(1));
     firestore.putDocument(
