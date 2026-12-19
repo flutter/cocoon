@@ -74,6 +74,16 @@ void main() {
 
   test('verify server can be created', buildServer);
 
+  test('permanently redirects /build.html to /#/build', () async {
+    final server = buildServer();
+    final request = FakeHttpRequest(path: '/build.html');
+
+    await server(request.toRequest());
+
+    expect(request.response.statusCode, HttpStatus.permanentRedirect);
+    expect(request.response.headers.value('location'), '/#/build');
+  });
+
   test('routes GET /api/v1/jwks to GetJwks', () async {
     const cryptoKeyName =
         'projects/flutter-dashboard/locations/global/keyRings/cocoon-jwks/cryptoKeys/pluggable-ci';

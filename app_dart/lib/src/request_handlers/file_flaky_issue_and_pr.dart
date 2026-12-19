@@ -185,7 +185,7 @@ final class FileFlakyIssueAndPR extends ApiRequestHandler {
       repository: slug,
       issueLink: issue.htmlUrl,
       action: SuppressingAction.suppress,
-      note: 'flaky test rate: $threshold',
+      note: 'flaky test rate: ${builderDetail.statistic.flakyRate}',
     );
 
     return true;
