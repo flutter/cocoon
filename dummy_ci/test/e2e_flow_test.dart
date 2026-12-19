@@ -8,6 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
 import 'package:http/http.dart' as http;
@@ -30,7 +31,7 @@ void main() {
       const cocoonCallbackUrl =
           'https://cocoon.example.com/api/v1/partner/callback';
 
-      final cocoonKey = TestEd25519KeyPair.generate();
+      final cocoonKey = TestEcP384KeyPair.testKey2();
       final dummyCiKey = TestEd25519KeyPair.rfc8037();
       final googleOidcKey = TestRsaKeyPair.generate(kid: 'google-e2e-kid');
 

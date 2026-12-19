@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:cocoon_server/es384_jwt_verifier.dart';
 import 'package:cocoon_server/jwks_client.dart';
 import 'package:google_cloud_shelf/google_cloud_shelf.dart';
 import 'package:http/http.dart' as http;
@@ -14,7 +15,6 @@ import 'package:meta/meta.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
-import 'auth/cocoon_jwt_verifier.dart';
 import 'auth/ed25519_jwt_signer.dart';
 import 'auth/oidc_verifier.dart';
 import 'config/dummy_ci_config.dart';
@@ -50,7 +50,7 @@ Handler createDummyCiHandler({
   Random? random,
   String? loggingProjectId,
 }) {
-  final jwtVerifier = CocoonJwtVerifier(
+  final jwtVerifier = Es384JwtVerifier(
     jwksClient: JwksClient(
       jwksUri: Uri.parse(config.cocoonJwksUrl),
       httpClient: httpClient,

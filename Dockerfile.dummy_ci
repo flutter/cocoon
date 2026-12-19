@@ -15,6 +15,7 @@ WORKDIR /app
 # cached independently of source edits.
 COPY packages/cocoon_common/pubspec.yaml /app/packages/cocoon_common/
 COPY packages/cocoon_server/pubspec.yaml /app/packages/cocoon_server/
+COPY packages/cocoon_server_test/pubspec.yaml /app/packages/cocoon_server_test/
 COPY dummy_ci/pubspec.yaml dummy_ci/pubspec.lock /app/dummy_ci/
 
 WORKDIR /app/dummy_ci

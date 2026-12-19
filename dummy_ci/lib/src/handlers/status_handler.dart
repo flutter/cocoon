@@ -5,11 +5,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cocoon_server/es384_jwt_verifier.dart';
 import 'package:cocoon_server/jwks_client.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
-import '../auth/cocoon_jwt_verifier.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/task_record.dart';
 import '../service/task_store.dart';
@@ -24,14 +24,14 @@ final class StatusHandler {
   /// Creates a [StatusHandler].
   StatusHandler({
     required DummyCiConfig config,
-    required CocoonJwtVerifier jwtVerifier,
+    required Es384JwtVerifier jwtVerifier,
     required TaskStore taskStore,
   }) : _config = config,
        _jwtVerifier = jwtVerifier,
        _taskStore = taskStore;
 
   final DummyCiConfig _config;
-  final CocoonJwtVerifier _jwtVerifier;
+  final Es384JwtVerifier _jwtVerifier;
   final TaskStore _taskStore;
 
   /// Handles `GET /status?uid=<uid>`.

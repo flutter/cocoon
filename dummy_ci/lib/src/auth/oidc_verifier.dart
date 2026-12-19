@@ -74,6 +74,7 @@ final class GoogleOidcVerifier implements OidcVerifier {
       algorithm: 'RS256',
       tokenLabel: 'OIDC',
       requireTypHeader: false,
+      requireKeyAlg: false,
       validateKey: _validateRsaKey,
       createException: OidcVerificationException.new,
       clockSkew: clockSkew,
