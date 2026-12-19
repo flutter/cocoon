@@ -56,7 +56,7 @@ final class CallbackResponse {
   final String? detail;
 }
 
-/// HTTP client delivering signed Ed25519 callback JWTs to Cocoon's
+/// HTTP client delivering signed ES384 callback JWTs to Cocoon's
 /// `POST /api/v1/partner/callback` endpoint.
 final class CocoonCallbackClient {
   /// Creates a [CocoonCallbackClient] targeting [callbackUri].

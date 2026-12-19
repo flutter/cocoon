@@ -84,14 +84,17 @@ final class LoadedJwks {
 ///
 /// When [allowPartialResults] is `false` (the default), any failure fetching
 /// or parsing a key version propagates to the caller. When `true`, individual
-/// version failures are skipped and returned on [LoadedJwks.failures] (making
+/// version failures are skipped, passed to [onFailure] (if provided) in
+/// key-version order, and returned on [LoadedJwks.failures] (making
 /// [LoadedJwks.isComplete] `false`) so callers can log them with their own
-/// logger; if every enabled version fails, throws a [StateError].
+/// logger; if every enabled version fails, [onFailure] is called for each
+/// failed version before throwing a [StateError].
 Future<LoadedJwks?> loadCloudKmsJwks({
   required CloudKmsService cloudKms,
   required String cryptoKeyName,
   bool allowPartialResults = false,
   int maxConcurrency = kDefaultMaxConcurrentKmsFetches,
+  void Function(JwksKeyLoadFailure failure)? onFailure,
 }) async {
   if (maxConcurrency < 1) {
     throw RangeError.value(
@@ -126,6 +129,7 @@ Future<LoadedJwks?> loadCloudKmsJwks({
     for (final result in batchResults) {
       if (result.failure case final failure?) {
         failures.add(failure);
+        onFailure?.call(failure);
         continue;
       }
       final jwk = result.jwk!;

@@ -5,7 +5,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:dummy_ci/dummy_ci.dart';
+import 'package:dummy_ci/src/model/ed25519_jwk.dart';
 import 'package:jose_plus/jose.dart';
 import 'package:test/test.dart';
 

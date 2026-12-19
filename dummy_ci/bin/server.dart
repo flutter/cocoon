@@ -4,6 +4,8 @@
 
 import 'dart:io';
 
+import 'package:cocoon_server/cloud_kms_service.dart';
+import 'package:cocoon_server/google_auth_provider.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:google_cloud/google_cloud.dart';
 import 'package:google_cloud_shelf/google_cloud_shelf.dart';
@@ -27,7 +29,7 @@ Future<void> main() async {
       fallbackProjectId: loggingProjectId,
     );
     httpClient = http.Client();
-    cloudKms = await CloudKmsService.fromApplicationDefaultCredentials();
+    cloudKms = await CloudKmsService.from(const GoogleAuthProvider());
     taskStore = FirestoreTaskStore.fromConfig(config);
     taskScheduler = await CloudTasksScheduler.fromApplicationDefaultCredentials(
       config,

@@ -5,8 +5,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:dummy_ci/dummy_ci.dart';
-import 'package:dummy_ci/testing.dart';
+import 'package:dummy_ci/src/fakes/fake_cloud_kms_service.dart';
+import 'package:dummy_ci/src/fakes/test_fixtures.dart';
+import 'package:dummy_ci/src/model/ed25519_jwk.dart';
+import 'package:dummy_ci/src/service/cloud_kms_service.dart';
 import 'package:googleapis/cloudkms/v1.dart' as kms;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
