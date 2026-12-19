@@ -5,11 +5,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cocoon_server/ttl_value.dart';
 import 'package:collection/collection.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
-import '../cache/ttl_value.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/ed25519_jwk.dart';
 import '../service/cloud_kms_service.dart';

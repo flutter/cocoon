@@ -4,9 +4,7 @@
 
 export 'src/auth/cocoon_jwt_verifier.dart';
 export 'src/auth/ed25519_jwt_signer.dart';
-export 'src/auth/jwks_client.dart';
 export 'src/auth/oidc_verifier.dart';
-export 'src/cache/ttl_value.dart';
 export 'src/config/dummy_ci_config.dart';
 export 'src/handlers/complete_run_handler.dart';
 export 'src/handlers/jwks_handler.dart';

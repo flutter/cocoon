@@ -56,21 +56,48 @@ Connect the `flutter/cocoon` repository (`main` branch) directly to Cloud Run in
 - **Authentication:** Allow unauthenticated invocations (endpoints perform application-level JWT/OIDC verification)
 - **Service account:** `dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com`
 - **Source:** Continuously deploy from a repository (`flutter/cocoon`, branch `^main$`)
-- **Build type:** Google Cloud's buildpacks (auto-detects Dart via `pubspec.yaml` and compiles `bin/server.dart`)
-- **Build context directory:** `dummy_ci/`
-- **Included files filter:** `dummy_ci/**`
+- **Build type:** Dockerfile
+- **Build context directory:** `/` (repository root, so `Dockerfile.dummy_ci` can copy shared path dependencies under `packages/`)
+- **Dockerfile path:** `Dockerfile.dummy_ci`
+- **Included files filter:** `dummy_ci/**`, `packages/cocoon_common/pubspec.yaml`, `packages/cocoon_common/lib/**`, `packages/cocoon_server/pubspec.yaml`, `packages/cocoon_server/lib/**`, `Dockerfile.dummy_ci`, `Dockerfile.dummy_ci.dockerignore`
 
-### Manual Source Deployment
+> Note: When switching an existing Cloud Run trigger from Dart buildpacks (`dummy_ci/`) to `Dockerfile.dummy_ci` at `/`, expect the merge commit's buildpacks build to fail (the previous revision stays live; buildpacks scoped to `dummy_ci/` cannot resolve `../packages/cocoon_server`). Update the trigger configuration after merge, then re-run it once (or use Manual Container Deployment below).
 
-Deploy directly from source using Google Cloud's Dart buildpacks (built in GCP, no `Dockerfile` needed):
+### Manual Container Deployment
+
+Build from the repository root using `Dockerfile.dummy_ci` and deploy to Cloud Run (on a fresh project, create `cloud-run-source-deploy` first with `gcloud artifacts repositories create cloud-run-source-deploy --repository-format=docker --location=us-central1 --project=flutter-dashboard-dev`):
 
 ```bash
-gcloud run deploy dummy-ci \
-  --source dummy_ci \
-  --project flutter-dashboard-dev \
-  --region us-central1 \
-  --service-account dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com \
-  --allow-unauthenticated
+(
+  set -euo pipefail
+  cd "$(git rev-parse --show-toplevel)"
+  IMAGE="us-central1-docker.pkg.dev/flutter-dashboard-dev/cloud-run-source-deploy/dummy-ci:$(git rev-parse --short HEAD)"
+  CONFIG="$(mktemp)"
+  trap 'rm -f "$CONFIG"' EXIT
+  cat <<'EOF' > "$CONFIG"
+steps:
+  - name: us-docker.pkg.dev/cloud-builders/ga/v1/docker
+    env: ['DOCKER_BUILDKIT=1']
+    args: ['build', '-f', 'Dockerfile.dummy_ci', '-t', '$_IMAGE', '.']
+images:
+  - '$_IMAGE'
+EOF
+
+  gcloud builds submit \
+    --project flutter-dashboard-dev \
+    --region us-central1 \
+    --ignore-file Dockerfile.dummy_ci.dockerignore \
+    --config "$CONFIG" \
+    --substitutions="_IMAGE=$IMAGE" \
+    .
+
+  gcloud run deploy dummy-ci \
+    --image "$IMAGE" \
+    --project flutter-dashboard-dev \
+    --region us-central1 \
+    --service-account dummy-ci@flutter-dashboard-dev.iam.gserviceaccount.com \
+    --allow-unauthenticated
+)
 ```
 
 ## Cloud KMS Provisioning & Key Rotation

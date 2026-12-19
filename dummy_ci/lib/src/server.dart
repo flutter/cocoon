@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:cocoon_server/jwks_client.dart';
 import 'package:google_cloud_shelf/google_cloud_shelf.dart';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
@@ -15,7 +16,6 @@ import 'package:shelf_router/shelf_router.dart';
 
 import 'auth/cocoon_jwt_verifier.dart';
 import 'auth/ed25519_jwt_signer.dart';
-import 'auth/jwks_client.dart';
 import 'auth/oidc_verifier.dart';
 import 'config/dummy_ci_config.dart';
 import 'handlers/complete_run_handler.dart';

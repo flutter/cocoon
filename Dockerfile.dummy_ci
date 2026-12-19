@@ -1,0 +1,41 @@
+# Copyright 2026 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Multi-stage Cloud Run image for `dummy_ci`, built from the repository root
+# so local path dependencies under `packages/` can be resolved.
+#
+# Dart Docker official images: https://hub.docker.com/_/dart
+# Pinned to a minor release line matching dummy_ci/pubspec.lock (>=3.14.0 <4.0.0).
+FROM dart:3.14 AS build
+
+WORKDIR /app
+
+# Copy only pubspec manifests and lockfile first so dependency resolution is
+# cached independently of source edits.
+COPY packages/cocoon_common/pubspec.yaml /app/packages/cocoon_common/
+COPY packages/cocoon_server/pubspec.yaml /app/packages/cocoon_server/
+COPY dummy_ci/pubspec.yaml dummy_ci/pubspec.lock /app/dummy_ci/
+
+WORKDIR /app/dummy_ci
+RUN dart pub get --enforce-lockfile
+
+WORKDIR /app
+COPY packages/cocoon_common/lib /app/packages/cocoon_common/lib
+COPY packages/cocoon_server/lib /app/packages/cocoon_server/lib
+COPY dummy_ci/bin /app/dummy_ci/bin
+COPY dummy_ci/lib /app/dummy_ci/lib
+
+WORKDIR /app/dummy_ci
+RUN mkdir -p /app/bin && dart compile exe bin/server.dart -o /app/bin/server && chmod 0555 /app/bin/server
+
+# Minimal runtime image containing only the Dart AOT runtime, CA certs, and
+# compiled server binary.
+FROM scratch
+COPY --from=build /runtime/ /
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /app/bin/server /app/bin/server
+
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/app/bin/server"]
