@@ -293,17 +293,46 @@ class RedisCacheService extends CacheService {
 
   Command? _client;
 
+  /// The connection that is being made, while one is.
+  Future<Command>? _connecting;
+
   Future<Command> _getClient() async {
-    if (_client != null) {
-      return _client!;
+    if (_client case final client?) {
+      return client;
     }
-    final connection = RedisConnection();
-    final client = await connection.connect(
+    // However many commands find that there is no connection, one is made:
+    // by the first of them, and the others wait for it. A connection that is
+    // replaced is not closed, so each one too many would stay open for as
+    // long as the server runs.
+    if (_connecting case final connecting?) {
+      return connecting;
+    }
+    final connecting = _connecting = _connect();
+    try {
+      final client = await connecting;
+      // Only adopt the connection if this attempt is still the current one.
+      // If dispose() ran while it was connecting, the callers that are
+      // already waiting still get this connection, but it is not stored, and
+      // a newer attempt is left untouched.
+      if (identical(_connecting, connecting)) {
+        _client = client;
+      }
+      return client;
+    } finally {
+      // Success or failure, this attempt is finished: the next command that
+      // finds no connection starts a new one.
+      if (identical(_connecting, connecting)) {
+        _connecting = null;
+      }
+    }
+  }
+
+  /// Connects to Redis.
+  Future<Command> _connect() {
+    return RedisConnection().connect(
       CacheService.memorystoreUri.host,
       CacheService.memorystoreUri.port,
     );
-    _client = client;
-    return client;
   }
 
   Future<T> _runCommand<T>(Future<T> Function(Command client) action) async {
@@ -312,7 +341,12 @@ class RedisCacheService extends CacheService {
       return await action(client);
     } catch (e) {
       log.warn('Redis command failed, attempting reconnect...', e);
-      _client = null; // Force reconnect
+      // Commands that were sent together fail together when the connection
+      // breaks. The first of them to get here has the connection replaced;
+      // the others must not throw away the new one.
+      if (identical(_client, client)) {
+        _client = null; // Force reconnect
+      }
       client = await _getClient();
       return await action(client);
     }
@@ -461,6 +495,9 @@ class RedisCacheService extends CacheService {
   @override
   Future<void> dispose() async {
     _client = null;
+    // Also drop a connection attempt that is in flight, so that its result
+    // is not stored after dispose().
+    _connecting = null;
   }
 
   @override
