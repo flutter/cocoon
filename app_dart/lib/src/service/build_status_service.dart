@@ -163,12 +163,14 @@ interface class BuildStatusService {
     required String branch,
     TimeRange? created,
   }) async {
+    final timer = Stopwatch()..start();
     final commits = await _firestore.queryRecentCommits(
       limit: limit,
       created: created,
       branch: branch,
       slug: slug,
     );
+    final commitsTime = timer.elapsed;
     // The tasks of each commit are a separate query. They are independent of
     // each other, so issue them together instead of waiting for one commit's
     // tasks before asking for the next commit's: a page of the dashboard is
@@ -178,6 +180,16 @@ interface class BuildStatusService {
         // It's not obvious, but this is ordered by task creation time, descending.
         _firestore.queryAllTasksForCommit(commitSha: commit.sha),
     ].wait;
+    // This is most of the time of a request for the build status or for a
+    // page of the dashboard that is not answered from the cache. With it in
+    // the log, next to the time of the whole request, it can be told how much
+    // of a slow request went into reading from Firestore.
+    log.debug(
+      'Read the statuses of $slug/$branch: '
+      '${commits.length} commits in ${commitsTime.inMilliseconds} ms, '
+      '${tasks.fold(0, (count, of) => count + of.length)} tasks in '
+      '${(timer.elapsed - commitsTime).inMilliseconds} ms',
+    );
     return [
       for (final (index, commit) in commits.indexed)
         CommitTasksStatus(commit, tasks[index]),

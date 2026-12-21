@@ -6,7 +6,9 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:cocoon_common/task_status.dart';
+import 'package:cocoon_common_test/cocoon_common_test.dart';
 import 'package:cocoon_integration_test/testing.dart';
+import 'package:cocoon_server/logging.dart' show log;
 import 'package:cocoon_server_test/test_logging.dart';
 import 'package:cocoon_service/src/model/firestore/commit.dart';
 import 'package:cocoon_service/src/model/firestore/task.dart';
@@ -533,6 +535,39 @@ void main() {
           {'task2', 'task3'},
           {'task1'},
         ],
+      );
+    });
+
+    test('logs how much it read and how long that took', () async {
+      firestore.putDocuments([
+        olderCommit,
+        generateFirestoreTask(1, commitSha: olderCommit.sha),
+        newerCommit,
+        generateFirestoreTask(2, commitSha: newerCommit.sha),
+        generateFirestoreTask(3, commitSha: newerCommit.sha),
+      ]);
+
+      await buildStatusService.retrieveCommitStatusFirestore(
+        slug: slug,
+        limit: 10,
+        branch: 'master',
+      );
+
+      expect(
+        log,
+        bufferedLoggerOf(
+          containsOnce(
+            logThat(
+              message: matches(
+                RegExp(
+                  r'^Read the statuses of flutter/flutter/master: '
+                  r'2 commits in \d+ ms, 3 tasks in \d+ ms$',
+                ),
+              ),
+              severity: atMostInfo,
+            ),
+          ),
+        ),
       );
     });
 
