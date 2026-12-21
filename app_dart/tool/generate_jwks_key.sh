@@ -16,19 +16,22 @@ trap 'rm -f "$ERR_FILE"' EXIT
 
 usage() {
   cat <<'EOF'
-Provisions or rotates an Ed25519 (EC_SIGN_ED25519) asymmetric signing key
-version in Google Cloud KMS for Cocoon Pluggable CI JWKS.
+Provisions or rotates an ECDSA P-384 (EC_SIGN_P384_SHA384 / ES384) asymmetric
+signing key version in Google Cloud KMS for Cocoon Pluggable CI JWKS.
 
 Private keys are generated and stored exclusively inside Google Cloud KMS.
-All ENABLED versions of the CryptoKey are served by GET /api/v1/jwks.
+All ENABLED EC_SIGN_P384_SHA384 versions of the CryptoKey are served by
+GET /api/v1/jwks.
 
 Usage:
   app_dart/tool/generate_jwks_key.sh [options]
 
 Options:
-  --create              Create the Cloud KMS keyring/key (if missing) and a new
-                        Ed25519 key version via gcloud. Without this flag, runs
-                        in dry-run mode and prints the commands.
+  --create              Create the Cloud KMS keyring/key (if missing), update
+                        an existing EC_SIGN_ED25519 key's default algorithm to
+                        ec-sign-p384-sha384, and create a new ES384 key version
+                        via gcloud. Without this flag, runs in dry-run mode and
+                        prints the commands.
   --project <id>        GCP project ID (default: flutter-dashboard).
   --location <loc>      Cloud KMS location (default: global).
   --keyring <name>      Cloud KMS key ring ID (default: cocoon-jwks).
@@ -157,15 +160,18 @@ Dry-run for Cloud KMS CryptoKey: $CRYPTO_KEY_NAME
 Commands that will be run with --create:
   1. gcloud kms keyrings create $KEYRING --location=$LOCATION --project=$PROJECT
   2. gcloud kms keys create $KEY --keyring=$KEYRING --location=$LOCATION --project=$PROJECT \\
-       --purpose=asymmetric-signing --default-algorithm=ec-sign-ed25519 \\
+       --purpose=asymmetric-signing --default-algorithm=ec-sign-p384-sha384 \\
        --protection-level=software --skip-initial-version-creation
+     (if $KEY already exists with EC_SIGN_ED25519, updates it via:
+      gcloud kms keys update $KEY --keyring=$KEYRING --location=$LOCATION --project=$PROJECT \\
+        --default-algorithm=ec-sign-p384-sha384)
   3. gcloud kms keys versions create --key=$KEY --keyring=$KEYRING --location=$LOCATION --project=$PROJECT
   4. gcloud kms keys versions get-public-key <version> --key=$KEY --keyring=$KEYRING --location=$LOCATION --project=$PROJECT
 
 Next step (app_dart/config.yaml):
   jwksKmsKeyName: $CRYPTO_KEY_NAME
 
-Tip: Re-run with \`--create --project $PROJECT\` to create a new Ed25519 key version in Cloud KMS.
+Tip: Re-run with \`--create --project $PROJECT\` to create a new ECDSA P-384 (ES384) key version in Cloud KMS.
 EOF
   exit 0
 fi
@@ -213,13 +219,39 @@ else
   fi
 fi
 
-if gcloud kms keys describe "$KEY" \
+if EXISTING_KEY_INFO="$(gcloud kms keys describe "$KEY" \
   --keyring="$KEYRING" \
   --location="$LOCATION" \
   --project="$PROJECT" \
-  --format='value(name)' \
-  --quiet >/dev/null 2>"$ERR_FILE"; then
-  echo "  CryptoKey \`$KEY\` already exists."
+  --format='csv[no-heading](purpose,versionTemplate.algorithm)' \
+  --quiet 2>"$ERR_FILE")"; then
+  EXISTING_KEY_INFO="${EXISTING_KEY_INFO//$'\r'/}"
+  EXISTING_PURPOSE=""
+  EXISTING_ALGORITHM=""
+  IFS=, read -r EXISTING_PURPOSE EXISTING_ALGORITHM <<<"$EXISTING_KEY_INFO" || true
+  if [[ "$EXISTING_PURPOSE" != "ASYMMETRIC_SIGN" ]]; then
+    echo "Refusing to modify CryptoKey \`$KEY\` with purpose \`${EXISTING_PURPOSE:-unknown}\` (expected ASYMMETRIC_SIGN)." >&2
+    exit 1
+  fi
+  if [[ "$EXISTING_ALGORITHM" == "EC_SIGN_P384_SHA384" ]]; then
+    echo "  CryptoKey \`$KEY\` already exists (default algorithm: $EXISTING_ALGORITHM)."
+  elif [[ "$EXISTING_ALGORITHM" == "EC_SIGN_ED25519" ]]; then
+    echo "  CryptoKey \`$KEY\` already exists with default algorithm \`$EXISTING_ALGORITHM\`; updating to EC_SIGN_P384_SHA384..."
+    if ! gcloud kms keys update "$KEY" \
+      --keyring="$KEYRING" \
+      --location="$LOCATION" \
+      --project="$PROJECT" \
+      --default-algorithm=ec-sign-p384-sha384 \
+      --quiet >/dev/null 2>"$ERR_FILE"; then
+      err="$(cat "$ERR_FILE")"
+      echo "Failed to update CryptoKey \`$KEY\` default algorithm: $err" >&2
+      print_remediation_hint "$err"
+      exit 1
+    fi
+  else
+    echo "Refusing to modify CryptoKey \`$KEY\` with unexpected default algorithm \`${EXISTING_ALGORITHM:-unknown}\` (expected EC_SIGN_P384_SHA384 or EC_SIGN_ED25519)." >&2
+    exit 1
+  fi
 else
   err="$(cat "$ERR_FILE")"
   if ! is_not_found "$err"; then
@@ -227,13 +259,13 @@ else
     print_remediation_hint "$err"
     exit 1
   fi
-  echo "  Creating Ed25519 asymmetric signing CryptoKey \`$KEY\`..."
+  echo "  Creating ECDSA P-384 (ES384) asymmetric signing CryptoKey \`$KEY\`..."
   if ! gcloud kms keys create "$KEY" \
     --keyring="$KEYRING" \
     --location="$LOCATION" \
     --project="$PROJECT" \
     --purpose=asymmetric-signing \
-    --default-algorithm=ec-sign-ed25519 \
+    --default-algorithm=ec-sign-p384-sha384 \
     --protection-level=software \
     --skip-initial-version-creation \
     --quiet >/dev/null 2>"$ERR_FILE"; then
@@ -244,7 +276,7 @@ else
   fi
 fi
 
-echo "  Creating new EC_SIGN_ED25519 CryptoKeyVersion..."
+echo "  Creating new EC_SIGN_P384_SHA384 CryptoKeyVersion..."
 if ! VERSION_NAME="$(gcloud kms keys versions create \
   --key="$KEY" \
   --keyring="$KEYRING" \
@@ -291,13 +323,13 @@ for attempt in 1 2 3 4 5; do
 done
 
 echo ""
-echo "Created Cloud KMS Ed25519 key version:"
+echo "Created Cloud KMS ECDSA P-384 (ES384) key version:"
 echo "  CryptoKey:        $CRYPTO_KEY_NAME"
 echo "  CryptoKeyVersion: $VERSION_NAME"
 
 if [[ -n "$PUBLIC_PEM" ]]; then
   echo ""
-  echo "Public key PEM (GET /api/v1/jwks serves this key as an Ed25519 JWK):"
+  echo "Public key PEM (GET /api/v1/jwks serves this key as an ES384 JWK):"
   echo "$PUBLIC_PEM"
 fi
 
