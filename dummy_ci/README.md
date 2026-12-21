@@ -102,7 +102,7 @@ EOF
 
 ## Cloud KMS Provisioning & Key Rotation
 
-`dummy_ci` signs outbound callback JWTs and publishes its Ed25519 JWKS from a Google Cloud KMS `EC_SIGN_ED25519` asymmetric signing key so private key material never leaves Cloud KMS.
+`dummy_ci` signs outbound callback JWTs and publishes its ECDSA P-384 (`ES384`) JWKS from a Google Cloud KMS `EC_SIGN_P384_SHA384` asymmetric signing key so private key material never leaves Cloud KMS.
 
 ### 1. Create the Key Ring, CryptoKey, and Initial Version
 
@@ -116,7 +116,7 @@ gcloud kms keys create dummy-ci \
   --location=global \
   --project=flutter-dashboard-dev \
   --purpose=asymmetric-signing \
-  --default-algorithm=ec-sign-ed25519 \
+  --default-algorithm=ec-sign-p384-sha384 \
   --protection-level=software
 
 # Inspect the initial public key:
@@ -147,23 +147,41 @@ gcloud kms keys add-iam-policy-binding dummy-ci \
 
 ### 3. Zero-Downtime Key Rotation
 
-1. Create a new enabled Ed25519 key version (`dummy_ci` publishes all enabled versions at `/api/v1/jwks` while continuing to sign callbacks with the oldest enabled numeric version):
+Requires `roles/cloudkms.admin` on `flutter-dashboard-dev`.
+
+1. Create a new enabled `EC_SIGN_P384_SHA384` key version (`dummy_ci` publishes all `ENABLED` `EC_SIGN_P384_SHA384` versions at `/api/v1/jwks` and signs callbacks with the oldest enabled `EC_SIGN_P384_SHA384` numeric version) and verify its algorithm:
    ```bash
    gcloud kms keys versions create \
-     --key=dummy-ci \
-     --keyring=dummy-ci-jwks \
-     --location=global \
+     --key=dummy-ci --keyring=dummy-ci-jwks --location=global \
      --project=flutter-dashboard-dev
+   gcloud kms keys versions list \
+     --key=dummy-ci --keyring=dummy-ci-jwks --location=global \
+     --project=flutter-dashboard-dev --format='table(name,algorithm,state)'
    ```
 2. Wait at least 10 minutes (per RFC 610.0002 §9.3) so `/api/v1/jwks` and Cocoon cache the new public key before any callbacks are signed with it.
-3. During a quiet window (or after in-flight callbacks signed with `<OLD_VERSION>` finish), disable the old version (`dummy_ci` invalidates its cached signing key on KMS sign failure and immediately cuts over to the next oldest enabled version). Note that `/api/v1/jwks` publishes only `ENABLED` KMS versions, so disabling `<OLD_VERSION>` drops it on cold instances and cache refreshes rather than keeping it published for the 10-minute post-retirement grace window in RFC 610.0002 §9.3:
+3. During a quiet window (or after in-flight callbacks signed with `<OLD_VERSION>` finish), disable the old version (`dummy_ci` invalidates its cached signing key on KMS sign failure and immediately cuts over to the next oldest enabled `EC_SIGN_P384_SHA384` version). Note that `/api/v1/jwks` publishes only `ENABLED` `EC_SIGN_P384_SHA384` KMS versions, so disabling `<OLD_VERSION>` drops it on cold instances and cache refreshes rather than keeping it published for the 10-minute post-retirement grace window in RFC 610.0002 §9.3:
    ```bash
    gcloud kms keys versions disable <OLD_VERSION> \
-     --key=dummy-ci \
-     --keyring=dummy-ci-jwks \
-     --location=global \
+     --key=dummy-ci --keyring=dummy-ci-jwks --location=global \
      --project=flutter-dashboard-dev
    ```
+
+#### One-Time Migration from `EC_SIGN_ED25519`
+
+Migrating from `EdDSA` (`EC_SIGN_ED25519`) to `ES384` (`EC_SIGN_P384_SHA384`) is a coordinated breaking cutover (not zero-downtime); follow this order so the live Ed25519 revision stays healthy until cutover (`roles/cloudkms.admin` required):
+
+1. **Before merging** (Cloud Run CD auto-deploys `^main$`), switch the CryptoKey default algorithm, create a P-384 version, and verify it appears as `EC_SIGN_P384_SHA384` / `ENABLED` (safe while the Ed25519 revision runs because it ignores non-Ed25519 versions):
+   ```bash
+   gcloud kms keys update dummy-ci --keyring=dummy-ci-jwks --location=global \
+     --project=flutter-dashboard-dev --default-algorithm=ec-sign-p384-sha384
+   gcloud kms keys versions create --key=dummy-ci --keyring=dummy-ci-jwks \
+     --location=global --project=flutter-dashboard-dev
+   gcloud kms keys versions list --key=dummy-ci --keyring=dummy-ci-jwks \
+     --location=global --project=flutter-dashboard-dev \
+     --format='table(name,algorithm,state)'
+   ```
+2. **Deploy the ES384 build** (coordinated with Cocoon switching to `ES384` — during an algorithm mismatch, `CocoonCallbackClient` treats HTTP `401`/`403` as a permanent failure and marks `callback_delivered: true` without retrying) and verify `/api/v1/jwks` publishes the `P-384` / `ES384` key.
+3. **Disable `<OLD_VERSION>`** after verifying ES384 traffic (`gcloud kms keys versions disable <OLD_VERSION> ...`). Rolling back to the Ed25519 revision requires re-enabling it first via `gcloud kms keys versions enable <OLD_VERSION> ...`.
 
 ## Firestore & Cloud Tasks Provisioning
 
@@ -266,13 +284,13 @@ Register `dummy_ci` in Cocoon's `flutter-dashboard-dev` Firestore `partner_confi
 
 ## End-to-End Smoke Test
 
-1. Verify health and published JWKS:
+1. Verify health and published JWKS (confirm keys contain `"kty": "EC"`, `"crv": "P-384"`, and `"alg": "ES384"`):
    ```bash
    BASE_URL="https://dummy-ci-<SERVICE_HASH>-uc.a.run.app"
    curl -fsS "$BASE_URL/healthz"
    curl -fsS "$BASE_URL/api/v1/jwks" | jq .
    ```
-2. Trigger a post-submit Pluggable CI run from Cocoon dev targeting `dummy-ci` (or send an Ed25519-signed `POST $BASE_URL/webhook` with `Content-Type: application/jwt`).
+2. Trigger a post-submit Pluggable CI run from Cocoon dev targeting `dummy-ci` (requires Cocoon dev to already be switched to `ES384`; otherwise send an ES384-signed `POST $BASE_URL/webhook` with `Content-Type: application/jwt`).
 3. Confirm the task document appears in Firestore (`dummy-ci` database, `task` collection) with `status: "in_progress"` and `task_scheduled: true`, and that a delayed HTTP task is queued in `dummy-ci-delay-queue`.
 4. Query `GET $BASE_URL/status?uid=<uid>` with a signed Cocoon Bearer JWT to verify `in_progress` status and log URLs, and visit `GET $BASE_URL/logs/<uid>/device_1_test_suite_1` to confirm synthetic log rendering.
 5. Wait `TASK_DELAY_SECONDS` (default 300s) for Cloud Tasks to call `POST $BASE_URL/complete-run` with an OIDC token; confirm Firestore transitions to a terminal status with `callback_delivered: true` and Cocoon records the signed callback result.

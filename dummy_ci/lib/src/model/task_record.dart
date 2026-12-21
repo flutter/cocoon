@@ -416,6 +416,36 @@ final class TaskRecord {
     ],
   };
 
+  /// Serializes this terminal record to the RFC 610.0002 §§ 4.2.1, 8.1.2
+  /// callback JWT `data` claim, omitting `message` when `null`.
+  ///
+  /// Throws a [StateError] if [status] or any entry in [details] is not in a
+  /// terminal state.
+  Map<String, Object?> toCallbackDataJson() {
+    if (!status.isTerminal) {
+      throw StateError(
+        'Cannot build callback payload for non-terminal task status '
+        '"${status.wireValue}".',
+      );
+    }
+    for (final detail in details) {
+      if (!detail.status.isTerminal) {
+        throw StateError(
+          'Cannot build callback payload with non-terminal detail status '
+          '"${detail.name}: ${detail.status.wireValue}".',
+        );
+      }
+    }
+    return <String, Object?>{
+      'uid': uid,
+      'status': status.wireValue,
+      'message': ?message,
+      'details': <Map<String, Object>>[
+        for (final detail in details) detail.toJson(),
+      ],
+    };
+  }
+
   /// Returns a copy of this record with selected fields replaced.
   ///
   /// Set [clearMessage] or [clearCompletedAt] to `true` to reset [message] or

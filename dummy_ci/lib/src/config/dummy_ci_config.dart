@@ -4,9 +4,8 @@
 
 import 'dart:io';
 
+import 'package:cocoon_server/cloud_kms_service.dart';
 import 'package:meta/meta.dart';
-
-import '../service/cloud_kms_service.dart';
 
 /// Runtime configuration for the `dummy_ci` Partner CI Cloud Run service.
 @immutable

@@ -7,11 +7,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server/es384_jwt_signer.dart';
 import 'package:cocoon_server/jwks_client.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
-import '../auth/ed25519_jwt_signer.dart';
 import '../auth/oidc_verifier.dart';
 import '../config/dummy_ci_config.dart';
 import '../model/task_record.dart';
@@ -35,7 +35,7 @@ final class CompleteRunHandler {
     required OidcVerifier oidcVerifier,
     required TaskStore taskStore,
     required OutcomeGenerator outcomeGenerator,
-    required Ed25519JwtSigner jwtSigner,
+    required Es384JwtSigner jwtSigner,
     required CocoonCallbackClient callbackClient,
   }) : _config = config,
        _oidcVerifier = oidcVerifier,
@@ -48,7 +48,7 @@ final class CompleteRunHandler {
   final OidcVerifier _oidcVerifier;
   final TaskStore _taskStore;
   final OutcomeGenerator _outcomeGenerator;
-  final Ed25519JwtSigner _jwtSigner;
+  final Es384JwtSigner _jwtSigner;
   final CocoonCallbackClient _callbackClient;
 
   /// Handles `POST /complete-run`.
@@ -252,11 +252,13 @@ final class CompleteRunHandler {
   Future<Response> _signAndDeliver(TaskRecord task) async {
     final String signedJwt;
     try {
-      signedJwt = await _jwtSigner.signCallbackJwt(
+      // Intentionally omits any top-level `version` claim per
+      // RFC 610.0002 §§ 4.2.1, 8.1.2.
+      signedJwt = await _jwtSigner.signJwt(
         issuer: _config.partnerIssuer,
         audience: _config.cocoonCallbackUrl,
         ttl: _config.jwtOutboundTtl,
-        task: task,
+        data: task.toCallbackDataJson(),
       );
     } catch (error, stackTrace) {
       _log.warning(

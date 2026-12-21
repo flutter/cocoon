@@ -8,6 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server_test/fake_cloud_kms_service.dart';
 import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
@@ -32,7 +33,7 @@ void main() {
           'https://cocoon.example.com/api/v1/partner/callback';
 
       final cocoonKey = TestEcP384KeyPair.testKey2();
-      final dummyCiKey = TestEd25519KeyPair.rfc8037();
+      final dummyCiKey = TestEcP384KeyPair.testKey1();
       final googleOidcKey = TestRsaKeyPair.generate(kid: 'google-e2e-kid');
 
       final config = DummyCiConfig(
@@ -207,7 +208,7 @@ void main() {
         );
         final callbackPayload = await callbackJws.getPayload(
           partnerKeyStore,
-          allowedAlgorithms: const <String>['EdDSA'],
+          allowedAlgorithms: const <String>['ES384'],
         );
         final callbackClaims =
             jsonDecode(callbackPayload.stringContent) as Map<String, Object?>;

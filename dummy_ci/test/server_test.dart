@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
+import 'package:cocoon_server/ec_p384_jwk.dart';
+import 'package:cocoon_server_test/fake_cloud_kms_service.dart';
 import 'package:cocoon_server_test/test_jwks_keys.dart';
 import 'package:dummy_ci/dummy_ci.dart';
 import 'package:dummy_ci/testing.dart';
@@ -35,7 +37,7 @@ void main() {
       cloudKms = FakeCloudKmsService()
         ..putKeyVersion(
           '${config.jwksKmsKeyName}/cryptoKeyVersions/1',
-          pem: kTestEd25519PublicKeyPem,
+          pem: kTestEcP384PublicKeyPem2,
         );
       taskStore = FakeTaskStore();
       taskScheduler = FakeTaskScheduler();
@@ -86,7 +88,7 @@ void main() {
       });
     });
 
-    test('GET /api/v1/jwks serves active Ed25519 JWKS', () async {
+    test('GET /api/v1/jwks serves active ECDSA P-384 JWKS', () async {
       final response = await handler(
         Request('GET', Uri.parse('http://localhost/api/v1/jwks')),
       );
@@ -100,8 +102,8 @@ void main() {
         response.headers[HttpHeaders.cacheControlHeader],
         'public, max-age=300',
       );
-      final expectedJwk = Ed25519PublicJwk.fromPublicKeyPem(
-        kTestEd25519PublicKeyPem,
+      final expectedJwk = EcP384PublicJwk.fromPublicKeyPem(
+        kTestEcP384PublicKeyPem2,
       );
       expect(jsonDecode(await response.readAsString()), <String, Object?>{
         'keys': <Map<String, Object>>[expectedJwk.toJson()],
