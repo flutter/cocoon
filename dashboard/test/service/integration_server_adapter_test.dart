@@ -53,4 +53,34 @@ void main() {
       true,
     );
   });
+
+  test('IntegrationServerAdapter fetches led job for each bucket', () async {
+    final server = IntegrationServer();
+    final adapter = IntegrationServerAdapter(server, seed: true);
+
+    for (final bucket in ['try', 'staging', 'prod']) {
+      final response = await adapter.fetchLedJob(
+        repo: 'flutter',
+        branch: 'master',
+        builder: 'Linux_android 0',
+        bucket: bucket,
+      );
+
+      expect(response.error, isNull);
+      final bb = response.data!['buildbucket'] as Map<String, Object?>;
+      expect(bb['name'], 'get-builder flutter:$bucket:Linux_android 0');
+      expect(bb['real_build'], isTrue);
+      final build =
+          (bb['bbagent_args'] as Map<String, Object?>)['build']
+              as Map<String, Object?>;
+      final properties =
+          (build['input'] as Map<String, Object?>)['properties']
+              as Map<String, Object?>;
+      expect(properties['task_name'], 'linux_android_0');
+      expect(properties['git_repo'], 'flutter');
+      if (bucket == 'try') {
+        expect(properties['git_ref'], 'refs/heads/master');
+      }
+    }
+  });
 }

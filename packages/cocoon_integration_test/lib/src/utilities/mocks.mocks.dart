@@ -3,7 +3,6 @@
 // Do not manually edit this file.
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
-
 import 'dart:async' as _i13;
 import 'dart:convert' as _i12;
 import 'dart:io' as _i11;
@@ -676,6 +675,31 @@ class MockBuildBucketClient extends _i1.Mock implements _i2.BuildBucketClient {
                 this,
                 Invocation.method(
                   #getBuild,
+                  [request],
+                  {#buildBucketUri: buildBucketUri},
+                ),
+              ),
+            ),
+          )
+          as _i13.Future<_i6.Build>);
+
+  @override
+  _i13.Future<_i6.Build> synthesizeBuild(
+    _i6.SynthesizeBuildRequest? request, {
+    String? buildBucketUri =
+        'https://cr-buildbucket.appspot.com/prpc/buildbucket.v2.Builds',
+  }) =>
+      (super.noSuchMethod(
+            Invocation.method(
+              #synthesizeBuild,
+              [request],
+              {#buildBucketUri: buildBucketUri},
+            ),
+            returnValue: _i13.Future<_i6.Build>.value(
+              _FakeBuild_4(
+                this,
+                Invocation.method(
+                  #synthesizeBuild,
                   [request],
                   {#buildBucketUri: buildBucketUri},
                 ),
@@ -4401,6 +4425,26 @@ class MockLuciBuildService extends _i1.Mock implements _i2.LuciBuildService {
             returnValueForMissingStub: _i13.Future<void>.value(),
           )
           as _i13.Future<void>);
+
+  @override
+  _i13.Future<Map<String, Object?>> synthesizeLedJob({
+    required _i31.CommitRef? commit,
+    required _i27.Target? target,
+    required String? bucket,
+    String? contentHash,
+  }) =>
+      (super.noSuchMethod(
+            Invocation.method(#synthesizeLedJob, [], {
+              #commit: commit,
+              #target: target,
+              #bucket: bucket,
+              #contentHash: contentHash,
+            }),
+            returnValue: _i13.Future<Map<String, Object?>>.value(
+              <String, Object?>{},
+            ),
+          )
+          as _i13.Future<Map<String, Object?>>);
 
   @override
   _i13.Future<_i7.CheckRun> createPostsubmitCheckRun(
