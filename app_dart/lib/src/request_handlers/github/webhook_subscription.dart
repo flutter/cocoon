@@ -37,6 +37,7 @@ import '../../service/scheduler/process_check_run_result.dart';
 final class GithubWebhookSubscription extends SubscriptionHandler {
   static const _estimatedGitOnBorgMaximumSyncDuration = Duration(minutes: 15);
   static const _maxWorkflowJobRetryDuration = Duration(minutes: 15);
+  static const _maxWantLgtmMergeGroupRetryDuration = Duration(minutes: 15);
 
   /// Creates a subscription for processing GitHub webhooks.
   GithubWebhookSubscription({
@@ -571,8 +572,11 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
       case (false, false):
         return const ProcessCheckRunResult.success();
       case (false, true):
-        await _reconcileWantLgtmMergeGroup(slug: slug, mergeGroup: mergeGroup);
-        return const ProcessCheckRunResult.success();
+        return _reconcileWantLgtmMergeGroupOnce(
+          slug: slug,
+          mergeGroup: mergeGroup,
+          messagePublishedOn: messagePublishedOn,
+        );
       case (true, _):
         break;
     }
@@ -605,34 +609,124 @@ final class GithubWebhookSubscription extends SubscriptionHandler {
         '$slug/$headSha was not found on GoB. Failing so this event can be retried',
       );
     }
+    return _scheduleCiMergeGroup(
+      mergeGroupEvent,
+      slug: slug,
+      wantLgtmEnabled: wantLgtmEnabled,
+      messagePublishedOn: messagePublishedOn,
+    );
+  }
+
+  Future<ProcessCheckRunResult> _scheduleCiMergeGroup(
+    cocoon_checks.MergeGroupEvent mergeGroupEvent, {
+    required RepositorySlug slug,
+    required bool wantLgtmEnabled,
+    required DateTime messagePublishedOn,
+  }) async {
+    final mergeGroup = mergeGroupEvent.mergeGroup;
+    if (wantLgtmEnabled) {
+      final result = await _reconcileWantLgtmMergeGroupOnce(
+        slug: slug,
+        mergeGroup: mergeGroup,
+        messagePublishedOn: messagePublishedOn,
+      );
+      if (result is RetrySoonErrorResult) {
+        return result;
+      }
+    }
     log.info(
-      '$slug/$headSha was found on GoB mirror. Scheduling merge group tasks',
+      '$slug/${mergeGroup.headSha} was found on GoB mirror. '
+      'Scheduling merge group tasks',
     );
     await scheduler.handleMergeGroupEvent(mergeGroupEvent: mergeGroupEvent);
-    if (wantLgtmEnabled) {
-      await _reconcileWantLgtmMergeGroup(slug: slug, mergeGroup: mergeGroup);
-    }
     return const ProcessCheckRunResult.success();
   }
 
-  Future<void> _reconcileWantLgtmMergeGroup({
+  Future<ProcessCheckRunResult> _reconcileWantLgtmMergeGroupOnce({
     required RepositorySlug slug,
     required cocoon_checks.MergeGroup mergeGroup,
+    required DateTime messagePublishedOn,
   }) async {
+    // Best-effort deduplication across Pub/Sub retries; duplicate completed/neutral
+    // check runs are benign in GitHub merge queues.
+    final doneKey =
+        'want_lgtm_mg_done:${slug.owner.toLowerCase()}_${slug.name.toLowerCase()}_${mergeGroup.headSha}';
+    if (await cache.get(subscriptionName, doneKey) != null) {
+      return const ProcessCheckRunResult.success();
+    }
     try {
       final headBranch = mergeGroup.headRef.replaceFirst('refs/heads/', '');
       final (:parsed, :pullRequestNumber, branch: _) =
           tryParseGitHubMergeQueueBranch(headBranch);
       final prNumber = parsed ? pullRequestNumber : 0;
       final reconciler = await _getReconciler(slug);
-      await reconciler?.reconcileMergeGroup(
-        slug: slug,
-        prNumber: prNumber,
-        mergeGroupSha: mergeGroup.headSha,
-      );
+      if (reconciler != null) {
+        await reconciler.reconcileMergeGroup(
+          slug: slug,
+          prNumber: prNumber,
+          mergeGroupSha: mergeGroup.headSha,
+        );
+        await cache.set(
+          subscriptionName,
+          doneKey,
+          utf8.encode('1'),
+          ttl: const Duration(days: 7),
+        );
+      }
+      return const ProcessCheckRunResult.success();
     } catch (e, s) {
-      log.error('Error reconciling WANT_LGTM in merge group for $slug: $e\n$s');
+      return _handleWantLgtmMergeGroupError(
+        slug: slug,
+        headSha: mergeGroup.headSha,
+        messagePublishedOn: messagePublishedOn,
+        error: e,
+        stackTrace: s,
+      );
     }
+  }
+
+  ProcessCheckRunResult _handleWantLgtmMergeGroupError({
+    required RepositorySlug slug,
+    required String headSha,
+    required DateTime messagePublishedOn,
+    required Object error,
+    required StackTrace stackTrace,
+  }) {
+    // In package:github 9.26.0, AccessForbidden maps to HTTP 401 (which can
+    // recover once the 8-minute installation token cache expires) and missing
+    // content-type headers on 5xx responses throw TypeError, so only known
+    // permanent client/config failures short-circuit retries.
+    final isPermanentError =
+        error is github.NotFound ||
+        error is github.BadRequest ||
+        error is github.ValidationFailed ||
+        error is StateError;
+    if (!config.flags.isWantLgtmRequiredForRepo(slug) || isPermanentError) {
+      log.error(
+        'Error reconciling WANT_LGTM in merge group for $slug/$headSha: '
+        '$error\n$stackTrace',
+      );
+      return const ProcessCheckRunResult.success();
+    }
+    // Cap total merge_group retry age (including any preceding GoB sync wait)
+    // from messagePublishedOn so CI scheduling is never stalled indefinitely.
+    final duration = _now().difference(messagePublishedOn);
+    if (duration < _maxWantLgtmMergeGroupRetryDuration) {
+      log.warn(
+        'Error reconciling required WANT_LGTM in merge group for '
+        '$slug/$headSha (duration=$duration); retrying: $error\n$stackTrace',
+      );
+      return ProcessCheckRunResult.retrySoon(
+        'Error reconciling required WANT_LGTM in merge group for '
+        '$slug/$headSha: $error',
+      );
+    }
+    log.error(
+      'Error reconciling required WANT_LGTM in merge group for '
+      '$slug/$headSha (exceeded retry window after $duration): '
+      '$error\n$stackTrace',
+    );
+    return const ProcessCheckRunResult.success();
   }
 
   Future<ProcessCheckRunResult> _handleMergeGroupDestroyed(
