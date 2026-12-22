@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cocoon_common/rpc_model.dart';
@@ -698,6 +699,729 @@ void main() {
     );
   });
 
+  group('TaskGrid caching', () {
+    // The grid is rebuilt every time the BuildState notifies, so it caches
+    // what it derives from the statuses. These tests cover what must make it
+    // derive things again, and what must not.
+
+    late FakeBuildState defaultBuildState;
+
+    setUp(() {
+      defaultBuildState = FakeBuildState();
+    });
+
+    LatticeScrollView latticeOf(WidgetTester tester) {
+      return tester.widget<LatticeScrollView>(find.byType(LatticeScrollView));
+    }
+
+    /// The [Paint] of everything [cell] draws, in order.
+    List<({Symbol method, Paint paint})> paintedBy(LatticeCell cell) {
+      final canvas = TestRecordingCanvas();
+      cell.painter!(canvas, const Rect.fromLTWH(0, 0, _cellSize, _cellSize));
+      return [
+        for (final recorded in canvas.invocations)
+          (
+            method: recorded.invocation.memberName,
+            paint: recorded.invocation.positionalArguments.last as Paint,
+          ),
+      ];
+    }
+
+    /// Everything [cell] draws, in order, with the ARGB value of its color.
+    List<({Symbol method, int color})> drawnBy(LatticeCell cell) {
+      return [
+        for (final (:method, :paint) in paintedBy(cell))
+          (method: method, color: paint.color.toARGB32()),
+      ];
+    }
+
+    /// The color [cell] fills its square with.
+    Color colorOf(LatticeCell cell) => paintedBy(cell).first.paint.color;
+
+    CommitStatus commitWith(String sha, List<Task> tasks) {
+      return CommitStatus(
+        commit: generateCommitForTest(sha: sha),
+        tasks: tasks,
+      );
+    }
+
+    Widget gridFor(
+      List<CommitStatus> statuses, {
+      BuildState? buildState,
+      TaskGridFilter? filter,
+      ThemeData? theme,
+    }) {
+      return MaterialApp(
+        theme: theme,
+        home: Material(
+          child: TaskGrid(
+            buildState: buildState ?? defaultBuildState,
+            commitStatuses: statuses,
+            filter: filter,
+          ),
+        ),
+      );
+    }
+
+    testWidgets('reuses the lattice when rebuilt with the same data', (
+      WidgetTester tester,
+    ) async {
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+        ]),
+      ];
+      await tester.pumpWidget(gridFor(statuses));
+      final cells = latticeOf(tester).cells;
+
+      // The same list again, as when the BuildState notifies for something
+      // that has nothing to do with the statuses.
+      await tester.pumpWidget(gridFor(statuses));
+      expect(latticeOf(tester).cells, same(cells));
+
+      // A different list holding the same statuses.
+      await tester.pumpWidget(gridFor([...statuses]));
+      expect(latticeOf(tester).cells, same(cells));
+    });
+
+    testWidgets('TaskGridContainer reuses the lattice when the build state '
+        'notifies without new statuses', (WidgetTester tester) async {
+      final buildState = FakeBuildState(
+        statuses: [
+          commitWith('1', [
+            generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+          ]),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ValueProvider<BuildState>(
+            value: buildState,
+            child: const Material(child: TaskGridContainer()),
+          ),
+        ),
+      );
+      final cells = latticeOf(tester).cells;
+
+      buildState.notifyListeners();
+      await tester.pump();
+      expect(latticeOf(tester).cells, same(cells));
+    });
+
+    testWidgets('shows a replaced commit and reuses the rows of the others', (
+      WidgetTester tester,
+    ) async {
+      final older = commitWith('older', [
+        generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+      ]);
+      await tester.pumpWidget(
+        gridFor([
+          commitWith('newer', [
+            generateTaskForTest(
+              status: TaskStatus.inProgress,
+              builderName: 'A',
+              buildNumberList: [1],
+            ),
+          ]),
+          older,
+        ]),
+      );
+      final before = latticeOf(tester).cells;
+      expect(
+        colorOf(before[1][1]),
+        isSameColorAs(TaskBox.statusColor[TaskStatus.inProgress]!),
+      );
+
+      // What a poll does: the most recent commits come back as new objects,
+      // here with the task now finished; older ones are kept as they are.
+      await tester.pumpWidget(
+        gridFor([
+          commitWith('newer', [
+            generateTaskForTest(status: TaskStatus.failed, builderName: 'A'),
+          ]),
+          older,
+        ]),
+      );
+      final after = latticeOf(tester).cells;
+      expect(after, isNot(same(before)));
+      expect(
+        colorOf(after[1][1]),
+        isSameColorAs(TaskBox.statusColor[TaskStatus.failed]!),
+      );
+      expect(after[2][0], same(before[2][0]));
+      expect(after[2][1], same(before[2][1]));
+    });
+
+    testWidgets('gives a replaced commit its new position in the columns', (
+      WidgetTester tester,
+    ) async {
+      // Failures sort before successes, so "B" starts in the first column.
+      final older = commitWith('older', [
+        generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+        generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+      ]);
+      await tester.pumpWidget(
+        gridFor([
+          commitWith('newer', [
+            generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+            generateTaskForTest(status: TaskStatus.failed, builderName: 'B'),
+          ]),
+          older,
+        ]),
+      );
+      var cells = latticeOf(tester).cells;
+      expect(cells[0][1].taskName, 'B');
+      expect(cells[0][2].taskName, 'A');
+      final olderA = cells[2][2];
+      final olderB = cells[2][1];
+
+      // Now "A" is the one failing. The older commit's row is reused, but its
+      // cells have to follow their columns.
+      await tester.pumpWidget(
+        gridFor([
+          commitWith('newer', [
+            generateTaskForTest(status: TaskStatus.failed, builderName: 'A'),
+            generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+          ]),
+          older,
+        ]),
+      );
+      cells = latticeOf(tester).cells;
+      expect(cells[0][1].taskName, 'A');
+      expect(cells[0][2].taskName, 'B');
+      expect(cells[2][1], same(olderA));
+      expect(cells[2][2], same(olderB));
+    });
+
+    testWidgets('shows commits appended to the same list', (
+      WidgetTester tester,
+    ) async {
+      // BuildState appends older commits to its list in place.
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+        ]),
+      ];
+      await tester.pumpWidget(gridFor(statuses));
+      // Task icons, one commit, and the row that loads more.
+      expect(latticeOf(tester).cells, hasLength(3));
+
+      statuses.add(
+        commitWith('2', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+        ]),
+      );
+      await tester.pumpWidget(gridFor(statuses));
+      final cells = latticeOf(tester).cells;
+      expect(cells, hasLength(4));
+      expect(cells[0].map((cell) => cell.taskName), [null, 'A', 'B']);
+    });
+
+    testWidgets('applies changes made to the filter after the first build', (
+      WidgetTester tester,
+    ) async {
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(
+            status: TaskStatus.succeeded,
+            builderName: 'Linux A',
+          ),
+          generateTaskForTest(
+            status: TaskStatus.succeeded,
+            builderName: 'Mac B',
+          ),
+        ]),
+      ];
+      final filter = TaskGridFilter();
+      await tester.pumpWidget(gridFor(statuses, filter: filter));
+      expect(latticeOf(tester).cells[0].map((cell) => cell.taskName), [
+        null,
+        'Linux A',
+        'Mac B',
+      ]);
+
+      filter.taskFilter = RegExp('Linux');
+      await tester.pump();
+      expect(latticeOf(tester).cells[0].map((cell) => cell.taskName), [
+        null,
+        'Linux A',
+      ]);
+
+      filter.showLinux = false;
+      await tester.pump();
+      expect(latticeOf(tester).cells[0].map((cell) => cell.taskName), [null]);
+
+      filter.reset();
+      await tester.pump();
+      expect(latticeOf(tester).cells[0].map((cell) => cell.taskName), [
+        null,
+        'Linux A',
+        'Mac B',
+      ]);
+    });
+
+    testWidgets('filters bringup tasks commit by commit', (
+      WidgetTester tester,
+    ) async {
+      // The same task can be a bringup task for one commit and not for
+      // another; hiding bringup tasks only hides the former.
+      final statuses = [
+        commitWith('newer', [
+          generateTaskForTest(
+            status: TaskStatus.succeeded,
+            builderName: 'A',
+            bringup: true,
+          ),
+        ]),
+        commitWith('older', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+        ]),
+      ];
+      final filter = TaskGridFilter()..showBringup = false;
+      await tester.pumpWidget(gridFor(statuses, filter: filter));
+      var cells = latticeOf(tester).cells;
+      expect(cells[0].map((cell) => cell.taskName), [null, 'A']);
+      expect(cells[1][1].painter, isNull);
+      expect(cells[2][1].painter, isNotNull);
+
+      filter.showBringup = true;
+      await tester.pump();
+      cells = latticeOf(tester).cells;
+      expect(cells[1][1].painter, isNotNull);
+      expect(cells[2][1].painter, isNotNull);
+    });
+
+    testWidgets('updates when the suppressed tests change', (
+      WidgetTester tester,
+    ) async {
+      await precacheTaskIcons(tester);
+      final buildState = FakeBuildState();
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+        ]),
+      ];
+      await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+      var cells = latticeOf(tester).cells;
+      expect(cells[0].map((cell) => cell.taskName), [null, 'A', 'B']);
+      expect(colorOf(cells[1][2]).a, 1.0);
+      expect(find.byIcon(Icons.snooze), findsNothing);
+
+      buildState.suppressedTests = [
+        SuppressedTest(
+          name: 'B',
+          repository: 'flutter/flutter',
+          issueLink: 'https://github.com/flutter/flutter/issues/1',
+          createTimestamp: 0,
+        ),
+      ];
+      await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+      cells = latticeOf(tester).cells;
+      // Suppressed tests come first, and are faded.
+      expect(cells[0].map((cell) => cell.taskName), [null, 'B', 'A']);
+      expect(colorOf(cells[1][1]).a, 0.5);
+      expect(colorOf(cells[1][2]).a, 1.0);
+      expect(find.byIcon(Icons.snooze), findsOneWidget);
+
+      buildState.suppressedTests = [];
+      await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+      cells = latticeOf(tester).cells;
+      expect(cells[0].map((cell) => cell.taskName), [null, 'A', 'B']);
+      expect(colorOf(cells[1][2]).a, 1.0);
+      expect(find.byIcon(Icons.snooze), findsNothing);
+    });
+
+    testWidgets('paints with the current theme after the theme changes', (
+      WidgetTester tester,
+    ) async {
+      // A task that ran more than once has a hole in the canvas color.
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(
+            status: TaskStatus.succeeded,
+            builderName: 'A',
+            attempts: 2,
+          ),
+        ]),
+      ];
+      final light = ThemeData.light();
+      final dark = ThemeData.dark();
+      expect(light.canvasColor, isNot(dark.canvasColor));
+      final green = TaskBox.statusColor[TaskStatus.succeeded]!.toARGB32();
+
+      await tester.pumpWidget(gridFor(statuses, theme: light));
+      expect(drawnBy(latticeOf(tester).cells[1][1]), [
+        (method: #drawRect, color: green),
+        (method: #drawCircle, color: light.canvasColor.toARGB32()),
+      ]);
+
+      await tester.pumpWidget(gridFor(statuses, theme: dark));
+      await tester.pumpAndSettle();
+      expect(drawnBy(latticeOf(tester).cells[1][1]), [
+        (method: #drawRect, color: green),
+        (method: #drawCircle, color: dark.canvasColor.toARGB32()),
+      ]);
+    });
+
+    testWidgets('paints each kind of task its own way', (
+      WidgetTester tester,
+    ) async {
+      // Tasks that are painted the same way share a painter, so make sure
+      // that everything that affects how a task is painted keeps them apart.
+      final tasks = <String, Task>{
+        'succeeded': generateTaskForTest(
+          status: TaskStatus.succeeded,
+          builderName: 'succeeded',
+        ),
+        'succeeded again': generateTaskForTest(
+          status: TaskStatus.succeeded,
+          builderName: 'succeeded again',
+        ),
+        'flaky': generateTaskForTest(
+          status: TaskStatus.succeeded,
+          builderName: 'flaky',
+          attempts: 2,
+        ),
+        'bringup': generateTaskForTest(
+          status: TaskStatus.succeeded,
+          builderName: 'bringup',
+          bringup: true,
+        ),
+        'running': generateTaskForTest(
+          status: TaskStatus.inProgress,
+          builderName: 'running',
+          buildNumberList: [1],
+        ),
+        'queued': generateTaskForTest(
+          status: TaskStatus.inProgress,
+          builderName: 'queued',
+          buildNumberList: [],
+        ),
+        'rerunning': generateTaskForTest(
+          status: TaskStatus.inProgress,
+          builderName: 'rerunning',
+          attempts: 2,
+        ),
+      };
+      final theme = ThemeData.light();
+      await tester.pumpWidget(
+        gridFor([commitWith('1', tasks.values.toList())], theme: theme),
+      );
+      final cells = latticeOf(tester).cells;
+      final cellFor = <String, LatticeCell>{
+        for (var column = 1; column < cells[0].length; column += 1)
+          cells[0][column].taskName!: cells[1][column],
+      };
+      expect(cellFor.keys, unorderedEquals(tasks.keys));
+
+      final green = TaskBox.statusColor[TaskStatus.succeeded]!.toARGB32();
+      final canvasColor = theme.canvasColor.toARGB32();
+      expect(drawnBy(cellFor['succeeded']!), [
+        (method: #drawRect, color: green),
+      ]);
+      expect(
+        cellFor['succeeded again']!.painter,
+        same(cellFor['succeeded']!.painter),
+      );
+      expect(drawnBy(cellFor['flaky']!), [
+        (method: #drawRect, color: green),
+        (method: #drawCircle, color: canvasColor),
+      ]);
+      expect(drawnBy(cellFor['bringup']!), [(method: #drawRect, color: green)]);
+      expect(
+        cellFor['bringup']!.painter,
+        isNot(same(cellFor['succeeded']!.painter)),
+      );
+      expect(drawnBy(cellFor['running']!), [
+        (
+          method: #drawRect,
+          color: TaskBox.statusColor[TaskStatus.inProgress]!.toARGB32(),
+        ),
+      ]);
+      expect(drawnBy(cellFor['queued']!), [
+        (
+          method: #drawRect,
+          color: TaskBox.statusColorInProgressButQueued.toARGB32(),
+        ),
+      ]);
+      expect(drawnBy(cellFor['rerunning']!), [
+        (
+          method: #drawRect,
+          color: TaskBox.statusColorFailedAndRerunning.toARGB32(),
+        ),
+        (method: #drawCircle, color: canvasColor),
+      ]);
+    });
+
+    testWidgets('leaves the lattice alone while another page is on top', (
+      WidgetTester tester,
+    ) async {
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+        ]),
+      ];
+      final buildState = FakeBuildState(statuses: statuses);
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ValueProvider<BuildState>(
+          value: buildState,
+          child: MaterialApp(
+            navigatorKey: navigator,
+            home: const Material(child: TaskGridContainer()),
+          ),
+        ),
+      );
+      final cells = latticeOf(tester).cells;
+      expect(cells, hasLength(3));
+
+      unawaited(
+        navigator.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Material(child: Text('on top')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LatticeScrollView), findsNothing);
+
+      // New data arrives while the grid is covered: it is still mounted, and
+      // rebuilt, but nobody can see it.
+      statuses.add(
+        commitWith('2', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+        ]),
+      );
+      buildState.notifyListeners();
+      await tester.pump();
+      final covered = tester.widget<LatticeScrollView>(
+        find.byType(LatticeScrollView, skipOffstage: false),
+      );
+      expect(covered.cells, same(cells));
+
+      // Once it is shown again it catches up.
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(latticeOf(tester).cells, hasLength(4));
+    });
+
+    testWidgets('keeps the lattice up to date under a menu or a dialog', (
+      WidgetTester tester,
+    ) async {
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+        ]),
+      ];
+      final buildState = FakeBuildState(statuses: statuses);
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ValueProvider<BuildState>(
+          value: buildState,
+          child: MaterialApp(
+            navigatorKey: navigator,
+            home: const Material(child: TaskGridContainer()),
+          ),
+        ),
+      );
+      expect(latticeOf(tester).cells, hasLength(3));
+
+      // A dialog is a route too, but it does not hide the page under it.
+      unawaited(
+        showDialog<void>(
+          context: navigator.currentContext!,
+          builder: (_) => const AlertDialog(content: Text('on top')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('on top'), findsOneWidget);
+
+      statuses.add(
+        commitWith('2', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+        ]),
+      );
+      buildState.notifyListeners();
+      await tester.pump();
+      expect(latticeOf(tester).cells, hasLength(4));
+    });
+
+    testWidgets('lets go of the lattice while another page is on top, once '
+        'the build state is on another repository', (
+      WidgetTester tester,
+    ) async {
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+        ]),
+      ];
+      final buildState = FakeBuildState(statuses: statuses);
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ValueProvider<BuildState>(
+          value: buildState,
+          child: MaterialApp(
+            navigatorKey: navigator,
+            home: const Material(child: TaskGridContainer()),
+          ),
+        ),
+      );
+      expect(latticeOf(tester).cells, hasLength(3));
+
+      // What choosing another repository does: the build state is told, and
+      // a page for that repository is put on top of this one.
+      unawaited(buildState.updateCurrentRepoBranch('cocoon', 'main'));
+      unawaited(
+        navigator.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Material(child: Text('on top')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LatticeScrollView), findsNothing);
+
+      LatticeScrollView covered() {
+        return tester.widget<LatticeScrollView>(
+          find.byType(LatticeScrollView, skipOffstage: false),
+        );
+      }
+
+      // Nothing of the repository that was left is kept under there, and
+      // that did not take hearing from the build state again.
+      expect(covered().cells, isEmpty);
+
+      // What the build state then loads is for the page on top.
+      statuses
+        ..clear()
+        ..add(
+          commitWith('2', [
+            generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+            generateTaskForTest(status: TaskStatus.succeeded, builderName: 'C'),
+          ]),
+        );
+      buildState.notifyListeners();
+      await tester.pump();
+      expect(covered().cells, isEmpty);
+
+      // Shown again, the grid shows what the build state has by then.
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      final cells = latticeOf(tester).cells;
+      expect(cells, hasLength(3));
+      expect(
+        [for (final cell in cells.first.skip(1)) cell.taskName],
+        ['B', 'C'],
+      );
+    });
+
+    testWidgets('starts afresh when the build state moves to another '
+        'repository or branch', (WidgetTester tester) async {
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+        ]),
+      ];
+      final buildState = FakeBuildState();
+      await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+      var before = latticeOf(tester).cells;
+
+      for (final (repo, branch) in [
+        ('flutter', 'beta'),
+        ('cocoon', 'beta'),
+        ('flutter', 'master'),
+      ]) {
+        unawaited(buildState.updateCurrentRepoBranch(repo, branch));
+        await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+        final after = latticeOf(tester).cells;
+
+        // Nothing is reused, not even for a commit that is the same object.
+        final reason = '$repo/$branch';
+        expect(after, isNot(same(before)), reason: reason);
+        expect(after[1][1], isNot(same(before[1][1])), reason: reason);
+        // It is the same lattice all the same.
+        expect(after, hasLength(before.length), reason: reason);
+        expect(
+          [for (final cell in after.first) cell.taskName],
+          [for (final cell in before.first) cell.taskName],
+          reason: reason,
+        );
+
+        // And it is kept from then on.
+        await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+        expect(latticeOf(tester).cells, same(after), reason: reason);
+        before = after;
+      }
+    });
+
+    testWidgets('shows the tasks of one repository after those of another', (
+      WidgetTester tester,
+    ) async {
+      // The repositories have a task of the same name, "B", and each has
+      // tasks that the other does not.
+      final flutter = [
+        commitWith('f', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+          generateTaskForTest(status: TaskStatus.failed, builderName: 'B'),
+        ]),
+      ];
+      final cocoon = [
+        commitWith('c', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'B'),
+          generateTaskForTest(status: TaskStatus.failed, builderName: 'C'),
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'D'),
+        ]),
+      ];
+      final buildState = FakeBuildState();
+
+      /// The names of the columns, and the color of the task in each.
+      List<(String?, int)> columns() {
+        final cells = latticeOf(tester).cells;
+        expect(cells, hasLength(3));
+        return [
+          for (var i = 1; i < cells.first.length; i++)
+            (cells.first[i].taskName, colorOf(cells[1][i]).toARGB32()),
+        ];
+      }
+
+      final succeeded = TaskBox.statusColor[TaskStatus.succeeded]!.toARGB32();
+      final failed = TaskBox.statusColor[TaskStatus.failed]!.toARGB32();
+
+      for (var round = 0; round < 2; round++) {
+        unawaited(buildState.updateCurrentRepoBranch('flutter', 'master'));
+        await tester.pumpWidget(gridFor(flutter, buildState: buildState));
+        expect(columns(), [('B', failed), ('A', succeeded)]);
+
+        unawaited(buildState.updateCurrentRepoBranch('cocoon', 'main'));
+        await tester.pumpWidget(gridFor(cocoon, buildState: buildState));
+        expect(columns(), [('C', failed), ('B', succeeded), ('D', succeeded)]);
+      }
+    });
+
+    testWidgets('adds and removes the row that loads more commits', (
+      WidgetTester tester,
+    ) async {
+      final buildState = _MutableBuildState();
+      final statuses = [
+        commitWith('1', [
+          generateTaskForTest(status: TaskStatus.succeeded, builderName: 'A'),
+        ]),
+      ];
+      await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+      expect(latticeOf(tester).cells, hasLength(3));
+
+      buildState.moreStatusesExist = false;
+      await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+      expect(latticeOf(tester).cells, hasLength(2));
+
+      buildState.moreStatusesExist = true;
+      await tester.pumpWidget(gridFor(statuses, buildState: buildState));
+      expect(latticeOf(tester).cells, hasLength(3));
+    });
+  });
+
   // Table Driven Approach to ensure every message does show the corresponding color
   TaskBox.statusColor.forEach((status, color) {
     testWidgets('Is the color $color when given the status $status', (
@@ -706,6 +1430,17 @@ void main() {
       await _expectTaskBoxColorWithStatus(tester, status, color);
     });
   });
+}
+
+/// A [FakeBuildState] whose [moreStatusesExist] can change.
+class _MutableBuildState extends FakeBuildState {
+  bool _moreStatusesExist = true;
+
+  @override
+  bool get moreStatusesExist => _moreStatusesExist;
+  set moreStatusesExist(bool value) {
+    _moreStatusesExist = value;
+  }
 }
 
 Future<void> _expectTaskBoxColorWithStatus(
