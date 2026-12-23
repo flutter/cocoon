@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cocoon_common/rpc_model.dart';
 import 'package:cocoon_common/task_status.dart';
@@ -69,6 +70,9 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
   ///
   /// Fits names like `flutter-3.38-candidate.0`.
   static const double _compactBranchNameWidth = 150;
+
+  /// The size of the arrow of [_buildCompactBranchSelector].
+  static const double _compactBranchIconSize = 24;
 
   /// The width of the menu of [_buildCompactBranchSelector], which is wider
   /// than the selector so that it shows full branch names.
@@ -309,7 +313,7 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
                     padding: const EdgeInsets.only(top: 9.0),
                     child: Center(
                       child: Text(
-                        _branchLabel(b),
+                        _branchLabel(b, truncated: true),
                         style: theme.primaryTextTheme.bodyLarge,
                       ),
                     ),
@@ -328,69 +332,108 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
   /// Unlike [_buildBranchSelectionWidgets], it has no label, uses the text
   /// style of the app bar, and is only as wide as the name of the current
   /// branch, up to [_compactBranchNameWidth]. Its menu shows the full names.
-  Widget _buildCompactBranchSelector(BuildState buildState) {
+  ///
+  /// The app bar lays out its actions before its title, and lets them take its
+  /// whole width. So that the tree status stays visible, the selector elides
+  /// the branch name to leave room for the drawer button and [shortStatus],
+  /// the shortest form of the status.
+  Widget _buildCompactBranchSelector(
+    BuildState buildState, {
+    required String shortStatus,
+  }) {
     final currentBranch = buildState.currentBranch;
     final otherBranches = buildState.branches
         .where((b) => b.reference != currentBranch)
         .toList();
-    return Builder(
-      // Built inside the app bar, so it gets the app bar's colors.
-      builder: (BuildContext appBarContext) {
-        final labelStyle = DefaultTextStyle.of(appBarContext).style;
-        return Center(
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              key: const Key('branch dropdown'),
-              value: currentBranch,
-              iconEnabledColor: IconTheme.of(appBarContext).color,
-              menuWidth: _compactBranchMenuWidth,
-              onChanged: (String? selectedBranch) {
-                branch = selectedBranch;
-                _updateNavigation(context);
-              },
-              // Only the current branch takes up space, so that the selector is
-              // as wide as its name rather than the longest branch name.
-              selectedItemBuilder: (_) => <Widget>[
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: _compactBranchNameWidth,
-                    ),
-                    child: Text(
-                      currentBranch,
-                      style: labelStyle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                ...otherBranches.map((_) => const SizedBox.shrink()),
-              ],
-              items: <DropdownMenuItem<String>>[
-                DropdownMenuItem<String>(
-                  value: currentBranch,
-                  child: Text(truncate(currentBranch, _exampleBranch.length)),
-                ),
-                ...otherBranches.map(
-                  (b) => DropdownMenuItem<String>(
-                    value: b.reference,
-                    child: Text(_branchLabel(b)),
-                  ),
-                ),
-              ],
+    // Flexible, so that the layout builder gets the width left by the other
+    // actions.
+    return Flexible(
+      child: LayoutBuilder(
+        builder: (BuildContext appBarContext, BoxConstraints constraints) {
+          final labelStyle = DefaultTextStyle.of(appBarContext).style;
+          final titleWidth =
+              kToolbarHeight + // The drawer button.
+              2 * CocoonAppBar.compactTitleSpacing +
+              _textWidth(
+                appBarContext,
+                shortStatus,
+                CocoonAppBar.titleTextStyleOf(appBarContext),
+              ) +
+              1; // So that rounding errors don't elide the status.
+          final maxNameWidth = math.min(
+            math.max(
+              constraints.maxWidth - titleWidth - _compactBranchIconSize,
+              0.0,
             ),
-          ),
-        );
-      },
+            _compactBranchNameWidth,
+          );
+          return Center(
+            // Only as wide as the dropdown button, so that the title gets the
+            // rest of the app bar.
+            widthFactor: 1,
+            child: ConstrainedBox(
+              // Keeps the button tall enough to tap, which it isn't without an
+              // item height.
+              constraints: const BoxConstraints(
+                minHeight: kMinInteractiveDimension,
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  key: const Key('branch dropdown'),
+                  value: currentBranch,
+                  iconSize: _compactBranchIconSize,
+                  iconEnabledColor: IconTheme.of(appBarContext).color,
+                  // Lets long branch names wrap in the menu.
+                  itemHeight: null,
+                  menuWidth: _compactBranchMenuWidth,
+                  onChanged: (String? selectedBranch) {
+                    branch = selectedBranch;
+                    _updateNavigation(context);
+                  },
+                  // Only the current branch takes up space, so that the
+                  // selector is as wide as its name rather than the longest
+                  // branch name.
+                  selectedItemBuilder: (_) => <Widget>[
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxNameWidth),
+                      child: Text(
+                        currentBranch,
+                        style: labelStyle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    ...otherBranches.map((_) => const SizedBox.shrink()),
+                  ],
+                  items: <DropdownMenuItem<String>>[
+                    DropdownMenuItem<String>(
+                      value: currentBranch,
+                      child: Text(currentBranch),
+                    ),
+                    ...otherBranches.map(
+                      (b) => DropdownMenuItem<String>(
+                        value: b.reference,
+                        child: Text(_branchLabel(b, truncated: false)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
   /// The label of [branch] in the branch menus: its channel, unless that is
-  /// master, and its name.
-  String _branchLabel(Branch branch) {
+  /// master, and its name, [truncated] to the length of [_exampleBranch].
+  String _branchLabel(Branch branch, {required bool truncated}) {
     final channel = branch.channel != 'master' ? '${branch.channel}: ' : '';
-    return '$channel${truncate(branch.reference, _exampleBranch.length)}';
+    final name = truncated
+        ? truncate(branch.reference, _exampleBranch.length)
+        : branch.reference;
+    return '$channel$name';
   }
 
   /// Opens [url] in the browser.
@@ -398,7 +441,7 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
     if (await canLaunchUrl(url)) {
       await launchUrl(url);
     } else {
-      throw 'Could not launch $url';
+      throw Exception('Could not launch $url');
     }
   }
 
@@ -408,15 +451,12 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
   /// bar.
   void _showTaskKey(bool isDark) {
     final size = MediaQuery.sizeOf(context);
+    // The bottom of the app bar, which is below the status bar of a phone.
+    final top = MediaQuery.paddingOf(context).top + kToolbarHeight;
     unawaited(
       showMenu<String>(
         context: context,
-        position: RelativeRect.fromLTRB(
-          size.width,
-          kToolbarHeight,
-          0,
-          size.height - kToolbarHeight,
-        ),
+        position: RelativeRect.fromLTRB(size.width, top, 0, size.height - top),
         items: _getTaskKey(isDark),
       ),
     );
@@ -513,6 +553,20 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
     }
   }
 
+  /// The tree status for the app bar on small screens, from the longest form
+  /// to the shortest; the app bar shows the first one that fits.
+  List<String> _getCompactStatusTitles(BuildState buildState) {
+    return switch (buildState.isTreeBuilding) {
+      null => <String>['Loading...'],
+      true => <String>['Tree is Open', 'Open'],
+      false => <String>[
+        _getStatusTitle(buildState),
+        'Tree is Closed',
+        'Closed',
+      ],
+    };
+  }
+
   void _updatePage(BuildContext context, String newRepo, String newBranch) {
     repo = newRepo;
     branch = newBranch;
@@ -556,7 +610,11 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
             appBar: CocoonAppBar(
               title: Tooltip(
                 message: _getStatusTitle(buildState),
-                child: SelectionArea(child: Text(_getStatusTitle(buildState))),
+                child: SelectionArea(
+                  child: _smallScreen
+                      ? _FirstFittingText(_getCompactStatusTitles(buildState))
+                      : Text(_getStatusTitle(buildState)),
+                ),
               ),
               backgroundColor: colorTable[buildState.isTreeBuilding],
               compact: _smallScreen,
@@ -564,7 +622,10 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
                 // Small screens only have room for the branch selector and the
                 // settings button; the drawer lists the other actions.
                 if (_smallScreen)
-                  _buildCompactBranchSelector(buildState)
+                  _buildCompactBranchSelector(
+                    buildState,
+                    shortStatus: _getCompactStatusTitles(buildState).last,
+                  )
                 else ...<Widget>[
                   ..._buildRepositorySelectionWidgets(context, buildState),
                   ..._buildBranchSelectionWidgets(context, buildState),
@@ -677,4 +738,48 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
     }
     ScaffoldMessenger.of(context).showSnackBar(snackBar);
   }
+}
+
+/// Shows the first of [labels] that fits on one line, or the last one elided
+/// if none of them fits.
+class _FirstFittingText extends StatelessWidget {
+  const _FirstFittingText(this.labels);
+
+  final List<String> labels;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final style = DefaultTextStyle.of(context).style;
+        final label = labels.firstWhere(
+          (String label) =>
+              _textWidth(context, label, style) <= constraints.maxWidth,
+          orElse: () => labels.last,
+        );
+        return Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
+      },
+    );
+  }
+}
+
+/// The width of [text] in [style] on one line, as a [Text] in [context] would
+/// lay it out.
+double _textWidth(BuildContext context, String text, TextStyle? style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: MediaQuery.boldTextOf(context)
+          ? (style ?? const TextStyle()).merge(
+              const TextStyle(fontWeight: FontWeight.bold),
+            )
+          : style,
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
 }

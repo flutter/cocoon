@@ -8,6 +8,7 @@ import 'package:cocoon_common/rpc_model.dart';
 import 'package:cocoon_common/task_status.dart';
 import 'package:cocoon_integration_test/cocoon_integration_test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_app_icons/flutter_app_icons_platform_interface.dart';
 import 'package:flutter_dashboard/service/cocoon.dart';
 import 'package:flutter_dashboard/service/firebase_auth.dart';
@@ -746,6 +747,30 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
 
+    /// The paragraph that [text], a finder for a [Text], lays out.
+    RenderParagraph paragraphOf(WidgetTester tester, Finder text) {
+      return tester.renderObject<RenderParagraph>(
+        find.descendant(of: text, matching: find.byType(RichText)),
+      );
+    }
+
+    /// Expects [text] to find a [Text] that shows all of its text, left of the
+    /// branch dropdown.
+    void expectWholeTextBeforeBranch(WidgetTester tester, Finder text) {
+      final paragraph = paragraphOf(tester, text);
+      expect(
+        paragraph.getMaxIntrinsicWidth(double.infinity),
+        lessThanOrEqualTo(paragraph.size.width + 0.01),
+        reason: 'The text should not be elided.',
+      );
+      expect(
+        tester.getRect(text).right,
+        lessThanOrEqualTo(
+          tester.getRect(find.byKey(const Key('branch dropdown'))).left,
+        ),
+      );
+    }
+
     testWidgets('fits the status, branch and settings in the app bar', (
       WidgetTester tester,
     ) async {
@@ -757,13 +782,96 @@ void main() {
       // An app bar that overflowed would fail the test.
       await pumpDashboard(tester, fakeBuildState);
 
-      expect(find.text('Tree is Closed'), findsOneWidget);
+      // The test font is wider than Roboto, so only the shortest status fits.
+      expectWholeTextBeforeBranch(tester, find.text('Closed'));
       expect(find.byKey(const Key('branch dropdown')), findsOneWidget);
       expect(find.byIcon(Icons.settings), findsOneWidget);
       expect(find.byKey(const Key('repo dropdown')), findsNothing);
       expect(find.byIcon(Icons.queue), findsNothing);
       expect(find.byIcon(Icons.bug_report), findsNothing);
       expect(find.byIcon(Icons.info_outline), findsNothing);
+    });
+
+    for (final width in <double>[360, 390]) {
+      testWidgets(
+        'elides a long branch name before the tree status, $width pixels wide',
+        (WidgetTester tester) async {
+          tester.view.devicePixelRatio = 3.0;
+          tester.view.physicalSize = Size(width * 3, 844 * 3);
+          addTearDown(tester.view.reset);
+          for (final (isTreeBuilding, status) in <(bool, String)>[
+            (false, 'Closed'),
+            (true, 'Open'),
+          ]) {
+            final BuildState fakeBuildState = _ReleaseBranchesBuildState(
+              authService: fakeAuthService,
+            )..isTreeBuilding = isTreeBuilding;
+
+            await pumpDashboard(
+              tester,
+              fakeBuildState,
+              queryParameters: <String, String>{
+                'branch': 'flutter-3.41-candidate.0',
+              },
+            );
+
+            expectWholeTextBeforeBranch(tester, find.text(status));
+            final branchName = paragraphOf(
+              tester,
+              find.descendant(
+                of: find.byKey(const Key('branch dropdown')),
+                matching: find.text('flutter-3.41-candidate.0'),
+              ),
+            );
+            expect(
+              branchName.size.width,
+              lessThan(branchName.getMaxIntrinsicWidth(double.infinity)),
+              reason: 'The branch name should be elided.',
+            );
+            await tester.pumpWidget(const SizedBox());
+          }
+        },
+      );
+    }
+
+    testWidgets('shows a longer tree status when there is room', (
+      WidgetTester tester,
+    ) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(590, 844);
+      addTearDown(tester.view.reset);
+      final BuildState fakeBuildState = _ReleaseBranchesBuildState(
+        authService: fakeAuthService,
+        failingTasks: <String>['Linux analyze'],
+      )..isTreeBuilding = false;
+
+      await pumpDashboard(tester, fakeBuildState);
+
+      // The failing tasks don't fit; the tooltip lists them.
+      expectWholeTextBeforeBranch(tester, find.text('Tree is Closed'));
+      expect(
+        find.byTooltip('Tree is Closed (failing: Linux analyze)'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('updates the tree status when it loads', (
+      WidgetTester tester,
+    ) async {
+      configurePhoneView(tester.view);
+      final fakeBuildState = _ReleaseBranchesBuildState(
+        authService: fakeAuthService,
+      );
+
+      await pumpDashboard(tester, fakeBuildState);
+      expect(find.text('Loading...'), findsOneWidget);
+
+      fakeBuildState.setTreeStatus(true);
+      await tester.pump();
+
+      expect(find.text('Loading...'), findsNothing);
+      // The test font is wider than Roboto, so only the shortest status fits.
+      expectWholeTextBeforeBranch(tester, find.text('Open'));
     });
 
     testWidgets('shows a sign in icon instead of a text button', (
@@ -855,7 +963,7 @@ void main() {
       configurePhoneView(tester.view);
       final BuildState fakeBuildState = _ReleaseBranchesBuildState(
         authService: fakeAuthService,
-      );
+      )..isTreeBuilding = true;
 
       await pumpDashboard(tester, fakeBuildState);
 
@@ -886,35 +994,40 @@ void main() {
       expect(find.text('beta: flutter-3.41-candidate.0'), findsOneWidget);
     });
 
-    testWidgets('branch dropdown elides a long branch name', (
+    testWidgets('branch menu shows long branch names in full', (
       WidgetTester tester,
     ) async {
       configurePhoneView(tester.view);
-      final BuildState fakeBuildState = FakeBuildState()
-        ..authService = fakeAuthService;
+      const longBranch = 'flutter-3.41-candidate.0-hotfix-for-a-long-name';
+      final BuildState fakeBuildState = _ReleaseBranchesBuildState(
+        authService: fakeAuthService,
+        extraBranches: <Branch>[Branch(channel: 'beta', reference: longBranch)],
+      )..isTreeBuilding = true;
 
-      await pumpDashboard(
-        tester,
-        fakeBuildState,
-        queryParameters: <String, String>{
-          'branch': 'release-very-long-name-that-should-be-truncated',
-        },
-      );
+      await pumpDashboard(tester, fakeBuildState);
+      await tester.tap(find.byKey(const Key('branch dropdown')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
 
-      final branchName = find.descendant(
-        of: find.byKey(const Key('branch dropdown')),
-        matching: find.text('release-very-long-name-that-should-be-truncated'),
+      // Not truncated, and wrapped onto more lines than a menu item has room
+      // for by default.
+      final longItem = find.text('beta: $longBranch');
+      expect(longItem, findsOneWidget);
+      expect(
+        tester
+            .getSize(
+              find.ancestor(of: longItem, matching: find.byType(InkWell)).first,
+            )
+            .height,
+        greaterThan(kMinInteractiveDimension),
       );
-      expect(tester.widget<Text>(branchName).overflow, TextOverflow.ellipsis);
-      expect(tester.getSize(branchName).width, lessThanOrEqualTo(150));
-      expect(find.text('Loading...'), findsOneWidget);
     });
 
     testWidgets('selecting a branch shows it', (WidgetTester tester) async {
       configurePhoneView(tester.view);
       final BuildState fakeBuildState = _ReleaseBranchesBuildState(
         authService: fakeAuthService,
-      );
+      )..isTreeBuilding = true;
       final routes = <String>[];
 
       await pumpDashboard(
@@ -1182,12 +1295,31 @@ class _LaunchableUrlLauncher extends FakeUrlLauncher {
 
 /// A [FakeBuildState] with release branches like the ones of flutter/flutter.
 class _ReleaseBranchesBuildState extends FakeBuildState {
-  _ReleaseBranchesBuildState({super.authService});
+  _ReleaseBranchesBuildState({
+    super.authService,
+    this.extraBranches = const <Branch>[],
+    List<String> failingTasks = const <String>[],
+  }) : _failingTasks = failingTasks;
+
+  /// Branches after the release branches.
+  final List<Branch> extraBranches;
+
+  final List<String> _failingTasks;
 
   @override
   List<Branch> get branches => <Branch>[
     Branch(channel: 'master', reference: 'master'),
     Branch(channel: 'stable', reference: 'flutter-3.38-candidate.0'),
     Branch(channel: 'beta', reference: 'flutter-3.41-candidate.0'),
+    ...extraBranches,
   ];
+
+  @override
+  List<String> get failingTasks => _failingTasks;
+
+  /// Sets [isTreeBuilding], as fetching the tree status does.
+  void setTreeStatus(bool? isTreeBuilding) {
+    this.isTreeBuilding = isTreeBuilding;
+    notifyListeners();
+  }
 }

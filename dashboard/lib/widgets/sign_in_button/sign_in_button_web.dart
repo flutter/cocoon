@@ -29,6 +29,13 @@ class SignInButton extends StatefulWidget {
 class _SignInButtonState extends State<SignInButton> {
   static Future<void>? _initializing;
 
+  /// Completes when Google Sign In is initialized.
+  ///
+  /// Created once rather than in [build]: a new future on every rebuild would
+  /// restart the [FutureBuilder], which then shows the progress indicator for
+  /// a frame instead of the button.
+  late final Future<void> _initialized = _initGoogleSignIn();
+
   Future<void> _initGoogleSignIn() async {
     if (_initializing != null) return _initializing;
 
@@ -63,7 +70,7 @@ class _SignInButtonState extends State<SignInButton> {
     final authService = Provider.of<FirebaseAuthService>(context);
 
     return FutureBuilder(
-      future: _initGoogleSignIn(),
+      future: _initialized,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.done) {
           final button = sib.SignInButton(
