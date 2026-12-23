@@ -21,10 +21,12 @@ import 'package:flutter_dashboard/widgets/task_box.dart';
 import 'package:flutter_dashboard/widgets/user_sign_in.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'utils/fake_build.dart';
 import 'utils/fake_firebase_user.dart';
 import 'utils/fake_flutter_app_icons.dart';
+import 'utils/fake_url_launcher.dart';
 import 'utils/generate_commit_for_tests.dart';
 import 'utils/generate_task_for_tests.dart';
 import 'utils/golden.dart';
@@ -41,10 +43,7 @@ void main() {
   ).runtimeType;
 
   void configureView(TestFlutterView view) {
-    // device pixel ratio of 1.0 works well on web app and emulator
-    // If not set, flutter test uses a device pixel ratio of 3.0, which doesn't quite work
-    // I am using the default settings of Pixel 4 in this test, as referenced in the link below
-    // https://android.googlesource.com/platform/external/qemu/+/b5b78438ae9ff3b90aafdab0f4f25585affc22fb/android/avd/hardware-properties.ini
+    // 1080 logical pixels wide, so the page uses its large screen layout.
     view.devicePixelRatio = 1.0;
     view.physicalSize = const Size(1080, 2280);
     addTearDown(view.reset);
@@ -670,7 +669,7 @@ void main() {
   });
 
   testWidgets(
-    'shows branch and repo dropdown button in settings when screen is small',
+    'shows branch dropdown in app bar and repo dropdown in settings when screen is small',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(500, 500);
       tester.view.devicePixelRatio = 1.0;
@@ -691,14 +690,259 @@ void main() {
         ),
       );
 
-      expect(find.byType(dropdownButtonType), findsNothing);
+      expect(find.byType(dropdownButtonType), findsOneWidget);
+      expect(find.byKey(const Key('branch dropdown')), findsOneWidget);
+      expect(find.text('branch: '), findsNothing);
+      expect(find.text('repo: '), findsNothing);
 
       await tester.tap(find.byIcon(Icons.settings));
       await tester.pump();
 
       expect(find.byType(dropdownButtonType), findsNWidgets(2));
+      expect(find.byKey(const Key('repo dropdown')), findsOneWidget);
+      expect(find.text('repo: '), findsOneWidget);
     },
   );
+
+  group('on a phone', () {
+    late FakeUrlLauncher urlLauncher;
+
+    // An iPhone 13: 1170x2532 pixels, or 390x844 logical pixels.
+    void configurePhoneView(TestFlutterView view) {
+      view.devicePixelRatio = 3.0;
+      view.physicalSize = const Size(1170, 2532);
+      addTearDown(view.reset);
+    }
+
+    setUp(() {
+      urlLauncher = _LaunchableUrlLauncher();
+      UrlLauncherPlatform.instance = urlLauncher;
+    });
+
+    Future<void> pumpDashboard(
+      WidgetTester tester,
+      BuildState buildState, {
+      Map<String, String>? queryParameters,
+      RouteFactory? onGenerateRoute,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(useMaterial3: false),
+          onGenerateRoute: onGenerateRoute,
+          home: ValueProvider<BuildState>(
+            value: buildState,
+            child: ValueProvider<FirebaseAuthService>(
+              value: buildState.authService,
+              child: BuildDashboardPage(queryParameters: queryParameters),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Future<void> openDrawer(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('fits the status, branch and settings in the app bar', (
+      WidgetTester tester,
+    ) async {
+      configurePhoneView(tester.view);
+      final BuildState fakeBuildState = FakeBuildState()
+        ..isTreeBuilding = false
+        ..authService = fakeAuthService;
+
+      // An app bar that overflowed would fail the test.
+      await pumpDashboard(tester, fakeBuildState);
+
+      expect(find.text('Tree is Closed'), findsOneWidget);
+      expect(find.byKey(const Key('branch dropdown')), findsOneWidget);
+      expect(find.byIcon(Icons.settings), findsOneWidget);
+      expect(find.byKey(const Key('repo dropdown')), findsNothing);
+      expect(find.byIcon(Icons.queue), findsNothing);
+      expect(find.byIcon(Icons.bug_report), findsNothing);
+      expect(find.byIcon(Icons.info_outline), findsNothing);
+    });
+
+    testWidgets('shows a sign in icon instead of a text button', (
+      WidgetTester tester,
+    ) async {
+      configurePhoneView(tester.view);
+      when(fakeAuthService.isAuthenticated).thenReturn(false);
+      when(fakeAuthService.user).thenReturn(null);
+      final BuildState fakeBuildState = FakeBuildState()
+        ..authService = fakeAuthService;
+
+      await pumpDashboard(tester, fakeBuildState);
+
+      expect(find.text('SIGN IN'), findsNothing);
+      expect(find.byTooltip('Sign in'), findsOneWidget);
+    });
+
+    testWidgets('lists the actions that do not fit in the drawer', (
+      WidgetTester tester,
+    ) async {
+      configurePhoneView(tester.view);
+      final BuildState fakeBuildState = FakeBuildState()
+        ..authService = fakeAuthService;
+
+      await pumpDashboard(tester, fakeBuildState);
+      await openDrawer(tester);
+
+      final taskStatusKey = find.text('Task Status Key');
+      final infraTicketQueue = find.text('Infra Ticket Queue');
+      final reportIssue = find.text('Report Issue');
+      expect(taskStatusKey, findsOneWidget);
+      expect(infraTicketQueue, findsOneWidget);
+      expect(reportIssue, findsOneWidget);
+      // Above the links to the pages.
+      expect(
+        tester.getTopLeft(reportIssue).dy,
+        lessThan(tester.getTopLeft(find.text('Build')).dy),
+      );
+    });
+
+    testWidgets('opens the Task Status Key from the drawer', (
+      WidgetTester tester,
+    ) async {
+      configurePhoneView(tester.view);
+      final BuildState fakeBuildState = FakeBuildState()
+        ..authService = fakeAuthService;
+
+      await pumpDashboard(tester, fakeBuildState);
+      await openDrawer(tester);
+      await tester.tap(find.text('Task Status Key'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      // The drawer closed, and the key is open.
+      expect(find.text('Task Status Key'), findsNothing);
+      for (final status in TaskBox.statusColor.keys) {
+        expect(find.text(status.value), findsOneWidget);
+      }
+      expect(find.text('Flaky'), findsOneWidget);
+      expect(find.text('Ran more than once'), findsOneWidget);
+    });
+
+    testWidgets('opens the infra ticket queue and issue tracker from drawer', (
+      WidgetTester tester,
+    ) async {
+      configurePhoneView(tester.view);
+      final BuildState fakeBuildState = FakeBuildState()
+        ..authService = fakeAuthService;
+
+      await pumpDashboard(tester, fakeBuildState);
+      await openDrawer(tester);
+      await tester.tap(find.text('Infra Ticket Queue'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await openDrawer(tester);
+      await tester.tap(find.text('Report Issue'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(urlLauncher.launches, <String>[
+        'https://github.com/orgs/flutter/projects/81',
+        'https://github.com/flutter/flutter/issues/new?labels=team-infra',
+      ]);
+    });
+
+    testWidgets('branch dropdown is only as wide as the current branch', (
+      WidgetTester tester,
+    ) async {
+      configurePhoneView(tester.view);
+      final BuildState fakeBuildState = _ReleaseBranchesBuildState(
+        authService: fakeAuthService,
+      );
+
+      await pumpDashboard(tester, fakeBuildState);
+
+      final branchDropdown = find.byKey(const Key('branch dropdown'));
+      expect(
+        tester.widget<DropdownButton<String>>(branchDropdown).value,
+        'master',
+      );
+      // Not as wide as the longest branch name, which the menu shows.
+      final branchName = find.descendant(
+        of: branchDropdown,
+        matching: find.text('master'),
+      );
+      final arrow = find.descendant(
+        of: branchDropdown,
+        matching: find.byIcon(Icons.arrow_drop_down),
+      );
+      expect(
+        tester.getSize(branchDropdown).width,
+        tester.getSize(branchName).width + tester.getSize(arrow).width,
+      );
+
+      // The menu shows the full names of the branches.
+      await tester.tap(branchDropdown);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('stable: flutter-3.38-candidate.0'), findsOneWidget);
+      expect(find.text('beta: flutter-3.41-candidate.0'), findsOneWidget);
+    });
+
+    testWidgets('branch dropdown elides a long branch name', (
+      WidgetTester tester,
+    ) async {
+      configurePhoneView(tester.view);
+      final BuildState fakeBuildState = FakeBuildState()
+        ..authService = fakeAuthService;
+
+      await pumpDashboard(
+        tester,
+        fakeBuildState,
+        queryParameters: <String, String>{
+          'branch': 'release-very-long-name-that-should-be-truncated',
+        },
+      );
+
+      final branchName = find.descendant(
+        of: find.byKey(const Key('branch dropdown')),
+        matching: find.text('release-very-long-name-that-should-be-truncated'),
+      );
+      expect(tester.widget<Text>(branchName).overflow, TextOverflow.ellipsis);
+      expect(tester.getSize(branchName).width, lessThanOrEqualTo(150));
+      expect(find.text('Loading...'), findsOneWidget);
+    });
+
+    testWidgets('selecting a branch shows it', (WidgetTester tester) async {
+      configurePhoneView(tester.view);
+      final BuildState fakeBuildState = _ReleaseBranchesBuildState(
+        authService: fakeAuthService,
+      );
+      final routes = <String>[];
+
+      await pumpDashboard(
+        tester,
+        fakeBuildState,
+        onGenerateRoute: (RouteSettings settings) {
+          routes.add(settings.name!);
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) => const SizedBox(),
+          );
+        },
+      );
+      await tester.tap(find.byKey(const Key('branch dropdown')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('beta: flutter-3.41-candidate.0'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(fakeBuildState.currentBranch, 'flutter-3.41-candidate.0');
+      expect(routes, hasLength(1));
+      expect(
+        Uri.parse(routes.single).queryParameters,
+        containsPair('branch', 'flutter-3.41-candidate.0'),
+      );
+    });
+  });
 
   testWidgets('Settings dialog default background color', (
     WidgetTester tester,
@@ -928,4 +1172,22 @@ void main() {
       await tester.tap(find.byWidget(tooltip.child!));
     });
   });
+}
+
+/// A [FakeUrlLauncher] that can launch every URL.
+class _LaunchableUrlLauncher extends FakeUrlLauncher {
+  @override
+  Future<bool> canLaunch(String url) async => true;
+}
+
+/// A [FakeBuildState] with release branches like the ones of flutter/flutter.
+class _ReleaseBranchesBuildState extends FakeBuildState {
+  _ReleaseBranchesBuildState({super.authService});
+
+  @override
+  List<Branch> get branches => <Branch>[
+    Branch(channel: 'master', reference: 'master'),
+    Branch(channel: 'stable', reference: 'flutter-3.38-candidate.0'),
+    Branch(channel: 'beta', reference: 'flutter-3.41-candidate.0'),
+  ];
 }

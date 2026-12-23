@@ -17,7 +17,10 @@ import '../../service/firebase_auth.dart';
 
 /// Widget that users can click to initiate the Sign In process.
 class SignInButton extends StatefulWidget {
-  const SignInButton({super.key});
+  const SignInButton({super.key, this.compact = false});
+
+  /// Whether to show only the GitHub logo, for small screens.
+  final bool compact;
 
   @override
   State<StatefulWidget> createState() => _SignInButtonState();
@@ -63,9 +66,10 @@ class _SignInButtonState extends State<SignInButton> {
       future: _initGoogleSignIn(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.done) {
-          return sib.SignInButton(
+          final button = sib.SignInButton(
             sib.Buttons.gitHub,
             text: 'Sign in with GitHub',
+            mini: widget.compact,
             onPressed: () {
               authService.signInWithGithub();
             },
@@ -73,6 +77,14 @@ class _SignInButtonState extends State<SignInButton> {
               borderRadius: BorderRadius.circular(8.0),
             ),
           );
+          if (widget.compact) {
+            // The mini button only shows the logo. Center it so that it keeps
+            // its square shape instead of taking the height of the app bar.
+            return Center(
+              child: Tooltip(message: 'Sign in with GitHub', child: button),
+            );
+          }
+          return button;
           // return gsw.renderButton();
         }
         return const CircularProgressIndicator();

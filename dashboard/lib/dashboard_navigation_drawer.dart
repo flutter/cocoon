@@ -12,7 +12,16 @@ import 'state/build.dart';
 
 /// Sidebar for navigating the different pages of Cocoon.
 class DashboardNavigationDrawer extends StatelessWidget {
-  const DashboardNavigationDrawer({super.key});
+  const DashboardNavigationDrawer({
+    super.key,
+    this.pageActions = const <CocoonLink>[],
+  });
+
+  /// Actions of the current page, listed above the links to the pages.
+  ///
+  /// Pages use this on small screens for the app bar actions that do not fit.
+  /// The drawer closes before an action runs.
+  final List<CocoonLink> pageActions;
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +39,19 @@ class DashboardNavigationDrawer extends StatelessWidget {
               child: Text('Flutter Build Dashboard — Cocoon'),
             ),
           ),
+          if (pageActions.isNotEmpty) ...<Widget>[
+            ...pageActions.map(
+              (CocoonLink action) => ListTile(
+                leading: action.icon,
+                title: Text(action.name!),
+                onTap: () {
+                  Navigator.pop(context);
+                  action.action?.call();
+                },
+              ),
+            ),
+            const Divider(),
+          ],
           ...cocoonLinks.map(
             (CocoonLink link) => ListTile(
               leading: link.icon,

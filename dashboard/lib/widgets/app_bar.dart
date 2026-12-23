@@ -15,6 +15,7 @@ class CocoonAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.title,
     this.actions,
     this.backgroundColor,
+    this.compact = false,
   });
 
   final Widget? title;
@@ -23,6 +24,12 @@ class CocoonAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   final Color? backgroundColor;
 
+  /// Whether to lay out the app bar for a small screen, such as a phone.
+  ///
+  /// A compact app bar has less space around the [title] and shows a smaller
+  /// [UserSignIn], which leaves more room for the title.
+  final bool compact;
+
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
 
@@ -30,12 +37,13 @@ class CocoonAppBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     return AppBar(
       title: title,
+      titleSpacing: compact ? 8 : null,
       backgroundColor: backgroundColor,
       actions: <Widget>[
         ...?actions,
-        const Padding(
-          padding: EdgeInsets.only(right: 8.0),
-          child: UserSignIn(),
+        Padding(
+          padding: const EdgeInsets.only(right: 8.0),
+          child: UserSignIn(compact: compact),
         ),
       ],
     );

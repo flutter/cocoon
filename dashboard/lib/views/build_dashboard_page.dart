@@ -14,6 +14,7 @@ import 'package:truncate/truncate.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../dashboard_navigation_drawer.dart';
+import '../logic/links.dart';
 import '../logic/task_grid_filter.dart';
 import '../service/cocoon.dart';
 import '../state/build.dart';
@@ -43,6 +44,9 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
   TaskGridFilter? _filter;
   TaskGridFilter? _settingsBasis;
   bool _smallScreen = false;
+
+  /// Screens narrower than this many logical pixels, such as phones, get the
+  /// small screen layout.
   double screenWidthThreshold = 600;
   final _flutterAppIconsPlugin = FlutterAppIcons();
 
@@ -59,6 +63,16 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
   ///
   /// Include the ellipsis to get the correct length that should be truncated at.
   static const _exampleBranch = 'flutter-3.12-candidate.23...';
+
+  /// The widest that the branch name in [_buildCompactBranchSelector] gets
+  /// before it is elided, in logical pixels.
+  ///
+  /// Fits names like `flutter-3.38-candidate.0`.
+  static const double _compactBranchNameWidth = 150;
+
+  /// The width of the menu of [_buildCompactBranchSelector], which is wider
+  /// than the selector so that it shows full branch names.
+  static const double _compactBranchMenuWidth = 300;
 
   @override
   void initState() {
@@ -200,7 +214,7 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
     );
   }
 
-  /// List of widgets for selecting slug and branch for configuring the build view.
+  /// List of widgets for selecting the repository (slug) to view.
   List<Widget> _buildRepositorySelectionWidgets(
     BuildContext context,
     BuildState buildState,
@@ -242,13 +256,25 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
           );
         }).toList(),
       ),
+    ];
+  }
+
+  /// List of widgets for selecting the branch to view, for the app bar on
+  /// larger screens.
+  ///
+  /// Small screens show [_buildCompactBranchSelector] instead.
+  List<Widget> _buildBranchSelectionWidgets(
+    BuildContext context,
+    BuildState buildState,
+  ) {
+    final theme = Theme.of(context);
+    return <Widget>[
       const Padding(
         padding: EdgeInsets.only(top: 22, left: 5, right: 5),
         child: Text('branch: ', textAlign: TextAlign.center),
       ),
       DropdownButton<String>(
         key: const Key('branch dropdown'),
-        isExpanded: _smallScreen,
         value: buildState.currentBranch,
         icon: const Padding(
           padding: EdgeInsets.only(top: 8.0),
@@ -283,7 +309,7 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
                     padding: const EdgeInsets.only(top: 9.0),
                     child: Center(
                       child: Text(
-                        '${(b.channel != 'master') ? '${b.channel}: ' : ''}${truncate(b.reference, _exampleBranch.length)}',
+                        _branchLabel(b),
                         style: theme.primaryTextTheme.bodyLarge,
                       ),
                     ),
@@ -294,6 +320,106 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
       ),
       const Padding(padding: EdgeInsets.symmetric(horizontal: 4)),
     ];
+  }
+
+  /// Widget for selecting the branch to view, for the app bar on small
+  /// screens.
+  ///
+  /// Unlike [_buildBranchSelectionWidgets], it has no label, uses the text
+  /// style of the app bar, and is only as wide as the name of the current
+  /// branch, up to [_compactBranchNameWidth]. Its menu shows the full names.
+  Widget _buildCompactBranchSelector(BuildState buildState) {
+    final currentBranch = buildState.currentBranch;
+    final otherBranches = buildState.branches
+        .where((b) => b.reference != currentBranch)
+        .toList();
+    return Builder(
+      // Built inside the app bar, so it gets the app bar's colors.
+      builder: (BuildContext appBarContext) {
+        final labelStyle = DefaultTextStyle.of(appBarContext).style;
+        return Center(
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              key: const Key('branch dropdown'),
+              value: currentBranch,
+              iconEnabledColor: IconTheme.of(appBarContext).color,
+              menuWidth: _compactBranchMenuWidth,
+              onChanged: (String? selectedBranch) {
+                branch = selectedBranch;
+                _updateNavigation(context);
+              },
+              // Only the current branch takes up space, so that the selector is
+              // as wide as its name rather than the longest branch name.
+              selectedItemBuilder: (_) => <Widget>[
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: _compactBranchNameWidth,
+                    ),
+                    child: Text(
+                      currentBranch,
+                      style: labelStyle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                ...otherBranches.map((_) => const SizedBox.shrink()),
+              ],
+              items: <DropdownMenuItem<String>>[
+                DropdownMenuItem<String>(
+                  value: currentBranch,
+                  child: Text(truncate(currentBranch, _exampleBranch.length)),
+                ),
+                ...otherBranches.map(
+                  (b) => DropdownMenuItem<String>(
+                    value: b.reference,
+                    child: Text(_branchLabel(b)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// The label of [branch] in the branch menus: its channel, unless that is
+  /// master, and its name.
+  String _branchLabel(Branch branch) {
+    final channel = branch.channel != 'master' ? '${branch.channel}: ' : '';
+    return '$channel${truncate(branch.reference, _exampleBranch.length)}';
+  }
+
+  /// Opens [url] in the browser.
+  Future<void> _launchUrl(Uri url) async {
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url);
+    } else {
+      throw 'Could not launch $url';
+    }
+  }
+
+  /// Shows the Task Status Key in a menu at the top right of the page.
+  ///
+  /// Used on small screens, where the drawer lists the key instead of the app
+  /// bar.
+  void _showTaskKey(bool isDark) {
+    final size = MediaQuery.sizeOf(context);
+    unawaited(
+      showMenu<String>(
+        context: context,
+        position: RelativeRect.fromLTRB(
+          size.width,
+          kToolbarHeight,
+          0,
+          size.height - kToolbarHeight,
+        ),
+        items: _getTaskKey(isDark),
+      ),
+    );
   }
 
   PopupMenuItem<String> _getTaskKeyEntry({
@@ -396,10 +522,7 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final queryData = MediaQuery.of(context);
-    final devicePixelRatio = queryData.devicePixelRatio;
-    _smallScreen =
-        queryData.size.width * devicePixelRatio < screenWidthThreshold;
+    _smallScreen = MediaQuery.sizeOf(context).width < screenWidthThreshold;
 
     /// Color of [AppBar] based on [buildState.isTreeBuilding].
     final colorTable = <bool?, Color?>{
@@ -436,36 +559,31 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
                 child: SelectionArea(child: Text(_getStatusTitle(buildState))),
               ),
               backgroundColor: colorTable[buildState.isTreeBuilding],
+              compact: _smallScreen,
               actions: <Widget>[
-                if (!_smallScreen)
+                // Small screens only have room for the branch selector and the
+                // settings button; the drawer lists the other actions.
+                if (_smallScreen)
+                  _buildCompactBranchSelector(buildState)
+                else ...<Widget>[
                   ..._buildRepositorySelectionWidgets(context, buildState),
-                IconButton(
-                  tooltip: 'Infra Ticket Queue',
-                  icon: const Icon(Icons.queue),
-                  onPressed: () async {
-                    if (await canLaunchUrl(flutterInfraTicketQueue)) {
-                      await launchUrl(flutterInfraTicketQueue);
-                    } else {
-                      throw 'Could not launch $flutterInfraTicketQueue';
-                    }
-                  },
-                ),
-                IconButton(
-                  tooltip: 'Report Issue',
-                  icon: const Icon(Icons.bug_report),
-                  onPressed: () async {
-                    if (await canLaunchUrl(flutterIssueUrl)) {
-                      await launchUrl(flutterIssueUrl);
-                    } else {
-                      throw 'Could not launch $flutterIssueUrl';
-                    }
-                  },
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Task Status Key',
-                  child: const Icon(Icons.info_outline),
-                  itemBuilder: (BuildContext context) => _getTaskKey(isDark),
-                ),
+                  ..._buildBranchSelectionWidgets(context, buildState),
+                  IconButton(
+                    tooltip: 'Infra Ticket Queue',
+                    icon: const Icon(Icons.queue),
+                    onPressed: () => _launchUrl(flutterInfraTicketQueue),
+                  ),
+                  IconButton(
+                    tooltip: 'Report Issue',
+                    icon: const Icon(Icons.bug_report),
+                    onPressed: () => _launchUrl(flutterIssueUrl),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Task Status Key',
+                    child: const Icon(Icons.info_outline),
+                    itemBuilder: (BuildContext context) => _getTaskKey(isDark),
+                  ),
+                ],
                 IconButton(
                   tooltip: 'Settings',
                   icon: const Icon(Icons.settings),
@@ -507,7 +625,27 @@ class BuildDashboardPageState extends State<BuildDashboardPage> {
                 ],
               ),
             ),
-            drawer: const DashboardNavigationDrawer(),
+            drawer: DashboardNavigationDrawer(
+              pageActions: _smallScreen
+                  ? <CocoonLink>[
+                      CocoonLink(
+                        name: 'Task Status Key',
+                        icon: const Icon(Icons.info_outline),
+                        action: () => _showTaskKey(isDark),
+                      ),
+                      CocoonLink(
+                        name: 'Infra Ticket Queue',
+                        icon: const Icon(Icons.queue),
+                        action: () => _launchUrl(flutterInfraTicketQueue),
+                      ),
+                      CocoonLink(
+                        name: 'Report Issue',
+                        icon: const Icon(Icons.bug_report),
+                        action: () => _launchUrl(flutterIssueUrl),
+                      ),
+                    ]
+                  : const <CocoonLink>[],
+            ),
           ),
         ),
       ),

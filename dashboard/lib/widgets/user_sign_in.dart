@@ -28,7 +28,10 @@ enum _SignInButtonAction {
 /// If logged in, it will display the user's avatar. Clicking it opens a dropdown for logging out.
 /// Otherwise, a sign in button will show.
 class UserSignIn extends StatelessWidget {
-  const UserSignIn({super.key});
+  const UserSignIn({super.key, this.compact = false});
+
+  /// Whether to show a smaller avatar and sign in button, for small screens.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +65,11 @@ class UserSignIn extends StatelessWidget {
                   break;
               }
             },
-            iconSize: Scaffold.of(context).appBarMaxHeight,
+            padding: compact
+                ? const EdgeInsets.all(4.0)
+                : const EdgeInsets.all(8.0),
+            // A CircleAvatar is 40 pixels wide.
+            iconSize: compact ? 40.0 : Scaffold.of(context).appBarMaxHeight,
             icon: Builder(
               builder: (BuildContext context) {
                 if (!kIsWeb &&
@@ -94,7 +101,7 @@ class UserSignIn extends StatelessWidget {
             ),
           );
         }
-        return const SignInButton();
+        return SignInButton(compact: compact);
       },
     );
   }
