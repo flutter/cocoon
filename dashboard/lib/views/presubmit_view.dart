@@ -257,6 +257,7 @@ class _PreSubmitViewState extends State<PreSubmitView>
 
                 return Scaffold(
                   appBar: CocoonAppBar(
+                    compact: isMobile,
                     title: Row(
                       children: [
                         Flexible(

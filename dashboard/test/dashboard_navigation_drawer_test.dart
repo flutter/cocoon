@@ -4,6 +4,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_dashboard/dashboard_navigation_drawer.dart';
+import 'package:flutter_dashboard/logic/links.dart';
 import 'package:flutter_dashboard/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
@@ -41,6 +42,61 @@ void main() {
       await tester.drag(find.text('Source Code'), const Offset(0.0, -100));
       await tester.pump();
       expect(find.text('About Test'), findsOneWidget);
+    });
+
+    testWidgets('lists page actions above the pages', (
+      WidgetTester tester,
+    ) async {
+      configureView(tester.view);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DashboardNavigationDrawer(
+            pageActions: <CocoonLink>[
+              CocoonLink(
+                name: 'Page Action',
+                icon: const Icon(Icons.star),
+                action: () {},
+              ),
+            ],
+          ),
+        ),
+      );
+
+      expect(find.text('Page Action'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Page Action')).dy,
+        lessThan(tester.getTopLeft(find.text('Build')).dy),
+      );
+    });
+
+    testWidgets('closes when a page action runs', (WidgetTester tester) async {
+      configureView(tester.view);
+      final scaffoldKey = GlobalKey<ScaffoldState>();
+      var actionRuns = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            key: scaffoldKey,
+            drawer: DashboardNavigationDrawer(
+              pageActions: <CocoonLink>[
+                CocoonLink(
+                  name: 'Page Action',
+                  icon: const Icon(Icons.star),
+                  action: () => actionRuns++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      scaffoldKey.currentState!.openDrawer();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Page Action'));
+      await tester.pumpAndSettle();
+
+      expect(actionRuns, 1);
+      expect(scaffoldKey.currentState!.isDrawerOpen, isFalse);
     });
 
     testWidgets('build navigates to build Flutter route', (

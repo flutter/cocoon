@@ -19,6 +19,13 @@ final Widget testApp = MaterialApp(
   home: Scaffold(appBar: AppBar(actions: const <Widget>[UserSignIn()])),
 );
 
+final Widget compactTestApp = MaterialApp(
+  theme: ThemeData(useMaterial3: false),
+  home: Scaffold(
+    appBar: AppBar(actions: const <Widget>[UserSignIn(compact: true)]),
+  ),
+);
+
 void main() {
   late MockFirebaseAuthService mockAuthService;
 
@@ -72,6 +79,56 @@ void main() {
     await tester.pump();
 
     verify(mockAuthService.signInWithGithub()).called(1);
+  });
+
+  testWidgets('compact SignInButton shows an icon that signs in', (
+    WidgetTester tester,
+  ) async {
+    when(mockAuthService.isAuthenticated).thenReturn(false);
+    when(mockAuthService.user).thenReturn(null);
+
+    await tester.pumpWidget(
+      ValueProvider<FirebaseAuthService?>(
+        value: mockAuthService,
+        child: compactTestApp,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('SIGN IN'), findsNothing);
+    verifyNever(mockAuthService.signInWithGithub());
+    await tester.tap(find.byTooltip('Sign in'));
+    await tester.pump();
+
+    verify(mockAuthService.signInWithGithub()).called(1);
+  });
+
+  testWidgets('compact UserSignIn shows a smaller avatar button', (
+    WidgetTester tester,
+  ) async {
+    when(mockAuthService.isAuthenticated).thenReturn(true);
+    when(mockAuthService.user).thenReturn(FakeFirebaseUser());
+
+    await tester.pumpWidget(
+      ValueProvider<FirebaseAuthService?>(
+        value: mockAuthService,
+        child: testApp,
+      ),
+    );
+    await tester.pump();
+    final regularWidth = tester.getSize(find.byType(IconButton)).width;
+
+    await tester.pumpWidget(
+      ValueProvider<FirebaseAuthService?>(
+        value: mockAuthService,
+        child: compactTestApp,
+      ),
+    );
+    await tester.pump();
+    final compactWidth = tester.getSize(find.byType(IconButton)).width;
+
+    expect(compactWidth, lessThan(regularWidth));
+    expect(compactWidth, kMinInteractiveDimension);
   });
 
   testWidgets('SignInButton shows avatar when authenticated', (

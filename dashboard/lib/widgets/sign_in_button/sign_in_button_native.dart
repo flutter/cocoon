@@ -9,11 +9,22 @@ import '../../service/firebase_auth.dart';
 
 /// Widget that users can click to initiate the Sign In process.
 class SignInButton extends StatelessWidget {
-  const SignInButton({super.key});
+  const SignInButton({super.key, this.compact = false});
+
+  /// Whether to show an icon instead of the text button, for small screens.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final authService = Provider.of<FirebaseAuthService>(context);
+    if (compact) {
+      return IconButton(
+        tooltip: 'Sign in',
+        icon: const Icon(Icons.login),
+        onPressed: authService.signInWithGithub,
+      );
+    }
+
     final textButtonForeground = Theme.of(context).brightness == Brightness.dark
         ? Colors.white
         : Colors.black87;
